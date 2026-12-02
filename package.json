@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test lib/money.test.ts lib/overview.test.ts lib/stats.test.ts lib/csv.test.ts lib/paynow.test.ts lib/outbox.test.ts lib/receiptParse.test.ts lib/format.test.ts lib/currencies.test.ts",
+    "test": "node --test lib/money.test.ts lib/overview.test.ts lib/stats.test.ts lib/csv.test.ts lib/paynow.test.ts lib/outbox.test.ts lib/receiptParse.test.ts lib/format.test.ts lib/currencies.test.ts lib/lastTrip.test.ts",
     "e2e": "playwright test"
   },
   "dependencies": {

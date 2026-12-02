@@ -8,6 +8,7 @@ import { fmt } from "@/lib/format";
 import { flushOutbox, isNetworkError, loadOutbox, pendingToExpense, type Pending } from "@/lib/outbox";
 import type { CommentRow, ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
 import Account from "../../Account";
+import { setLast } from "@/lib/lastTrip";
 import PullToRefresh from "../../PullToRefresh";
 import Notifications from "../../Notifications";
 import EmailSignIn from "../../EmailSignIn";
@@ -80,10 +81,11 @@ export default function TripPage() {
   type Snap = { trip: Trip; members: Member[]; expenses: ExpenseRow[]; settlements: SettlementRow[]; comments: CommentRow[]; recurring: RecurringRow[]; uid: string };
   const apply = useCallback((d: Snap) => {
     setTrip(d.trip); setMyUid(d.uid);
+    setLast(d.trip.archived_at ? "home" : id); // reopen here next time
     setAllMembers(d.members);
     setMeId(d.members.find((x) => x.user_id === d.uid)?.id ?? "");
     setAllExpenses(d.expenses); setSettlements(d.settlements); setComments(d.comments); setRecurring(d.recurring);
-  }, []);
+  }, [id]);
 
   const load = useCallback(async () => {
     try {
@@ -118,6 +120,7 @@ export default function TripPage() {
       let saved: Snap | null = null;
       try { saved = JSON.parse(localStorage.getItem(`snap:${id}`) ?? "null"); } catch { /* unreadable copy */ }
       if (saved && (isNetworkError(msg) || !navigator.onLine)) { apply(saved); setOffline(true); setPending(loadOutbox(localStorage, id)); return; }
+      if (!isNetworkError(msg)) setLast("home"); // no longer reachable: don't send them back here
       setError(isNetworkError(msg) ? "No connection, and this trip hasn't been opened on this phone before." : "Trip not found, or you're no longer part of it.");
     }
   }, [id, apply]);

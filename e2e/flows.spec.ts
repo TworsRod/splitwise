@@ -136,3 +136,27 @@ test("the on-screen number pad types the amount and a new expense shows up strai
   await expect(rod.getByText("Coffee").first()).toBeVisible();
   await expect.poll(() => fake.tables.expenses.map((x) => x.amount_cents)).toEqual([1250]);
 });
+
+test("opening the app lands back in the last trip, or on home if you left it", async ({ browser }) => {
+  const fake = newFake();
+  const rod = await person(browser, fake, "u-rod");
+  await rod.goto("/");
+  await rod.getByRole("button", { name: "New trip" }).click();
+  await rod.getByLabel("Trip name").fill("Bali");
+  await rod.getByLabel("Your name").fill("Rod");
+  await rod.getByRole("button", { name: "Create trip" }).click();
+  await expect(rod.getByRole("heading", { name: /Bali/ })).toBeVisible();
+
+  // a fresh launch of the app goes straight back into the trip
+  const relaunch = await rod.context().newPage();
+  await relaunch.goto("/");
+  await expect(relaunch).toHaveURL(/\/trip\//);
+
+  // pressing back to the home list means the next launch opens home
+  await relaunch.getByRole("link", { name: /back/i }).click();
+  await expect(relaunch.getByRole("heading", { name: "Trips" })).toBeVisible();
+  const again = await rod.context().newPage();
+  await again.goto("/");
+  await expect(again.getByRole("heading", { name: "Trips" })).toBeVisible();
+  await expect(again).toHaveURL(/\/$/);
+});

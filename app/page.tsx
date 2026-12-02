@@ -8,6 +8,7 @@ import PullToRefresh from "./PullToRefresh";
 import Account from "./Account";
 import Overview from "./Overview";
 import Sheet from "./Sheet";
+import { getLast, isLaunch, resumeTarget, setLast } from "@/lib/lastTrip";
 import CurrencyPicker from "./CurrencyPicker";
 
 function QuickSplit() {
@@ -66,11 +67,16 @@ export default function Home() {
   useEffect(() => {
     ensureSignedIn()
       .then(() => supabase.from("trips").select("id,name,currency,archived_at").order("created_at", { ascending: false }))
-      .then((r) => setTrips(r.data ?? []))
+      .then((r) => {
+        const list = r.data ?? [];
+        const target = isLaunch() ? resumeTarget(getLast(), list) : null; // only when the app is freshly opened
+        if (target) return router.replace(target);
+        setLast("home"); setTrips(list);
+      })
       .catch((e) => setError(e.message));
     // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
     setMe(localStorage.getItem("myName") ?? "");
-  }, []);
+  }, [router]);
 
   async function create(e: React.FormEvent) {
     e.preventDefault();

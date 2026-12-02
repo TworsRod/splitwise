@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
+import { forgetLaunch } from "@/lib/lastTrip";
 
 // null while loading. `ready` means signed in with an email, which is what writing needs.
 export function useAuth() {
@@ -36,6 +37,7 @@ export default function EmailSignIn({ reason }: { reason?: string }) {
     }
     setBusy(false);
     if (error) return setErr("That code didn't work. Check the latest email, or send a new one.");
+    forgetLaunch(); // after signing in, open the last trip again
     location.reload();
   }
 
