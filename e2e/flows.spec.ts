@@ -69,6 +69,16 @@ test("a visitor with only a temporary account can look but must sign in to add e
   await visitor.goto(`/join/${fake.tables.trips[0].invite_code}`);
   await expect(visitor.getByText("First, sign in with your email")).toBeVisible();
   await expect(visitor.getByRole("button", { name: "Join trip" })).toHaveCount(0);
+
+  // the Home Screen app can't use an emailed link, so a typed code signs it in
+  await visitor.getByPlaceholder("you@example.com").fill("ana@example.com");
+  await visitor.getByRole("button", { name: "Email me a sign-in link" }).click();
+  await visitor.getByLabel("Code from your email").fill("000000");
+  await visitor.getByRole("button", { name: "Sign in with code" }).click();
+  await expect(visitor.getByText("That code didn't work")).toBeVisible();
+  await visitor.getByLabel("Code from your email").fill("123456");
+  await visitor.getByRole("button", { name: "Sign in with code" }).click();
+  await expect(visitor.getByRole("button", { name: "Join trip" })).toBeVisible();
 });
 
 test("pulling down from the top shows the refresh hint and then reloads the trip", async ({ browser }) => {

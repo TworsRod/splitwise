@@ -26,3 +26,6 @@ Friends join with an invite link and just type their name; no password.
 
 ## Sign-in emails: free custom sender
 Supabase's built-in email sender allows only a handful of emails per hour. To lift that for free: make a Gmail app password (Google account, Security, 2-Step Verification on, App passwords), then in Supabase go to Authentication, Emails (SMTP settings), turn on custom SMTP: host `smtp.gmail.com`, port `465`, username your Gmail address, password the app password, sender your Gmail address. Then raise Authentication, Rate Limits, "emails sent per hour". Never put the app password in code or chat.
+
+## Sign-in codes (needed for the iPhone Home Screen app)
+A Home Screen app on iPhone keeps its login apart from Safari, so a link opened from email signs Safari in, not the app. The app therefore also asks for the code from the email. In Supabase, Authentication, Emails (Templates), edit "Confirm signup", "Magic Link" and "Change Email Address" and add this line to each: `<p>Your code: <b>{{ .Token }}</b></p>`. Google sign-in has the same Safari-versus-app risk on iPhones and is untested there.

@@ -25,7 +25,13 @@ export async function installFake(ctx: BrowserContext, fake: Fake, user: { id: s
     const json = (b: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", headers: cors, body: JSON.stringify(b) });
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
 
-    if (url.pathname.startsWith("/auth/v1/signup") || url.pathname.startsWith("/auth/v1/token"))
+    if (url.pathname.startsWith("/auth/v1/otp")) return json({});
+    if (url.pathname.startsWith("/auth/v1/verify")) { // typing the right code (123456) turns the temporary account into an email one
+      const body = req.postDataJSON() as Row;
+      if (body.token !== "123456") return json({ code: 403, error_code: "otp_expired", msg: "Token has expired or is invalid" }, 403);
+      Object.assign(userRow, { is_anonymous: false, email: body.email });
+    }
+    if (url.pathname.startsWith("/auth/v1/signup") || url.pathname.startsWith("/auth/v1/verify") || url.pathname.startsWith("/auth/v1/token"))
       return json({ access_token: "x.y.z", token_type: "bearer", expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: "r", user: userRow });
     if (url.pathname.startsWith("/auth/v1/user")) return json(userRow);
 
