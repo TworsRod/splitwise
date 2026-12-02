@@ -83,11 +83,11 @@ export default function EmailSignIn({ reason }: { reason?: string }) {
     <form onSubmit={send} className="space-y-2 rounded-xl border p-3 text-sm">
       <p className="font-medium">{reason ?? "Sign in with your email"}</p>
       <button type="button" onClick={google} className="w-full rounded-xl border p-2 font-medium">Continue with Google</button>
-      <p className="text-center opacity-60">or</p>
-      <p className="opacity-70">No password. We email you a link, and the same email works on every phone you use.</p>
+      <p className="text-center text-subtle">or</p>
+      <p className="text-subtle">No password. We email you a link, and the same email works on every phone you use.</p>
       <input className="w-full rounded-xl border p-2" type="email" required autoComplete="email" placeholder="you@example.com" value={email} onChange={(x) => setEmail(x.target.value)} />
       <button disabled={busy} className="w-full rounded-xl bg-primary p-2 text-on-primary disabled:opacity-50">Email me a sign-in link</button>
-      {typeof location !== "undefined" && location.search.includes("error_code=email_exists") && <p role="status" className="opacity-80">That email already has an account. Tap Continue with Google again to sign in to it.</p>}
+      {typeof location !== "undefined" && location.search.includes("error_code=email_exists") && <p role="status" className="text-subtle">That email already has an account. Tap Continue with Google again to sign in to it.</p>}
       {msg && <p role="status" className="text-positive">{msg}</p>}
       {(sent || email.includes("@")) && (
         <div className="space-y-2">

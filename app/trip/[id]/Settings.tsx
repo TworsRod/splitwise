@@ -1,4 +1,5 @@
 "use client";
+import Avatar from "../../Avatar";
 import CurrencyPicker from "../../CurrencyPicker";
 import { useState } from "react";
 import Link from "next/link";
@@ -58,14 +59,14 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
       <div className="space-y-3">
         <div className={`${card} space-y-2`}>
           <h3 className="font-semibold">{trip.locked_at ? "🔒 Trip is locked" : "Lock this trip"}</h3>
-          <p className="opacity-60">{trip.locked_at ? "Nothing can be added or changed until it's unlocked." : "Once everyone is settled up, lock the trip so nobody can change it by accident."} Only the trip creator can do this.</p>
+          <p className="text-subtle">{trip.locked_at ? "Nothing can be added or changed until it's unlocked." : "Once everyone is settled up, lock the trip so nobody can change it by accident."} Only the trip creator can do this.</p>
           <button className={btn} onClick={() => run(supabase.rpc("set_locked", { p_trip: tripId, p_locked: !trip.locked_at }))}>{trip.locked_at ? "Unlock trip" : "Lock trip"}</button>
         </div>
 
         <form className={`${card} space-y-2`} onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("set_local_currency", { p_trip: tripId, p_currency: local })); }}>
           <h3 className="font-semibold">Destination currency</h3>
           <CurrencyPicker label="Destination currency" value={local} onChange={setLocal} pinned={[trip.currency]} allowNone="No destination currency" />
-          <p className="opacity-60">New expenses start in this currency. Balances and settling up stay in {trip.currency}.</p>
+          <p className="text-subtle">New expenses start in this currency. Balances and settling up stay in {trip.currency}.</p>
           <button className={btn}>Save</button>
         </form>
 
@@ -73,7 +74,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
           <h3 className="font-semibold">Trip</h3>
           <input className={input} required maxLength={80} aria-label="Trip name" value={name} onChange={(e) => setName(e.target.value)} />
           <CurrencyPicker label="Home currency" value={currency} onChange={setCurrency} pinned={local ? [local] : []} />
-          <p className="opacity-60">The home currency can only change before the first expense is added.</p>
+          <p className="text-subtle">The home currency can only change before the first expense is added.</p>
           <button className={btn}>Save trip</button>
         </form>
 
@@ -90,7 +91,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
           <form className={`${card} space-y-2`} onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("set_my_paynow", { p_trip: tripId, p_value: paynow })); }}>
             <h3 className="font-semibold">My PayNow number (optional)</h3>
             <input className={input} inputMode="tel" aria-label="My PayNow mobile number" placeholder="9123 4567" value={paynow} onChange={(e) => setPaynow(e.target.value)} />
-            <p className="opacity-60">Friends in this trip will see it so they can pay you with a PayNow QR. Leave empty to remove it.</p>
+            <p className="text-subtle">Friends in this trip will see it so they can pay you with a PayNow QR. Leave empty to remove it.</p>
             <button className={btn}>Save number</button>
           </form>
         )}
@@ -100,7 +101,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
           <ul className="mt-2 space-y-2">
             {members.map((m) => <PersonRow key={m.id} m={m} isMe={m.id === meId} run={run} />)}
           </ul>
-          <p className="mt-2 opacity-60">Removing someone hides them and, if they had joined, ends their access. They need a zero balance first.</p>
+          <p className="mt-2 text-subtle">Removing someone hides them and, if they had joined, ends their access. They need a zero balance first.</p>
         </details>
 
         {recurring.filter((r) => !r.stopped_at).length > 0 && (
@@ -146,6 +147,7 @@ function PersonRow({ m, isMe, run }: { m: Member; isMe: boolean; run: (p: Promis
   const [name, setName] = useState(m.name);
   return (
     <li className="flex items-center gap-2">
+      <Avatar id={m.id} name={m.name} />
       <input className="min-w-0 flex-1 rounded-xl border p-2" maxLength={40} aria-label={`Name for ${m.name}`} value={name} onChange={(e) => setName(e.target.value)} />
       {name.trim() !== m.name && name.trim() && (
         <button className="rounded-xl border px-3 py-1.5" onClick={() => run(supabase.rpc("rename_member", { p_member: m.id, p_name: name }))}>Rename</button>

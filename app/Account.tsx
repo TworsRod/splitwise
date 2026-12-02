@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
 import EmailSignIn from "./EmailSignIn";
+import ThemePicker from "./ThemePicker";
 
 // Friends start with no password. Adding an email attaches it to the same account, so
 // clearing the browser or switching phone no longer loses their trips.
@@ -16,7 +17,7 @@ export default function Account() {
 
   if (!user) return null;
   const forget = (
-    <p className="text-sm opacity-70">
+    <p className="text-sm text-subtle">
       <button className="underline" onClick={async () => {
         if (!confirm("Remove your name from every trip and sign out? The group's numbers stay, but your name becomes \"Former member\" and you lose access. You need a zero balance everywhere first.")) return;
         const { error } = await supabase.rpc("forget_me");
@@ -29,7 +30,8 @@ export default function Account() {
   if (user.email && !user.is_anonymous) {
     return (
       <div className="space-y-1">
-        <p className="text-sm opacity-70">
+        <ThemePicker />
+        <p className="text-sm text-subtle">
           Signed in as {user.email} ·{" "}
           <button className="underline" onClick={async () => { await supabase.auth.signOut(); window.location.assign("/"); }}>Sign out</button>
         </p>
@@ -41,6 +43,7 @@ export default function Account() {
 
   return (
     <div className="space-y-2">
+      <ThemePicker />
       <EmailSignIn reason="Sign in with your email" />
       {forget}
       {err && <p role="alert" className="text-sm text-negative">{err}</p>}

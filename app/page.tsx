@@ -9,6 +9,8 @@ import Account from "./Account";
 import { useTripBalances } from "./useTripBalances";
 import { fmt } from "@/lib/format";
 import Sheet from "./Sheet";
+import Hint from "./Hint";
+import ErrorCard from "./ErrorCard";
 import { getLast, isLaunch, resumeTarget, setLast } from "@/lib/lastTrip";
 import CurrencyPicker from "./CurrencyPicker";
 
@@ -39,7 +41,7 @@ function QuickSplit() {
               router.push(`/trip/${t.data!.id}`);
             } catch (x) { setErr((x as Error).message); }
           }}>
-            <p className="text-sm opacity-70">A two-person tab you can keep adding to over time, outside any trip.</p>
+            <p className="text-sm text-subtle">A two-person tab you can keep adding to over time, outside any trip.</p>
             <label className="block text-sm font-medium">Your name<input className="mt-1 w-full rounded-xl border bg-input-bg p-3" required value={me} onChange={(e) => setMe(e.target.value)} /></label>
             <label className="block text-sm font-medium">Friend&apos;s name<input className="mt-1 w-full rounded-xl border bg-input-bg p-3" required value={friend} onChange={(e) => setFriend(e.target.value)} /></label>
             <div className="space-y-1 text-sm font-medium"><span>Currency</span><div><CurrencyPicker label="Currency" value={currency} onChange={setCurrency} /></div></div>
@@ -62,6 +64,7 @@ export default function Home() {
   const [me, setMe] = useState("");
   const [local, setLocal] = useState("");
   const [error, setError] = useState("");
+  const [loadErr, setLoadErr] = useState("");
   const [busy, setBusy] = useState(false);
   const { ready } = useAuth();
   const bal = useTripBalances();
@@ -71,11 +74,12 @@ export default function Home() {
       .then(() => supabase.from("trips").select("id,name,currency,archived_at").order("created_at", { ascending: false }))
       .then((r) => {
         const list = r.data ?? [];
-        const target = isLaunch() ? resumeTarget(getLast(), list) : null; // only when the app is freshly opened
-        if (target) return router.replace(target);
+        const go = new URLSearchParams(location.search).get("go"); // from a Home Screen shortcut: "add" or "settle"
+        const target = isLaunch() || go ? resumeTarget(getLast(), list) : null; // only when the app is freshly opened
+        if (target) return router.replace(go ? `${target}?go=${go}` : target);
         setLast("home"); setTrips(list);
       })
-      .catch((e) => setError(e.message));
+      .catch((e) => setLoadErr(e.message));
     // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
     setMe(localStorage.getItem("myName") ?? "");
   }, [router]);
@@ -108,6 +112,7 @@ export default function Home() {
       <PullToRefresh onRefresh={() => location.reload()} />
       <h1 className="text-3xl font-bold">Trips</h1>
       <Account />
+      {active.length > 0 && <Hint id="pull">Tip: pull down from the top to refresh. Your last trip opens automatically next time.</Hint>}
       {active.length > 0 && (
         <ul className="space-y-2">
           {active.map((t) => (
@@ -116,8 +121,8 @@ export default function Home() {
                 <span className="grid size-10 place-items-center rounded-full bg-primary text-lg font-bold text-on-primary" aria-hidden>{t.name.trim().charAt(0).toUpperCase()}</span>
                 <span className="min-w-0 flex-1 truncate font-semibold">{t.name}</span>
                 <span className="text-right text-sm tabular-nums">
-                  {bal[t.id] === undefined ? <span className="opacity-60">{t.currency}</span>
-                    : bal[t.id] === 0 ? <span className="opacity-60">Settled up</span>
+                  {bal[t.id] === undefined ? <span className="text-subtle">{t.currency}</span>
+                    : bal[t.id] === 0 ? <span className="text-subtle">Settled up</span>
                     : <span className={bal[t.id] > 0 ? "text-positive" : "text-negative"}><span className="block text-xs">{bal[t.id] > 0 ? "you're owed" : "you owe"}</span>{fmt(Math.abs(bal[t.id]), t.currency)}</span>}
                 </span>
                 <span className="opacity-40" aria-hidden>›</span>
@@ -129,21 +134,21 @@ export default function Home() {
       {ready && active.length === 0 && trips.length === 0 && (
         <div className="rounded-2xl bg-surface p-6 text-center shadow-sm">
           <p className="text-lg font-semibold">No trips yet</p>
-          <p className="mt-1 text-sm opacity-70">Start one, then share the invite link with your friends. Or open a link a friend sent you.</p>
+          <p className="mt-1 text-sm text-subtle">Start one, then share the invite link with your friends. Or open a link a friend sent you.</p>
         </div>
       )}
       {trips.some((t) => t.archived_at) && (
         <details className="text-sm">
-          <summary className="cursor-pointer opacity-70">Archived trips</summary>
+          <summary className="cursor-pointer text-subtle">Archived trips</summary>
           <ul className="mt-2 space-y-2">
             {trips.filter((t) => t.archived_at).map((t) => (
-              <li key={t.id}><Link className="block rounded-xl bg-surface p-3 opacity-70 shadow-sm" href={`/trip/${t.id}`}>{t.name}</Link></li>
+              <li key={t.id}><Link className="block rounded-xl bg-surface p-3 text-subtle shadow-sm" href={`/trip/${t.id}`}>{t.name}</Link></li>
             ))}
           </ul>
         </details>
       )}
       {ready ? <QuickSplit /> : <p className="rounded-xl bg-notice p-3 text-sm text-notice-fg">Sign in with your email above to start a trip or log expenses. Joining a friend&apos;s trip works the same way.</p>}
-      {error && <p role="alert" className="text-sm text-negative">{error}</p>}
+      {loadErr && <ErrorCard title="Can't load your trips" hint={loadErr} onRetry={() => location.reload()} />}
       {ready && (
         <>
           <button onClick={() => setCreating(true)} className="fixed inset-x-0 bottom-5 mx-auto flex min-h-[52px] w-fit items-center rounded-full bg-primary px-6 font-semibold text-on-primary shadow-lg">New trip</button>
@@ -158,10 +163,11 @@ export default function Home() {
                 </label>
                 <div className="space-y-1 text-sm font-medium"><span>Home currency</span>
                   <div><CurrencyPicker label="Home currency" value={currency} onChange={setCurrency} pinned={local ? [local] : []} /></div>
-                  <p className="text-xs font-normal opacity-60">Balances and settling up use this.</p></div>
+                  <p className="text-xs font-normal text-subtle">Balances and settling up use this.</p></div>
                 <div className="space-y-1 text-sm font-medium"><span>Destination currency (optional)</span>
                   <div><CurrencyPicker label="Destination currency" value={local} onChange={setLocal} pinned={[currency]} allowNone="No destination currency" /></div>
-                  <p className="text-xs font-normal opacity-60">New expenses start in this currency.</p></div>
+                  <p className="text-xs font-normal text-subtle">New expenses start in this currency.</p></div>
+                {error && <p role="alert" className="text-sm text-negative">{error}</p>}
                 <button disabled={busy} className="min-h-[48px] w-full rounded-xl bg-primary font-semibold text-on-primary disabled:opacity-50">Create trip</button>
               </form>
             </Sheet>

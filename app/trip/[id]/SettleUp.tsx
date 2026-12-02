@@ -45,7 +45,7 @@ export default function SettleUp({ plan, settlements, members, meId, cur, tripId
         {plan.length === 0 ? (
           <p className="text-sm text-positive">Everyone is all square. 🎉</p>
         ) : (
-          <p className="text-sm opacity-70">
+          <p className="text-sm text-subtle">
             You don&apos;t pay for each purchase. Everything is added up and just {plan.length} payment{plan.length > 1 ? "s" : ""} will clear it for the whole group. This updates live as expenses change.
           </p>
         )}
@@ -62,7 +62,7 @@ export default function SettleUp({ plan, settlements, members, meId, cur, tripId
                   {qrFor === i && (
                     <div className="mt-2 space-y-1">
                       <Qr text={paynowPayload(mobileOf(p.to)!, p.cents, "Trip")} label={`PayNow QR to pay ${name(p.to)} ${fmt(p.cents, cur)}`} />
-                      <p className="text-sm opacity-70">Open your banking app, choose scan or PayNow, and scan this. Then tap Mark paid below.</p>
+                      <p className="text-sm text-subtle">Open your banking app, choose scan or PayNow, and scan this. Then tap Mark paid below.</p>
                     </div>
                   )}
                 </div>
@@ -88,7 +88,7 @@ export default function SettleUp({ plan, settlements, members, meId, cur, tripId
       {plan.length > 0 && (
         <label className="block text-sm">Show amounts in another currency too (optional)
           <span className="mt-1 block"><CurrencyPicker label="Other currency" value={alt} onChange={setAlt} allowNone="None" pinned={[cur]} /></span>
-          {alt.length === 3 && alt !== cur && !altRate && <span className="ml-2 opacity-60">looking up the rate…</span>}
+          {alt.length === 3 && alt !== cur && !altRate && <span className="ml-2 text-subtle">looking up the rate…</span>}
         </label>
       )}
       {err && <p role="alert" className="text-sm text-negative">{err}</p>}

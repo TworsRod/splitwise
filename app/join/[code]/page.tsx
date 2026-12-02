@@ -46,7 +46,7 @@ export default function Join() {
     <main className="mx-auto max-w-md space-y-4 p-4">
       <h1 className="text-2xl font-bold">You&apos;re invited{preview ? ` to ${preview.name}` : ""}</h1>
       {user && !ready && <EmailSignIn reason="First, sign in with your email" />}
-      {user && !ready && <p className="text-sm opacity-70">You&apos;ll come straight back to this invite, then pick who you are.</p>}
+      {user && !ready && <p className="text-sm text-subtle">You&apos;ll come straight back to this invite, then pick who you are.</p>}
       {ready && <form onSubmit={join} className="space-y-3">
         {preview && preview.unclaimed.length > 0 && (
           <fieldset className="space-y-1">

@@ -195,3 +195,29 @@ test("logging is quick: zeros key and commas for big currencies, category fills 
   await expect.poll(() => fake.tables.expenses.map((x) => [x.description, x.amount_cents, x.currency])).toEqual([["Coffee", 4000000, "VND"]]);
   expect(fake.tables.expenses[0].spent_on).toBe(new Date(Date.now() - 864e5).toLocaleDateString("en-CA"));
 });
+
+test("the theme picker overrides the phone, and a Home Screen shortcut opens the add form", async ({ browser }) => {
+  const fake = newFake();
+  const rod = await person(browser, fake, "u-rod");
+  await rod.goto("/");
+  await rod.getByRole("button", { name: "New trip" }).click();
+  await rod.getByLabel("Trip name").fill("Bali");
+  await rod.getByLabel("Your name").fill("Rod");
+  await rod.getByRole("button", { name: "Create trip" }).click();
+  await expect(rod.getByRole("heading", { name: /Bali/ })).toBeVisible();
+
+  await rod.getByRole("button", { name: "More", exact: true }).click();
+  await rod.getByRole("radio", { name: "Dark" }).click();
+  await expect(rod.locator("html")).toHaveAttribute("data-theme", "dark");
+  await rod.reload();
+  await expect(rod.locator("html")).toHaveAttribute("data-theme", "dark"); // remembered
+  await rod.getByRole("button", { name: "More", exact: true }).click();
+  await rod.getByRole("radio", { name: "Auto" }).click();
+  await expect(rod.locator("html")).not.toHaveAttribute("data-theme", /.+/);
+
+  // the "Add expense" shortcut lands on the form, and clears itself from the address
+  const shortcut = await rod.context().newPage();
+  await shortcut.goto("/?go=add");
+  await expect(shortcut.getByLabel("What for?")).toBeVisible();
+  await expect(shortcut).not.toHaveURL(/go=/);
+});

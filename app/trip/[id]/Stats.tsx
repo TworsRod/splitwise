@@ -34,7 +34,7 @@ export default function Stats({ expenses, members, cur, budget }: { expenses: Ex
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? "?";
   return (
     <div className="space-y-3 text-sm">
-      <p className="rounded-2xl bg-surface p-4 text-base shadow-sm"><span className="opacity-60">Total spent</span><br /><b className="text-2xl tabular-nums">{fmt(s.total, cur)}</b></p>
+      <p className="rounded-2xl bg-surface p-4 text-base shadow-sm"><span className="text-subtle">Total spent</span><br /><b className="text-2xl tabular-nums">{fmt(s.total, cur)}</b></p>
       <div className="space-y-3">
         {budget && (
           <div className="rounded-2xl bg-surface p-4 shadow-sm">
@@ -53,13 +53,13 @@ export default function Stats({ expenses, members, cur, budget }: { expenses: Ex
               <details key={k} className="group rounded-2xl bg-surface p-4 shadow-sm">
                 <summary className="flex cursor-pointer list-none items-center gap-3">
                   <Ring pct={pct} />
-                  <span className="min-w-0 flex-1"><span className="block font-semibold">{categoryLabel(k)}</span><span className="block text-xs opacity-60">{pct}% · {items.length} expense{items.length === 1 ? "" : "s"}</span></span>
+                  <span className="min-w-0 flex-1"><span className="block font-semibold">{categoryLabel(k)}</span><span className="block text-xs text-subtle">{pct}% · {items.length} expense{items.length === 1 ? "" : "s"}</span></span>
                   <span className="font-semibold tabular-nums">{fmt(v, cur)}</span>
                   <span className="opacity-40 transition-transform group-open:rotate-90" aria-hidden>›</span>
                 </summary>
                 <ul className="mt-3 divide-y divide-line border-t">
                   {items.map((x) => (
-                    <li key={x.id} className="flex justify-between gap-2 py-2"><span className="min-w-0 truncate">{x.description}<span className="opacity-60"> · {x.spent_on}</span></span><span className="shrink-0 tabular-nums">{fmt(x.amount_trip_cents, cur)}</span></li>
+                    <li key={x.id} className="flex justify-between gap-2 py-2"><span className="min-w-0 truncate">{x.description}<span className="text-subtle"> · {x.spent_on}</span></span><span className="shrink-0 tabular-nums">{fmt(x.amount_trip_cents, cur)}</span></li>
                   ))}
                 </ul>
               </details>

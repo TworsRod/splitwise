@@ -1,5 +1,5 @@
 // Keeps the app usable with no signal. Only this site's own files are stored; Supabase and rate lookups always go to the network.
-const CACHE = "trip-v1";
+const CACHE = "trip-__BUILD__"; // stamped at build time, so every deploy starts with a fresh cache and drops the old one
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => {

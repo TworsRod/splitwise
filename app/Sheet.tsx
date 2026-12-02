@@ -1,21 +1,36 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 // A panel that slides up from the bottom, the way phone apps show a task on top of the page.
 export default function Sheet({ title, onClose, children, tall }: { title: string; onClose: () => void; children: React.ReactNode; tall?: boolean }) {
   const [dy, setDy] = useState(0);
   const [from, setFrom] = useState<number | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; });
   useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    // keep keyboard focus inside the sheet, and give it back to whatever opened it
+    const opener = document.activeElement as HTMLElement | null;
+    const focusables = () => [...(box.current?.querySelectorAll<HTMLElement>('a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary,[tabindex]:not([tabindex="-1"])') ?? [])].filter((el) => el.offsetParent !== null);
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { onCloseRef.current(); return; }
+      if (e.key !== "Tab") return;
+      const f = focusables();
+      if (f.length === 0) { e.preventDefault(); return; }
+      const i = f.indexOf(document.activeElement as HTMLElement);
+      if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && (i === -1 || i === f.length - 1)) { e.preventDefault(); f[0].focus(); }
+    };
     window.addEventListener("keydown", key);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    return () => { window.removeEventListener("keydown", key); document.body.style.overflow = prev; };
-  }, [onClose]);
+    if (!box.current?.contains(document.activeElement)) box.current?.focus();
+    return () => { window.removeEventListener("keydown", key); document.body.style.overflow = prev; if (opener?.isConnected) opener.focus(); };
+  }, []);
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={title}>
       <div aria-hidden className="absolute inset-0 bg-black/50" onClick={onClose} />
-      <div style={{ transform: `translateY(${dy}px)`, transition: from === null ? "transform .25s ease" : "none" }} className={`relative flex w-full max-w-md flex-col rounded-t-3xl bg-surface shadow-xl sm:rounded-3xl ${tall ? "h-[94dvh]" : "max-h-[90dvh]"}`}>
+      <div ref={box} tabIndex={-1} style={{ transform: `translateY(${dy}px)`, transition: from === null ? "transform .25s ease" : "none" }} className={`relative flex outline-none w-full max-w-md flex-col rounded-t-3xl bg-surface shadow-xl sm:rounded-3xl ${tall ? "h-[94dvh]" : "max-h-[90dvh]"}`}>
         <div className="touch-none px-5 pb-2 pt-2"
           onTouchStart={(t) => { setFrom(t.touches[0].clientY); }}
           onTouchMove={(t) => { if (from !== null) setDy(Math.max(0, t.touches[0].clientY - from)); }}

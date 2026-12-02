@@ -27,7 +27,7 @@ export default function CurrencyPicker({ value, onChange, pinned = [], label = "
     <li key={c.code}>
       <button type="button" onClick={() => pick(c.code)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left ${c.code === value ? "bg-muted font-semibold" : ""}`}>
         <span className="text-2xl" aria-hidden>{c.flag}</span>
-        <span className="flex-1"><span className="block">{c.code}</span><span className="block text-sm opacity-60">{c.name}</span></span>
+        <span className="flex-1"><span className="block">{c.code}</span><span className="block text-sm text-subtle">{c.name}</span></span>
         {c.code === value && <span aria-hidden>✓</span>}
       </button>
     </li>
@@ -44,12 +44,12 @@ export default function CurrencyPicker({ value, onChange, pinned = [], label = "
           <input autoFocus type="search" aria-label="Search currencies" placeholder="Search by code or name, e.g. dong" value={q} onChange={(e) => setQ(e.target.value)}
             className="mb-3 w-full rounded-xl border p-3" />
           <ul>
-            {allowNone && !q && <li><button type="button" onClick={() => pick("")} className="w-full rounded-xl px-3 py-2.5 text-left opacity-80">{allowNone}</button></li>}
-            {!q && top.length > 0 && <li className="px-3 pb-1 pt-2 text-sm font-medium opacity-60">For this trip</li>}
+            {allowNone && !q && <li><button type="button" onClick={() => pick("")} className="w-full rounded-xl px-3 py-2.5 text-left text-subtle">{allowNone}</button></li>}
+            {!q && top.length > 0 && <li className="px-3 pb-1 pt-2 text-sm font-medium text-subtle">For this trip</li>}
             {!q && top.map(row)}
-            {!q && <li className="px-3 pb-1 pt-3 text-sm font-medium opacity-60">All currencies</li>}
+            {!q && <li className="px-3 pb-1 pt-3 text-sm font-medium text-subtle">All currencies</li>}
             {found.map(row)}
-            {found.length === 0 && <li className="px-3 py-6 text-center opacity-60">No currency matches &quot;{q}&quot;. Try the 3-letter code.</li>}
+            {found.length === 0 && <li className="px-3 py-6 text-center text-subtle">No currency matches &quot;{q}&quot;. Try the 3-letter code.</li>}
           </ul>
           <p className="sr-only">{currencyName(value)}</p>
         </Sheet>

@@ -1,4 +1,5 @@
 "use client";
+import Hint from "../../Hint";
 import { useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { haptic } from "@/lib/haptics";
@@ -47,8 +48,9 @@ export default function ExpenseList({ expenses, allRows, offline, members, comme
           </div>
         </div>
       )}
-      {expenses.length === 0 && <div className="rounded-2xl bg-surface p-6 text-center shadow-sm"><p className="font-semibold">No expenses yet</p><p className="mt-1 text-sm opacity-70">Tap Add expense to log the first one.</p></div>}
-      {expenses.length > 0 && shown.length === 0 && <p className="text-sm opacity-60">No expenses match.</p>}
+      {expenses.length > 0 && <Hint id="swipe">Tip: swipe an expense left to edit or delete it. Tap one to see details.</Hint>}
+      {expenses.length === 0 && <div className="rounded-2xl bg-surface p-6 text-center shadow-sm"><p className="font-semibold">No expenses yet</p><p className="mt-1 text-sm text-subtle">Tap Add expense to log the first one.</p></div>}
+      {expenses.length > 0 && shown.length === 0 && <p className="text-sm text-subtle">No expenses match.</p>}
       {(() => {
         const isNew = (x: ExpenseRow) => !settledBefore || x.id.startsWith("pending:") || x.created_at > settledBefore;
         const recent = shown.filter(isNew);
@@ -59,7 +61,7 @@ export default function ExpenseList({ expenses, allRows, offline, members, comme
               <span className="font-medium">{categoryLabel(x.category).split(" ")[0]} {x.description}</span>
               <span className="shrink-0">{fmt(x.amount_cents, x.currency)}</span>
             </div>
-            <p className="text-sm opacity-60">{name(x.paid_by)} paid · {x.spent_on} · waiting to sync</p>
+            <p className="text-sm text-subtle">{name(x.paid_by)} paid · {x.spent_on} · waiting to sync</p>
             <button className="mt-2 rounded-xl border px-3 py-1.5 text-sm" onClick={() => {
               if (!confirm(`Discard "${x.description}"? It hasn't been saved yet.`)) return;
               removeFromOutbox(localStorage, tripId, x.id.slice("pending:".length));
@@ -74,7 +76,7 @@ export default function ExpenseList({ expenses, allRows, offline, members, comme
         );
         const groups = (rows: ExpenseRow[]) => groupByMonth(rows).map((g) => (
           <div key={g.key}>
-            <h3 className="mb-2 mt-4 px-1 text-sm font-semibold opacity-60">{g.label}</h3>
+            <h3 className="mb-2 mt-4 px-1 text-sm font-semibold text-subtle">{g.label}</h3>
             <ul className="space-y-2">{g.items.map(row)}</ul>
           </div>
         ));
@@ -117,7 +119,7 @@ function Trash({ rows, members, cur, onChange }: { rows: ExpenseRow[]; members: 
   if (trashed.length === 0) return null;
   return (
     <details className="mt-4 text-sm">
-      <summary className="cursor-pointer opacity-70">Recently deleted ({trashed.length})</summary>
+      <summary className="cursor-pointer text-subtle">Recently deleted ({trashed.length})</summary>
       <ul className="mt-2 space-y-2">
         {trashed.map((x) => (
           <li key={x.id} className="flex items-center justify-between gap-2 rounded-xl border p-2">
@@ -171,14 +173,14 @@ function ExpenseCard({ offline, x, cur, versions, tripId, meId, members, comment
           setDx(Math.max(REVEAL - 30, Math.min(0, drag.base + mx)));
         }}
         onTouchEnd={() => { setDrag(null); const open = dx < REVEAL / 2; if (open && drag && drag.base === 0) haptic(); setDx(open ? REVEAL : 0); }}>
-      <div role="button" tabIndex={0} aria-expanded={moreOpen} className={`flex cursor-pointer items-center gap-3 ${pos.kind === "none" ? "opacity-60" : ""}`}
+      <div role="button" tabIndex={0} aria-expanded={moreOpen} className={`flex cursor-pointer items-center gap-3 ${pos.kind === "none" ? "text-subtle" : ""}`}
         onClick={() => { if (Math.abs(dx) < 4) setMoreOpen(!moreOpen); else setDx(0); }}
         onKeyDown={(k) => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); setMoreOpen(!moreOpen); } }}>
-        <div className="w-9 shrink-0 text-center leading-none" aria-hidden><span className="block text-[11px] font-medium uppercase opacity-60">{day.month}</span><span className="block text-xl font-bold">{day.day}</span></div>
+        <div className="w-9 shrink-0 text-center leading-none" aria-hidden><span className="block text-[11px] font-medium uppercase text-subtle">{day.month}</span><span className="block text-xl font-bold">{day.day}</span></div>
         <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted text-xl" aria-hidden>{categoryLabel(x.category).split(" ")[0]}</span>
         <div className="min-w-0 flex-1">
           <p className="line-clamp-2 font-semibold">{x.description}</p>
-          <p className="truncate text-sm opacity-60">{paidBy} paid {fmt(x.amount_cents, x.currency)}{x.currency !== cur && ` (${fmt(x.amount_trip_cents, cur)})`}{x.recurring_id && " · repeats"}</p>
+          <p className="truncate text-sm text-subtle">{paidBy} paid {fmt(x.amount_cents, x.currency)}{x.currency !== cur && ` (${fmt(x.amount_trip_cents, cur)})`}{x.recurring_id && " · repeats"}</p>
         </div>
         <div className="shrink-0 text-right leading-tight">
           {pos.kind === "none"
@@ -202,7 +204,7 @@ function ExpenseCard({ offline, x, cur, versions, tripId, meId, members, comment
       </div>
       </>}
       {showHistory && (
-        <ul className="mt-2 space-y-1 border-t pt-2 text-sm opacity-80">
+        <ul className="mt-2 space-y-1 border-t pt-2 text-sm text-subtle">
           {[...versions].sort((a, b) => b.created_at.localeCompare(a.created_at)).map((v) => (
             <li key={v.id}>
               {new Date(v.created_at).toLocaleString()} · {v.description} · {fmt(v.amount_cents, v.currency)} · {name(v.paid_by)} paid
@@ -217,7 +219,7 @@ function ExpenseCard({ offline, x, cur, versions, tripId, meId, members, comment
             <p key={c.id}>
               <b>{name(c.member_id)}</b> {c.body}
               {c.member_id === meId && (
-                <button className="ml-2 underline opacity-60" onClick={async () => { await supabase.rpc("remove_comment", { p_id: c.id }); onChange(); }}>remove</button>
+                <button className="ml-2 underline text-subtle" onClick={async () => { await supabase.rpc("remove_comment", { p_id: c.id }); onChange(); }}>remove</button>
               )}
             </p>
           ))}

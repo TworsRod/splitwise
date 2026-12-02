@@ -5,6 +5,8 @@ import { useParams } from "next/navigation";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
 import { balances, settleUp } from "@/lib/money";
 import { fmt } from "@/lib/format";
+import Avatar from "../../Avatar";
+import ErrorCard from "../../ErrorCard";
 import { flushOutbox, isNetworkError, loadOutbox, pendingToExpense, type Pending } from "@/lib/outbox";
 import type { CommentRow, ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
 import Account from "../../Account";
@@ -136,6 +138,17 @@ export default function TripPage() {
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- initial data fetch
   useEffect(() => { load(); }, [load]);
+  // a Home Screen shortcut (?go=add or ?go=settle) lands straight on the job
+  const shortcut = useRef(false);
+  useEffect(() => {
+    if (!trip || shortcut.current) return;
+    shortcut.current = true;
+    const go = new URLSearchParams(location.search).get("go");
+    if (!go) return;
+    history.replaceState(null, "", location.pathname);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- runs once, when the trip first loads
+    if (go === "add" && !trip.locked_at) setForm({ editing: null }); else if (go === "settle") setTab("balances");
+  }, [trip]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
   useEffect(() => { setSeenAt(localStorage.getItem(`seen:${id}`) ?? new Date(0).toISOString()); }, [id]);
 
@@ -152,7 +165,14 @@ export default function TripPage() {
     return () => { clearTimeout(timer); supabase.removeChannel(ch); };
   }, [id, load]);
 
-  if (error) return <main className="p-4 space-y-2"><p className="text-negative">{error}</p><Link className="underline" href="/">Back to my trips</Link></main>;
+  if (error) {
+    const offline = error.startsWith("No connection");
+    return (
+      <main className="mx-auto w-full max-w-md p-4">
+        <ErrorCard title={offline ? "You're offline" : "Can't open this trip"} hint={error} home onRetry={offline ? () => { setError(""); load(); } : undefined} />
+      </main>
+    );
+  }
   if (!trip) return (
     <main className="mx-auto max-w-md space-y-3 p-4" aria-busy="true" aria-label="Loading trip">
       <div className="skeleton h-10 w-40" /><div className="skeleton h-36" /><div className="skeleton h-40" /><div className="skeleton h-16" />
@@ -205,7 +225,7 @@ export default function TripPage() {
         <Link aria-label="Back to my trips" href="/" className="grid size-10 shrink-0 place-items-center rounded-full bg-surface text-xl shadow-sm">‹</Link>
         <div className="min-w-0">
           <h1 className="truncate text-xl font-bold leading-tight">{trip.name}</h1>
-          <p className="text-sm opacity-60">{people} {people === 1 ? "person" : "people"} · balances in {cur}{trip.local_currency && trip.local_currency !== cur ? ` · spending in ${trip.local_currency}` : ""}</p>
+          <p className="text-sm text-subtle">{people} {people === 1 ? "person" : "people"} · balances in {cur}{trip.local_currency && trip.local_currency !== cur ? ` · spending in ${trip.local_currency}` : ""}</p>
         </div>
       </header>
 
@@ -226,15 +246,15 @@ export default function TripPage() {
       {tab === "balances" && (
         <>
           <section className="rounded-3xl bg-primary p-5 text-on-primary" aria-label="Your balance">
-            <p className="text-sm opacity-85">{!meId ? "Trip total" : myBal > 0 ? "You're owed" : myBal < 0 ? "You owe" : "You're all settled up"}</p>
+            <p className="text-sm">{!meId ? "Trip total" : myBal > 0 ? "You're owed" : myBal < 0 ? "You owe" : "You're all settled up"}</p>
             <p className="mt-1 text-4xl font-bold tabular-nums">{fmt(meId ? Math.abs(myBal) : total, cur)}</p>
-            <p className="mt-2 text-sm opacity-85">{expenses.length === 0 ? "No spending yet" : `${fmt(total, cur)} spent across ${expenses.length} expense${expenses.length === 1 ? "" : "s"}`}</p>
+            <p className="mt-2 text-sm">{expenses.length === 0 ? "No spending yet" : `${fmt(total, cur)} spent across ${expenses.length} expense${expenses.length === 1 ? "" : "s"}`}</p>
           </section>
 
           {expenses.length === 0 ? (
             <section className={`${card} text-center`}>
               <p className="font-semibold">Nothing spent yet</p>
-              <p className="mt-1 text-sm opacity-70">Add the first expense and everyone&apos;s balance will show up here.</p>
+              <p className="mt-1 text-sm text-subtle">Add the first expense and everyone&apos;s balance will show up here.</p>
             </section>
           ) : (
             <><SummaryStrip {...sum} cur={cur} /><SettleUp plan={plan} settlements={liveSettlements} members={allMembers} meId={meId} cur={cur} tripId={id} onChange={load} /></>
@@ -244,16 +264,16 @@ export default function TripPage() {
             <section className={card}>
               <h2 className="mb-2 font-semibold">Who owes what</h2>
               <ul className="divide-y divide-line">
-                {members.map((m, i) => (
+                {members.map((m) => (
                   <li key={m.id} className="flex items-center gap-3 py-2.5">
-                    <span className={`grid size-9 shrink-0 place-items-center rounded-full text-sm font-semibold ${["bg-primary/15", "bg-positive/15", "bg-negative/15", "bg-muted-strong"][i % 4]}`} aria-hidden>{m.name.slice(0, 1).toUpperCase()}</span>
-                    <span className="flex-1">{m.name}{m.id === meId && <span className="opacity-60"> (you)</span>}{m.is_placeholder && <span className="text-xs opacity-60"> · not joined yet</span>}</span>
+                    <Avatar id={m.id} name={m.name} />
+                    <span className="flex-1">{m.name}{m.id === meId && <span className="text-subtle"> (you)</span>}{m.is_placeholder && <span className="text-xs text-subtle"> · not joined yet</span>}</span>
                     {(() => {
                       const d = m.id === meId ? 0 : between(plan, meId, m.id);
                       if (d > 0) return <span className="text-right tabular-nums text-positive"><span className="block text-xs">owes you</span>{fmt(d, cur)}</span>;
                       if (d < 0) return <span className="text-right tabular-nums text-negative"><span className="block text-xs">you owe</span>{fmt(-d, cur)}</span>;
                       const b = bal[m.id];
-                      return <span className="text-right text-sm tabular-nums opacity-60">{b === 0 ? "settled up" : b > 0 ? `is owed ${fmt(b, cur)}` : `owes ${fmt(-b, cur)}`}</span>;
+                      return <span className="text-right text-sm tabular-nums text-subtle">{b === 0 ? "settled up" : b > 0 ? `is owed ${fmt(b, cur)}` : `owes ${fmt(-b, cur)}`}</span>;
                     })()}
                   </li>
                 ))}
@@ -271,16 +291,16 @@ export default function TripPage() {
       {tab === "stats" && (
         <>
           <Stats expenses={expenses} members={allMembers} cur={cur} budget={trip.budget_cents} />
-          {expenses.length === 0 && <section className={`${card} text-center text-sm opacity-70`}>Charts show up once there are expenses.</section>}
+          {expenses.length === 0 && <section className={`${card} text-center text-sm text-subtle`}>Charts show up once there are expenses.</section>}
         </>
       )}
 
       {tab === "activity" && (
         <section className={card}>
           <h2 className="mb-3 font-semibold">Activity</h2>
-          {events.length === 0 ? <p className="text-sm opacity-70">Nothing yet. Adds, edits, payments and comments show up here.</p> : (
+          {events.length === 0 ? <div className="rounded-2xl bg-surface p-6 text-center shadow-sm"><p className="font-semibold">No activity yet</p><p className="mt-1 text-sm text-subtle">Adds, edits, payments and comments show up here.</p></div> : (
             <ul className="space-y-3 text-sm">
-              {events.slice(0, 60).map((h, i) => <li key={i}><span className="text-xs opacity-60">{new Date(h.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span><br />{h.text}</li>)}
+              {events.slice(0, 60).map((h, i) => <li key={i}><span className="text-xs text-subtle">{new Date(h.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span><br />{h.text}</li>)}
             </ul>
           )}
         </section>
@@ -290,7 +310,7 @@ export default function TripPage() {
         <>
           <section className={`${card} space-y-3`}>
             <h2 className="font-semibold">Invite friends</h2>
-            <p className="text-sm opacity-70">{people} joined. Send them this link; they sign in with their email and pick their name.</p>
+            <p className="text-sm text-subtle">{people} joined. Send them this link; they sign in with their email and pick their name.</p>
             <button className="w-full rounded-xl bg-primary p-3 font-semibold text-on-primary" onClick={async () => {
               if (navigator.share) await navigator.share({ title: trip.name, url: link }).catch(() => {});
               else { await navigator.clipboard.writeText(link); setCopied(true); }
@@ -299,7 +319,7 @@ export default function TripPage() {
             {showQr && (
               <div className="flex flex-col items-center gap-1">
                 <Qr text={link} label={`QR code to join ${trip.name}`} size={240} />
-                <p className="text-sm opacity-70">Friends scan this with their camera to join.</p>
+                <p className="text-sm text-subtle">Friends scan this with their camera to join.</p>
               </div>
             )}
           </section>
@@ -318,7 +338,7 @@ export default function TripPage() {
           {TABS.map((t) => (
             <li key={t.id}>
               <button onClick={() => { setTab(t.id); window.scrollTo({ top: 0 }); }} aria-current={tab === t.id ? "page" : undefined}
-                className={`flex w-full flex-col items-center gap-0.5 py-2 text-xs font-medium ${tab === t.id ? "text-primary" : "opacity-60"}`}>
+                className={`flex w-full flex-col items-center gap-0.5 py-2 text-xs font-medium ${tab === t.id ? "text-primary" : "text-subtle"}`}>
                 <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={t.icon} /></svg>
                 {t.label}
               </button>

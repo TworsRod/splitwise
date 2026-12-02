@@ -16,7 +16,7 @@ export default function Notifications() {
   }, []);
 
   if (state === "checking") return null;
-  if (state === "unsupported") return <p className="text-sm opacity-70">Notifications aren&apos;t available in this browser. On an iPhone, add the app to your Home Screen first (Share, then Add to Home Screen).</p>;
+  if (state === "unsupported") return <p className="text-sm text-subtle">Notifications aren&apos;t available in this browser. On an iPhone, add the app to your Home Screen first (Share, then Add to Home Screen).</p>;
 
   async function turnOn() {
     setMsg("");

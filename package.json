@@ -7,8 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test lib/money.test.ts lib/overview.test.ts lib/stats.test.ts lib/csv.test.ts lib/paynow.test.ts lib/outbox.test.ts lib/receiptParse.test.ts lib/format.test.ts lib/currencies.test.ts lib/lastTrip.test.ts lib/expenseView.test.ts lib/amountInput.test.ts",
-    "e2e": "playwright test"
+    "test": "node --test lib/money.test.ts lib/overview.test.ts lib/stats.test.ts lib/csv.test.ts lib/paynow.test.ts lib/outbox.test.ts lib/receiptParse.test.ts lib/format.test.ts lib/currencies.test.ts lib/lastTrip.test.ts lib/expenseView.test.ts lib/amountInput.test.ts lib/avatar.test.ts",
+    "e2e": "playwright test",
+    "prebuild": "node scripts/stamp-sw.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
@@ -20,6 +21,7 @@
     "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.63.0",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",

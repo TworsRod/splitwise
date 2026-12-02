@@ -245,7 +245,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
     <form onSubmit={(ev) => { if (step < 2) { ev.preventDefault(); next(); } else submit(ev); }} className="space-y-4">
       <ol className="flex gap-1" aria-label="Steps">
         {STEPS.map((s, i) => (
-          <li key={s} aria-current={i === step ? "step" : undefined} className={`flex-1 rounded-full py-1 text-center text-xs font-medium ${i === step ? "bg-primary text-on-primary" : i < step ? "bg-muted-strong" : "bg-muted opacity-60"}`}>{i + 1}. {s}</li>
+          <li key={s} aria-current={i === step ? "step" : undefined} className={`flex-1 rounded-full py-1 text-center text-xs font-medium ${i === step ? "bg-primary text-on-primary" : i < step ? "bg-muted-strong" : "bg-muted text-subtle"}`}>{i + 1}. {s}</li>
         ))}
       </ol>
 
@@ -283,7 +283,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
               {Number(rate) > 0 && (itemised ? itemisedTotal : toMinor(amount, currency)) ? <p className="font-semibold tabular-nums">≈ {fmt(convertMinor((itemised ? itemisedTotal : toMinor(amount, currency))!, currency, tripCurrency, Number(rate)), tripCurrency)}</p> : null}
               {rateNote
                 ? <p role="status" className="rounded-xl bg-notice p-2 text-notice-fg">{rateNote}</p>
-                : <p className="opacity-60">Rate filled in automatically. Change it if your card rate was different.</p>}
+                : <p className="text-subtle">Rate filled in automatically. Change it if your card rate was different.</p>}
             </div>
           )}
           <label className={lbl}>What for?
@@ -343,7 +343,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
                 <input type="file" accept="image/*" capture="environment" className="sr-only" disabled={scanning}
                   onChange={(x) => { const f = x.target.files?.[0]; x.target.value = ""; if (f) scan(f); }} />
               </label>
-              {scanMsg && <p role="status" className="text-xs opacity-70">{scanMsg}</p>}
+              {scanMsg && <p role="status" className="text-xs text-subtle">{scanMsg}</p>}
               {rows.map((row, i) => (
                 <div key={i} className="space-y-2 rounded-xl border p-2">
                   <div className="flex gap-2">
@@ -365,7 +365,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
                 <input className={input} inputMode="decimal" aria-label="Tax or service charge" placeholder="Tax / service charge" value={tax} onChange={(x) => setTax(x.target.value)} />
                 <input className={input} inputMode="decimal" aria-label="Tip" placeholder="Tip" value={tip} onChange={(x) => setTip(x.target.value)} />
               </div>
-              <p className="text-xs opacity-60">Tax and tip are shared in proportion to what each person ordered. Tap a name to add or remove them from an item.</p>
+              <p className="text-xs text-subtle">Tax and tip are shared in proportion to what each person ordered. Tap a name to add or remove them from an item.</p>
             </div>
           )}
           {!itemised && (

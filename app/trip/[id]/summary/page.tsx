@@ -54,7 +54,7 @@ export default function Summary() {
       </div>
       <header>
         <h1 className="text-3xl font-bold">{trip.name}</h1>
-        <p className="opacity-70">{days.length ? `${days[0]} to ${days[days.length - 1]} · ` : ""}{members.length} people · all amounts in {cur}</p>
+        <p className="text-subtle">{days.length ? `${days[0]} to ${days[days.length - 1]} · ` : ""}{members.length} people · all amounts in {cur}</p>
       </header>
 
       <section>

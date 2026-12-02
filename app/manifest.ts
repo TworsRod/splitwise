@@ -6,8 +6,12 @@ export default function manifest(): MetadataRoute.Manifest {
     short_name: "Trip expenses",
     start_url: "/",
     display: "standalone",
-    background_color: "#ffffff",
-    theme_color: "#111111",
+    background_color: "#f1f4f6",
+    theme_color: "#0b7a6f",
+    shortcuts: [
+      { name: "Add expense", short_name: "Add", description: "Log an expense in your last trip", url: "/?go=add", icons: [{ src: "/apple-icon.png", sizes: "180x180", type: "image/png" }] },
+      { name: "Settle up", short_name: "Settle up", description: "See who owes what in your last trip", url: "/?go=settle", icons: [{ src: "/apple-icon.png", sizes: "180x180", type: "image/png" }] },
+    ],
     icons: [
       { src: "/icon.svg", sizes: "any", type: "image/svg+xml" },
       { src: "/apple-icon.png", sizes: "180x180", type: "image/png" },
