@@ -330,7 +330,7 @@ export default function TripPage() {
       {form && (
         <Sheet title={form.editing ? "Edit expense" : "Add expense"} onClose={() => setForm(null)} tall>
           <ExpenseForm key={form.editing?.id ?? "new"} tripId={id} tripCurrency={cur} localCurrency={trip.local_currency} members={members} meId={meId}
-            editing={form.editing} onDone={() => { setForm(null); load(); }} />
+            editing={form.editing} history={allExpenses} onDone={() => { setForm(null); load(); }} />
         </Sheet>
       )}
     </main>

@@ -31,7 +31,7 @@ test("create a trip, add a foreign-currency expense, a friend joins and everythi
   await expect(rod.getByLabel("Exchange rate")).toHaveValue("0.00005");
   await rod.getByRole("button", { name: "Next" }).click();
   await rod.getByRole("button", { name: "Next" }).click();
-  await rod.getByRole("button", { name: "Save expense" }).click();
+  await rod.getByRole("button", { name: /^Save /  }).click();
   await rod.getByRole("button", { name: "Expenses", exact: true }).click();
   await expect(rod.getByText("Pho dinner").first()).toBeVisible();
   expect(fake.tables.expenses[0]).toMatchObject({ currency: "VND", amount_cents: 500000, amount_trip_cents: 2500 }); // S$25.00 at the test rate
@@ -52,7 +52,7 @@ test("create a trip, add a foreign-currency expense, a friend joins and everythi
   await ana.getByLabel("Amount", { exact: true }).fill("200000");
   await ana.getByRole("button", { name: "Next" }).click();
   await ana.getByRole("button", { name: "Next" }).click();
-  await ana.getByRole("button", { name: "Save expense" }).click();
+  await ana.getByRole("button", { name: /^Save /  }).click();
   await ana.getByRole("button", { name: "Expenses", exact: true }).click();
   await expect(ana.getByText("Taxi").first()).toBeVisible();
   expect(fake.tables.expenses).toHaveLength(2);
@@ -131,7 +131,7 @@ test("the on-screen number pad types the amount and a new expense shows up strai
   await rod.getByLabel("What for?").fill("Coffee");
   await rod.getByRole("button", { name: "Next" }).click();
   await rod.getByRole("button", { name: "Next" }).click();
-  await rod.getByRole("button", { name: "Save expense" }).click();
+  await rod.getByRole("button", { name: /^Save /  }).click();
   await rod.getByRole("button", { name: "Expenses", exact: true }).click();
   await expect(rod.getByText("Coffee").first()).toBeVisible();
   await expect.poll(() => fake.tables.expenses.map((x) => x.amount_cents)).toEqual([1250]);
@@ -159,4 +159,39 @@ test("opening the app lands back in the last trip, or on home if you left it", a
   await again.goto("/");
   await expect(again.getByRole("heading", { name: "Trips" })).toBeVisible();
   await expect(again).toHaveURL(/\/$/);
+});
+
+test("logging is quick: zeros key and commas for big currencies, category fills the title, quick picks, date shortcuts", async ({ browser }) => {
+  const fake = newFake();
+  const rod = await person(browser, fake, "u-rod");
+  await rod.goto("/");
+  await rod.getByRole("button", { name: "New trip" }).click();
+  await rod.getByLabel("Trip name").fill("Hue");
+  await rod.getByLabel("Your name").fill("Rod");
+  await rod.getByRole("button", { name: "Create trip" }).click();
+  await rod.getByRole("button", { name: "Add expense" }).click();
+
+  // a category tap fills the title, a quick pick replaces it
+  await rod.getByRole("button", { name: "Drinks" }).click();
+  await expect(rod.getByLabel("What for?")).toHaveValue("Drinks");
+  await rod.getByRole("button", { name: "Coffee", exact: true }).click();
+  await expect(rod.getByLabel("What for?")).toHaveValue("Coffee");
+
+  // a whole-number currency gets a zeros key, and the amount shows commas as you type
+  await rod.getByRole("button", { name: /^Currency:/ }).click();
+  await rod.getByLabel("Search currencies").fill("dong");
+  await rod.getByRole("button", { name: /VND/ }).first().click();
+  await rod.getByRole("button", { name: "Digit 4" }).click();
+  await rod.getByRole("button", { name: "Add 000" }).click();
+  await rod.getByRole("button", { name: "Add 000" }).click();
+  await expect(rod.getByLabel("Amount", { exact: true })).toHaveValue("4,000,000");
+  await expect(rod.getByText(/^≈ SGD/)).toBeVisible();
+
+  // date shortcuts, then save; a blank title would fall back to the category
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: "Yesterday" }).click();
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: /^Save / }).click();
+  await expect.poll(() => fake.tables.expenses.map((x) => [x.description, x.amount_cents, x.currency])).toEqual([["Coffee", 4000000, "VND"]]);
+  expect(fake.tables.expenses[0].spent_on).toBe(new Date(Date.now() - 864e5).toLocaleDateString("en-CA"));
 });

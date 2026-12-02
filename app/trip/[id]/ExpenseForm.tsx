@@ -2,9 +2,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { itemSubtotals, splitByWeights } from "@/lib/money";
-import { convertMinor, digits, fetchRate, toMinor } from "@/lib/format";
+import { convertMinor, digits, fetchRate, fmt, toMinor } from "@/lib/format";
 import { shrinkImage } from "@/lib/image";
-import { CATEGORIES } from "@/lib/categories";
+import { CATEGORIES, QUICK, categoryLabel } from "@/lib/categories";
+import { addZeros, cleanTyped, groupDigits, zerosKey } from "@/lib/amountInput";
+import { buildHistory, quickPicks, suggest, type Hist } from "@/lib/suggest";
 import CurrencyPicker from "../../CurrencyPicker";
 import { haptic } from "@/lib/haptics";
 import type { ExpenseRow, Member } from "@/lib/types";
@@ -18,6 +20,17 @@ const saveDefaults = (tripId: string, d: { paidBy: string; who: string[]; mode?:
   try { localStorage.setItem(`defaults:${tripId}`, JSON.stringify(d)); } catch { /* private mode: skip */ }
 };
 
+const HIST_KEY = "descHist";
+const loadHist = (): Hist[] => { try { return JSON.parse(localStorage.getItem(HIST_KEY) ?? "[]"); } catch { return []; } };
+const saveHist = (rows: { description: string; category: string }[]) => {
+  try { localStorage.setItem(HIST_KEY, JSON.stringify(buildHistory(rows, loadHist()).sort((a, b) => b.n - a.n).slice(0, 200))); } catch { /* optional */ }
+};
+const RECENT_KEY = "recentAdds";
+const recentSig = (sig: string) => { try { return (JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]") as { s: string; t: number }[]).some((x) => x.s === sig && Date.now() - x.t < 120000); } catch { return false; } };
+const noteSig = (sig: string) => { try { const l = (JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]") as { s: string; t: number }[]).filter((x) => Date.now() - x.t < 120000); localStorage.setItem(RECENT_KEY, JSON.stringify([...l, { s: sig, t: Date.now() }])); } catch { /* optional */ } };
+// today's date on this phone (not UTC, which is yesterday for part of the morning in Asia)
+const dayIso = (back = 0) => new Date(Date.now() - back * 864e5).toLocaleDateString("en-CA");
+
 const MODES = [
   ["equal", "Equally"], ["exact", "Exact amounts"], ["percent", "Percentages"], ["shares", "Shares"],
   ["itemised", "By item (with tax and tip)"],
@@ -26,9 +39,9 @@ const MODES = [
 type ItemRow = { name: string; amount: string; people: Record<string, boolean> };
 type Saved = { items: { name: string; cents: number; people: string[] }[]; tax: number; tip: number };
 
-export default function ExpenseForm({ tripId, tripCurrency, localCurrency, members, meId, editing, onDone }: {
+export default function ExpenseForm({ tripId, tripCurrency, localCurrency, members, meId, editing, history, onDone }: {
   tripId: string; tripCurrency: string; localCurrency: string | null; members: Member[]; meId: string;
-  editing: ExpenseRow | null; onDone: () => void;
+  editing: ExpenseRow | null; history: ExpenseRow[]; onDone: () => void;
 }) {
   const e = editing;
   const [desc, setDesc] = useState(e?.description ?? "");
@@ -36,7 +49,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
   const [currency, setCurrency] = useState(e?.currency ?? localCurrency ?? tripCurrency);
   const [rate, setRate] = useState(e ? String(e.rate) : (localCurrency ?? tripCurrency) === tripCurrency ? "1" : ""); // empty until the live rate arrives, so a foreign amount is never saved at 1:1
   const mem = useMemo(() => loadDefaults(tripId), [tripId]);
-  const [spentOn, setSpentOn] = useState(e?.spent_on ?? new Date().toISOString().slice(0, 10));
+  const [spentOn, setSpentOn] = useState(e?.spent_on ?? dayIso());
   const [paidBy, setPaidBy] = useState(e?.paid_by ?? (members.some((m) => m.id === mem.paidBy) ? mem.paidBy! : meId));
   const saved = (e?.items ?? null) as Saved | null;
   const [mode, setMode] = useState<(typeof MODES)[number][0]>(saved ? "itemised" : (e?.split_mode ?? (["equal", "exact", "percent", "shares"].includes(mem.mode ?? "") ? mem.mode : "equal") as "equal"));
@@ -47,6 +60,10 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
       : [blank()],
   );
   const [rateNote, setRateNote] = useState("");
+  const [autoDesc, setAutoDesc] = useState(false); // the title was filled in from a category or quick pick, so the next pick may replace it
+  const [dupAsk, setDupAsk] = useState(false);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- read once when the form opens
+  const hist = useMemo(() => buildHistory(history.filter((h) => !h.deleted_at), loadHist()), []);
   const [scanning, setScanning] = useState(false);
   const [scanMsg, setScanMsg] = useState("");
   // Reads a receipt photo on this phone (nothing is uploaded). The reader is loaded only when someone taps scan.
@@ -106,6 +123,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
     const itemised = mode === "itemised";
     const minor = itemised ? itemisedTotal : toMinor(amount, currency);
     const r = Number(rate);
+    const description = desc.trim() || catName; // a blank title becomes the category, like "Food"
     if (!minor) return setErr(itemised ? "Add at least one item with an amount." : "Enter an amount above zero.");
     if (!(r > 0)) return setErr("Enter a valid exchange rate.");
     let who = members.filter((m) => inc[m.id]);
@@ -141,10 +159,13 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
     }
     const cents = splitByWeights(totalTrip, weights);
     const shares = Object.fromEntries(who.map((m, i) => [m.id, cents[i]]));
+    const sig = [tripId, minor, currency, description.toLowerCase(), paidBy].join("|");
+    if (!dupAsk && !e && recentSig(sig)) { setDupAsk(true); return setErr("You added exactly this less than 2 minutes ago. Tap Add anyway if it's a second one."); }
+    noteSig(sig); saveHist([{ description, category }]);
     setBusy(true);
     const ref = crypto.randomUUID(); // lets a retried save return the same expense instead of a duplicate
     const args = {
-      p_id: e?.id ?? null, p_trip: tripId, p_description: desc, p_paid_by: paidBy, p_amount_cents: minor,
+      p_id: e?.id ?? null, p_trip: tripId, p_description: description, p_paid_by: paidBy, p_amount_cents: minor,
       p_currency: currency, p_rate: r, p_amount_trip_cents: totalTrip, p_mode: itemised ? "exact" : mode,
       p_date: spentOn, p_shares: shares,
       p_category: category, p_note: note, p_items: itemsJson,
@@ -192,6 +213,12 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
   const lbl = "block text-sm font-medium";
   const pill = (on: boolean) => `min-h-[44px] rounded-full border px-4 py-2 text-sm font-medium ${on ? "border-primary bg-primary text-on-primary" : "bg-input-bg"}`;
   const [step, setStep] = useState(0);
+  const catName = categoryLabel(category).split(" ").slice(1).join(" ");
+  const pickCategory = (k: string) => {
+    setCategory(k);
+    if (!desc.trim() || autoDesc) { setDesc(categoryLabel(k).split(" ").slice(1).join(" ")); setAutoDesc(true); } // tapping Food fills in "Food"
+  };
+  const zk = zerosKey(digits(currency), Number(rate) || 0);
   const itemised = mode === "itemised";
   const STEPS = ["Amount", "Who paid", "Split"];
 
@@ -199,6 +226,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
   function key(k: string) {
     const d = digits(currency);
     if (k === "⌫") return setAmount(amount.slice(0, -1));
+    if (k === "00" || k === "000") return setAmount(addZeros(amount, k));
     if (k === ".") { if (d === 0 || amount.includes(".")) return; return setAmount((amount || "0") + "."); }
     const dec = amount.split(".")[1];
     if (dec !== undefined && dec.length >= d) return;
@@ -208,7 +236,6 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
 
   function next() {
     setErr("");
-    if (!desc.trim()) return setErr("Say what it was for, e.g. Dinner.");
     if (!itemised && !toMinor(amount, currency)) return setErr("Enter an amount above zero.");
     if (!(Number(rate) > 0)) return setErr("Enter a valid exchange rate.");
     setStep(step + 1);
@@ -227,7 +254,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
           <div className="flex items-center gap-2">
             {itemised
               ? <div className="flex-1 rounded-xl bg-muted p-3 text-2xl font-bold tabular-nums">{(itemisedTotal / 10 ** digits(currency)).toFixed(digits(currency))}</div>
-              : <input className="min-w-0 flex-1 rounded-xl border bg-input-bg p-3 text-3xl font-bold tabular-nums" inputMode="none" placeholder="0.00" aria-label="Amount" value={amount} onChange={(x) => setAmount(x.target.value)} />}
+              : <input className="min-w-0 flex-1 rounded-xl border bg-input-bg p-3 text-3xl font-bold tabular-nums" inputMode="none" placeholder="0.00" aria-label="Amount" value={groupDigits(amount)} onChange={(x) => setAmount(cleanTyped(x.target.value))} />}
             <CurrencyPicker label="Currency" value={currency} onChange={setCurrency} pinned={[localCurrency ?? "", tripCurrency].filter(Boolean)} />
           </div>
           {!itemised && Number(rate) > 0 && (
@@ -243,8 +270,8 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
           )}
           {!itemised && (
             <div className="grid grid-cols-3 gap-2" role="group" aria-label="Number pad">
-              {["1", "2", "3", "4", "5", "6", "7", "8", "9", digits(currency) ? "." : "", "0", "⌫"].map((k, i) => k
-                ? <button type="button" key={k} aria-label={k === "⌫" ? "Delete last digit" : k === "." ? "Decimal point" : `Digit ${k}`} onClick={() => key(k)} className="min-h-[52px] rounded-xl bg-muted text-2xl font-medium tabular-nums">{k}</button>
+              {["1", "2", "3", "4", "5", "6", "7", "8", "9", digits(currency) ? "." : zk ?? "", "0", "⌫"].map((k, i) => k
+                ? <button type="button" key={k} aria-label={k === "⌫" ? "Delete last digit" : k === "." ? "Decimal point" : k.length > 1 ? `Add ${k}` : `Digit ${k}`} onClick={() => key(k)} className="min-h-[52px] rounded-xl bg-muted text-2xl font-medium tabular-nums">{k}</button>
                 : <span key={i} />)}
             </div>
           )}
@@ -253,17 +280,28 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
               <label className="flex flex-wrap items-center gap-2">1 {currency} =
                 <input className="w-28 rounded-xl border bg-input-bg p-2" inputMode="decimal" aria-label="Exchange rate" value={rate} onChange={(x) => setRate(x.target.value)} /> {tripCurrency}
               </label>
+              {Number(rate) > 0 && (itemised ? itemisedTotal : toMinor(amount, currency)) ? <p className="font-semibold tabular-nums">≈ {fmt(convertMinor((itemised ? itemisedTotal : toMinor(amount, currency))!, currency, tripCurrency, Number(rate)), tripCurrency)}</p> : null}
               {rateNote
                 ? <p role="status" className="rounded-xl bg-notice p-2 text-notice-fg">{rateNote}</p>
                 : <p className="opacity-60">Rate filled in automatically. Change it if your card rate was different.</p>}
             </div>
           )}
           <label className={lbl}>What for?
-            <input className={`${input} mt-1`} placeholder="e.g. Dinner" value={desc} onChange={(x) => setDesc(x.target.value)} />
+            <input className={`${input} mt-1`} placeholder="e.g. Dinner (optional)" enterKeyHint="done" autoComplete="off" value={desc}
+              onChange={(x) => { setDesc(x.target.value); setAutoDesc(false); }} onKeyDown={(k) => { if (k.key === "Enter") { k.preventDefault(); (k.target as HTMLElement).blur(); } }} />
           </label>
+          <div className="-mt-2 flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Suggestions">
+            {(desc.trim() && !autoDesc
+              ? suggest(desc, category, hist).map((h) => ({ d: h.d, c: h.c }))
+              : quickPicks(category, hist, QUICK[category] ?? []).map((d) => ({ d, c: category }))
+            ).map((h) => (
+              <button type="button" key={h.d} onClick={() => { setDesc(h.d); setAutoDesc(!(desc.trim() && !autoDesc)); if (h.c !== category) setCategory(h.c); }}
+                className="min-h-[40px] shrink-0 rounded-full border bg-input-bg px-4 text-sm">{h.d}</button>
+            ))}
+          </div>
           <div className="flex flex-wrap gap-2" role="group" aria-label="Category">
             {CATEGORIES.map(([k, l]) => (
-              <button type="button" key={k} aria-pressed={category === k} onClick={() => setCategory(k)} className={pill(category === k)}>{l}</button>
+              <button type="button" key={k} aria-pressed={category === k} onClick={() => pickCategory(k)} className={pill(category === k)}>{l}</button>
             ))}
           </div>
         </div>
@@ -279,9 +317,14 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
               ))}
             </div>
           </div>
-          <label className={lbl}>Date
-            <input className={`${input} mt-1`} type="date" required value={spentOn} onChange={(x) => setSpentOn(x.target.value)} />
-          </label>
+          <div>
+            <p className={lbl}>Date</p>
+            <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Date shortcuts">
+              <button type="button" aria-pressed={spentOn === dayIso()} onClick={() => setSpentOn(dayIso())} className={pill(spentOn === dayIso())}>Today</button>
+              <button type="button" aria-pressed={spentOn === dayIso(1)} onClick={() => setSpentOn(dayIso(1))} className={pill(spentOn === dayIso(1))}>Yesterday</button>
+            </div>
+            <input className={`${input} mt-2`} type="date" aria-label="Date" required value={spentOn} onChange={(x) => setSpentOn(x.target.value)} />
+          </div>
         </div>
       )}
 
@@ -366,7 +409,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
         {step > 0 && <button type="button" className="min-h-[48px] rounded-xl border px-5 font-medium" onClick={() => { setErr(""); setStep(step - 1); }}>Back</button>}
         {step < 2
           ? <button key="next" type="button" className="min-h-[48px] flex-1 rounded-xl bg-primary font-semibold text-on-primary" onClick={next}>Next</button>
-          : <button key="save" data-haptic="strong" disabled={busy || saved2} className={`min-h-[48px] flex-1 rounded-xl ${saved2 ? "bg-positive" : "bg-primary"} font-semibold text-on-primary ${saved2 ? "" : "disabled:opacity-50"}`}>{saved2 ? "Saved ✓" : busy ? "Saving…" : e ? "Save changes" : "Save expense"}</button>}
+          : <button key="save" data-haptic="strong" disabled={busy || saved2} className={`min-h-[48px] flex-1 rounded-xl ${saved2 ? "bg-positive" : "bg-primary"} font-semibold text-on-primary ${saved2 ? "" : "disabled:opacity-50"}`}>{saved2 ? "Saved ✓" : busy ? "Saving…" : dupAsk ? "Add anyway" : e ? "Save changes" : `Save ${fmt(itemised ? itemisedTotal : toMinor(amount, currency) ?? 0, currency)}`}</button>}
       </div>
     </form>
   );
