@@ -84,9 +84,9 @@ export default function TripPage() {
       if (flushed.needsSignIn) setNotice("Some expenses are waiting on this phone. Sign in with your email below and they'll be sent.");
       if (flushed.rejected.length) setNotice(`Couldn't save: ${flushed.rejected.join("; ")}`);
       setPending(loadOutbox(localStorage, id));
-      const t = await supabase.from("trips").select("name,currency,invite_code,archived_at,budget_cents,local_currency").eq("id", id).single();
+      const t = await supabase.from("trips").select("name,currency,invite_code,archived_at,budget_cents,local_currency,locked_at").eq("id", id).single();
       if (t.error) throw new Error(t.error.message);
-      if (!caught.current && !user.is_anonymous) { caught.current = true; await supabase.rpc("catch_up_recurring", { p_trip: id }); }
+      if (!caught.current && !user.is_anonymous && !t.data.locked_at) { caught.current = true; await supabase.rpc("catch_up_recurring", { p_trip: id }); }
       const [m, e, st, c, r] = await Promise.all([
         supabase.from("members").select("id,name,user_id,is_placeholder,removed_at,paynow").eq("trip_id", id).order("created_at"),
         supabase.from("expenses").select("*, expense_shares(member_id,cents)").eq("trip_id", id)
@@ -175,6 +175,7 @@ export default function TripPage() {
       {offline && <p role="status" className="rounded bg-notice p-3 text-sm text-notice-fg">You&apos;re offline. You can still look around and add expenses; they&apos;ll be sent when you&apos;re back online. Editing, deleting and settling need a connection.</p>}
       {notice && <p role="alert" className="rounded bg-notice p-3 text-sm text-notice-fg">{notice} <button className="underline" onClick={() => setNotice("")}>Dismiss</button></p>}
 
+      {trip.locked_at && <p role="status" className="rounded bg-muted p-3 text-sm">🔒 This trip is locked because everyone is settled up. Nothing can be changed until the trip creator unlocks it (Trip settings).</p>}
       {anon && <EmailSignIn reason="Sign in with your email to add or change anything" />}
 
       {fresh.length > 0 && (
@@ -185,7 +186,7 @@ export default function TripPage() {
         </div>
       )}
 
-      {anon ? null : form ? (
+      {anon || trip.locked_at ? null : form ? (
         <ExpenseForm key={form.editing?.id ?? "new"} tripId={id} tripCurrency={cur} localCurrency={trip.local_currency} members={members} meId={meId}
           editing={form.editing} onDone={() => { setForm(null); load(); }} />
       ) : (
@@ -221,11 +222,11 @@ export default function TripPage() {
           <p className="text-sm opacity-70">Friends scan this with their camera to join.</p>
         </div>
       )}
-      {!anon && <AddPerson tripId={id} onAdded={load} members={members} />}
+      {!anon && !trip.locked_at && <AddPerson tripId={id} onAdded={load} members={members} />}
 
       <Stats expenses={expenses} members={allMembers} cur={cur} budget={trip.budget_cents} />
 
-      <ExpenseList expenses={expenses} allRows={allExpenses} offline={offline} members={allMembers} comments={comments} meId={meId} cur={cur} tripId={id}
+      <ExpenseList expenses={expenses} allRows={allExpenses} offline={offline || !!trip.locked_at} members={allMembers} comments={comments} meId={meId} cur={cur} tripId={id}
         onEdit={(x) => { setForm({ editing: x }); window.scrollTo({ top: 0, behavior: "smooth" }); }} onChange={load} />
 
       {events.length > 0 && (

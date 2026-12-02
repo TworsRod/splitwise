@@ -55,6 +55,12 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
     <details className="rounded border p-3 text-sm">
       <summary className="cursor-pointer font-semibold">Trip settings and people</summary>
       <div className="mt-3 space-y-5">
+        <div className="space-y-2">
+          <h3 className="font-medium">{trip.locked_at ? "🔒 Trip is locked" : "Lock this trip"}</h3>
+          <p className="opacity-60">{trip.locked_at ? "Nothing can be added or changed until it's unlocked." : "Once everyone is settled up, lock the trip so nobody can change it by accident."} Only the trip creator can do this.</p>
+          <button className={btn} onClick={() => run(supabase.rpc("set_locked", { p_trip: tripId, p_locked: !trip.locked_at }))}>{trip.locked_at ? "Unlock trip" : "Lock trip"}</button>
+        </div>
+
         <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("set_local_currency", { p_trip: tripId, p_currency: local })); }}>
           <h3 className="font-medium">Destination currency</h3>
           <input className={`${input} uppercase`} maxLength={3} aria-label="Destination currency" placeholder="e.g. VND (optional)" value={local} onChange={(e) => setLocal(e.target.value.toUpperCase())} />

@@ -21,7 +21,7 @@ export default function Summary() {
   useEffect(() => {
     (async () => {
       await ensureSignedIn();
-      const t = await supabase.from("trips").select("name,currency,invite_code,archived_at,budget_cents,local_currency").eq("id", id).single();
+      const t = await supabase.from("trips").select("name,currency,invite_code,archived_at,budget_cents,local_currency,locked_at").eq("id", id).single();
       if (t.error) throw new Error("Trip not found, or you're not part of it.");
       setTrip(t.data);
       const [m, e, s] = await Promise.all([
