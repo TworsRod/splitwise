@@ -1,8 +1,12 @@
 @import "tailwindcss";
 
+/* Light theme only for now: the controls are styled for a light page, and a dark phone setting
+   used to turn the text near-invisible. A proper dark mode is on the improvement list. */
 :root {
+  color-scheme: light;
   --background: #ffffff;
   --foreground: #171717;
+  --focus: #2563eb;
 }
 
 @theme inline {
@@ -12,15 +16,22 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans), system-ui, sans-serif;
+}
+
+@layer base {
+  /* comfortable thumb targets, and 16px text in fields so iPhones don't zoom in when you tap one */
+  button, select, input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) { min-height: 44px; }
+  input, select, textarea { font-size: 16px; background: #fff; color: #171717; }
+  input[type="checkbox"], input[type="radio"] { width: 1.25rem; height: 1.25rem; }
+  button:not(:disabled), summary, select { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  *, ::before, ::after { border-color: #d4d4d8; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:focus-within { scroll-behavior: auto; }
 }

@@ -150,7 +150,9 @@ export default function TripPage() {
         <ExpenseForm key={form.editing?.id ?? "new"} tripId={id} tripCurrency={cur} members={members} meId={meId}
           editing={form.editing} onDone={() => { setForm(null); load(); }} />
       ) : (
-        <button className="w-full rounded bg-black p-3 text-white" onClick={() => setForm({ editing: null })}>Add expense</button>
+        <div className="fixed inset-x-0 bottom-0 z-10 border-t bg-white/95 p-3 backdrop-blur">
+          <button className="mx-auto block w-full max-w-md rounded bg-black p-3 font-medium text-white" onClick={() => { setForm({ editing: null }); window.scrollTo({ top: 0, behavior: "smooth" }); }}>+ Add expense</button>
+        </div>
       )}
 
       <SettleUp plan={plan} settlements={liveSettlements} members={allMembers} meId={meId} cur={cur} tripId={id} onChange={load} />

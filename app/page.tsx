@@ -73,9 +73,15 @@ export default function Home() {
       )}
       <form onSubmit={create} className="space-y-3">
         <h2 className="font-semibold">Start a new trip</h2>
-        <input className="w-full rounded border p-2" placeholder="Trip name (e.g. Bali 2027)" required value={name} onChange={(e) => setName(e.target.value)} />
-        <input className="w-full rounded border p-2" placeholder="Your name" required value={me} onChange={(e) => setMe(e.target.value)} />
-        <input className="w-full rounded border p-2 uppercase" placeholder="Home currency (SGD)" required maxLength={3} minLength={3} value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} />
+        <label className="block text-sm">Trip name
+          <input className="w-full rounded border p-2" placeholder="e.g. Bali 2027" required value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <label className="block text-sm">Your name
+          <input className="w-full rounded border p-2" required value={me} onChange={(e) => setMe(e.target.value)} />
+        </label>
+        <label className="block text-sm">Home currency (3 letters, e.g. SGD)
+          <input className="w-full rounded border p-2 uppercase" required maxLength={3} minLength={3} value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} />
+        </label>
         <button disabled={busy} className="w-full rounded bg-black p-2 text-white disabled:opacity-50">Create trip</button>
       </form>
       {error && <p className="text-red-600 text-sm">{error}</p>}

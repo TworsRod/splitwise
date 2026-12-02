@@ -131,18 +131,24 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
   return (
     <form onSubmit={submit} className="space-y-3 rounded border p-3">
       <h2 className="font-semibold">{e ? "Edit expense" : "Add expense"}</h2>
-      <input className={input} placeholder="What for? (e.g. Dinner)" required value={desc} onChange={(x) => setDesc(x.target.value)} />
+      <label className="block text-sm">What for?
+        <input className={input} placeholder="e.g. Dinner" required value={desc} onChange={(x) => setDesc(x.target.value)} />
+      </label>
       <div className="grid grid-cols-4 gap-1">
         {CATEGORIES.map(([k, l]) => (
           <button type="button" key={k} onClick={() => setCategory(k)}
             className={`rounded border px-1 py-1.5 text-xs ${category === k ? "bg-black text-white" : ""}`}>{l}</button>
         ))}
       </div>
-      <div className="flex gap-2">
+      <div className="flex items-end gap-2">
         {mode === "itemised"
           ? <div className={`${input} bg-black/5`}>Total {itemisedTotal ? (itemisedTotal / 10 ** digits(currency)).toFixed(digits(currency)) : "0"}</div>
-          : <input className={input} inputMode="decimal" placeholder="Amount" required value={amount} onChange={(x) => setAmount(x.target.value)} />}
-        <input className={`${input} w-24 uppercase`} maxLength={3} minLength={3} required value={currency} onChange={(x) => setCurrency(x.target.value.toUpperCase())} />
+          : <label className="block flex-1 text-sm">Amount
+            <input className={input} inputMode="decimal" placeholder="0.00" required value={amount} onChange={(x) => setAmount(x.target.value)} />
+          </label>}
+        <label className="block w-24 text-sm">Currency
+          <input className={`${input} uppercase`} maxLength={3} minLength={3} required value={currency} onChange={(x) => setCurrency(x.target.value.toUpperCase())} />
+        </label>
       </div>
       {currency !== tripCurrency && (
         <label className="block text-sm">1 {currency} = <input className="w-28 rounded border p-1" inputMode="decimal" value={rate} onChange={(x) => setRate(x.target.value)} /> {tripCurrency}
