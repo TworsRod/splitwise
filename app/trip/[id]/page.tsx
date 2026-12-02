@@ -8,6 +8,7 @@ import { fmt } from "@/lib/format";
 import { flushOutbox, isNetworkError, loadOutbox, pendingToExpense, type Pending } from "@/lib/outbox";
 import type { CommentRow, ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
 import Account from "../../Account";
+import PullToRefresh from "../../PullToRefresh";
 import Notifications from "../../Notifications";
 import EmailSignIn from "../../EmailSignIn";
 import Qr from "../../Qr";
@@ -166,6 +167,7 @@ export default function TripPage() {
 
   return (
     <main className="mx-auto max-w-md space-y-5 p-4 pb-24">
+      <PullToRefresh onRefresh={load} />
       <div>
         <Link className="text-sm underline opacity-70" href="/">← My trips</Link>
         <h1 className="text-2xl font-bold">{trip.name} <span className="text-base opacity-60">({cur})</span></h1>

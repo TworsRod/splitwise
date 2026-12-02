@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
 import { useAuth } from "./EmailSignIn";
+import PullToRefresh from "./PullToRefresh";
 import Account from "./Account";
 import Overview from "./Overview";
 
@@ -88,6 +89,7 @@ export default function Home() {
 
   return (
     <main className="mx-auto max-w-md p-4 space-y-6">
+      <PullToRefresh onRefresh={() => location.reload()} />
       <h1 className="text-2xl font-bold">Trip expenses</h1>
       <Account />
       <Overview />
