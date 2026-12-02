@@ -1,0 +1,88 @@
+// A small in-memory stand-in for Supabase, so end-to-end tests run offline and never touch the real database.
+// It mirrors only what the app calls: anonymous/email sign-in, a few table reads, and the RPC functions.
+import type { BrowserContext } from "@playwright/test";
+
+type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+export type Fake = { tables: Record<string, Row[]>; rpcCalls: string[] };
+
+let n = 0;
+const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
+
+export function newFake(): Fake {
+  return { tables: { trips: [], members: [], expenses: [], settlements: [], expense_comments: [], recurring_expenses: [] }, rpcCalls: [] };
+}
+
+// anon=true makes this browser look like a visitor with only a temporary account
+export async function installFake(ctx: BrowserContext, fake: Fake, user: { id: string; anon?: boolean }) {
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
+  const T = fake.tables;
+  const userRow = { id: user.id, aud: "authenticated", role: "authenticated", is_anonymous: !!user.anon, email: user.anon ? undefined : `${user.id}@test.dev` };
+
+  await ctx.route("https://api.frankfurter.dev/**", (r) => r.fulfill({ json: { rates: { SGD: 0.00005, EUR: 0.9 } }, headers: cors }));
+  await ctx.route("**/mock.supabase.co/**", async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const json = (b: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", headers: cors, body: JSON.stringify(b) });
+    if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+
+    if (url.pathname.startsWith("/auth/v1/signup") || url.pathname.startsWith("/auth/v1/token"))
+      return json({ access_token: "x.y.z", token_type: "bearer", expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: "r", user: userRow });
+    if (url.pathname.startsWith("/auth/v1/user")) return json(userRow);
+
+    if (url.pathname.startsWith("/rest/v1/rpc/")) {
+      const fn = url.pathname.split("/").pop()!;
+      const a = (req.postDataJSON() ?? {}) as Row;
+      fake.rpcCalls.push(fn);
+      if (userRow.is_anonymous && !["trip_preview", "forget_me"].includes(fn))
+        return json({ message: "Sign in with your email to do this", code: "P0001" }, 400);
+      switch (fn) {
+        case "create_trip": {
+          const tid = id(), code = `code${tid.slice(-4)}`;
+          T.trips.push({ id: tid, name: a.trip_name, currency: a.trip_currency, invite_code: code, archived_at: null, budget_cents: null, local_currency: null, locked_at: null });
+          T.members.push({ id: id(), trip_id: tid, user_id: user.id, name: a.my_name, is_placeholder: false, removed_at: null, paynow: null, created_at: new Date().toISOString() });
+          return json(code);
+        }
+        case "set_local_currency": T.trips.find((t) => t.id === a.p_trip)!.local_currency = a.p_currency || null; return json(null);
+        case "trip_preview": {
+          const t = T.trips.find((x) => x.invite_code === a.code);
+          return json(t ? { name: t.name, unclaimed: T.members.filter((m) => m.trip_id === t.id && m.is_placeholder).map((m) => ({ id: m.id, name: m.name })) } : null);
+        }
+        case "join_trip_as": {
+          const t = T.trips.find((x) => x.invite_code === a.code)!;
+          const claimed = a.claim && T.members.find((m) => m.id === a.claim);
+          if (claimed) Object.assign(claimed, { user_id: user.id, is_placeholder: false });
+          else T.members.push({ id: id(), trip_id: t.id, user_id: user.id, name: a.my_name, is_placeholder: false, removed_at: null, paynow: null, created_at: new Date().toISOString() });
+          return json(t.id);
+        }
+        case "add_placeholder": {
+          const mid = id();
+          T.members.push({ id: mid, trip_id: a.p_trip, user_id: id(), name: a.p_name, is_placeholder: true, removed_at: null, paynow: null, created_at: new Date().toISOString() });
+          return json(mid);
+        }
+        case "save_expense_v3": {
+          const old = T.expenses.find((e) => e.client_ref === a.p_ref);
+          if (old) return json(old.id);
+          const eid = id();
+          T.expenses.push({ id: eid, client_ref: a.p_ref, trip_id: a.p_trip, description: a.p_description, paid_by: a.p_paid_by, amount_cents: a.p_amount_cents, currency: a.p_currency,
+            rate: a.p_rate, amount_trip_cents: a.p_amount_trip_cents, split_mode: a.p_mode, spent_on: a.p_date, created_at: new Date().toISOString(), category: a.p_category,
+            note: a.p_note, items: a.p_items, root_id: null, recurring_id: null, created_by: user.id, deleted_at: null, receipt_path: null,
+            expense_shares: Object.entries(a.p_shares as Record<string, number>).map(([member_id, cents]) => ({ member_id, cents })) });
+          return json(eid);
+        }
+        case "record_settlement":
+          T.settlements.push({ id: id(), trip_id: a.p_trip, from_member: a.p_from, to_member: a.p_to, cents: a.p_cents, created_at: new Date().toISOString(), undone_at: null });
+          return json(null);
+        default: return json(null);
+      }
+    }
+
+    if (url.pathname.startsWith("/rest/v1/")) {
+      const table = url.pathname.split("/").pop()!;
+      let rows = T[table] ?? [];
+      for (const [k, v] of url.searchParams) if (v.startsWith("eq.")) rows = rows.filter((r) => String(r[k]) === v.slice(3));
+      if (req.headers()["accept"]?.includes("vnd.pgrst.object")) return rows[0] ? json(rows[0]) : json({ message: "no rows", code: "PGRST116" }, 406);
+      return json(rows);
+    }
+    return json({});
+  });
+}

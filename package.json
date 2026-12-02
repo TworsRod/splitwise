@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test lib/money.test.ts lib/overview.test.ts lib/stats.test.ts lib/csv.test.ts lib/paynow.test.ts lib/outbox.test.ts lib/receiptParse.test.ts"
+    "test": "node --test lib/money.test.ts lib/overview.test.ts lib/stats.test.ts lib/csv.test.ts lib/paynow.test.ts lib/outbox.test.ts lib/receiptParse.test.ts",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
@@ -19,6 +20,7 @@
     "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.63.0",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/qrcode": "^1.5.6",
