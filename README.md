@@ -23,3 +23,6 @@ Friends join with an invite link and just type their name; no password.
 3. Supabase dashboard, Authentication, Sign In / Providers, Google: switch on, paste the client ID and secret there (never in code or chat), save.
 4. Supabase, Authentication, URL Configuration: add `https://splitwise-ten-psi.vercel.app/**` to Redirect URLs (email and Google links return to the page you were on).
 5. Supabase, Authentication, Sign In / Providers: turn on "Allow manual linking", so a phone's temporary account can keep its trips when it signs in with Google.
+
+## Sign-in emails: free custom sender
+Supabase's built-in email sender allows only a handful of emails per hour. To lift that for free: make a Gmail app password (Google account, Security, 2-Step Verification on, App passwords), then in Supabase go to Authentication, Emails (SMTP settings), turn on custom SMTP: host `smtp.gmail.com`, port `465`, username your Gmail address, password the app password, sender your Gmail address. Then raise Authentication, Rate Limits, "emails sent per hour". Never put the app password in code or chat.

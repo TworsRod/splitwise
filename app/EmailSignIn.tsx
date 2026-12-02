@@ -37,7 +37,7 @@ export default function EmailSignIn({ reason }: { reason?: string }) {
       ({ error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: redirect, shouldCreateUser: true } }));
     }
     setBusy(false);
-    if (error) return setErr(error.message);
+    if (error) return setErr(/rate limit|too many|over_email/i.test(error.message) ? "Too many sign-in emails were sent in the last hour. Wait a bit and try again, or use Continue with Google." : error.message);
     setMsg("Check your email and tap the link. It brings you back here, signed in.");
   }
 
