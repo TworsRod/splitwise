@@ -53,3 +53,15 @@ export function settleUp(bal: Record<string, number>): Settlement[] {
     b[creditor] -= cents;
   }
 }
+
+export type Item = { cents: number; people: string[] };
+
+/** Itemised bill: each item is split equally among the people who had it. Returns each person's item subtotal. */
+export function itemSubtotals(items: Item[], members: string[]): Record<string, number> {
+  const sub: Record<string, number> = Object.fromEntries(members.map((m) => [m, 0]));
+  for (const it of items) {
+    const parts = splitEqual(it.cents, it.people.length);
+    it.people.forEach((p, i) => (sub[p] += parts[i]));
+  }
+  return sub;
+}

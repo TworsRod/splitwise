@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { splitByWeights } from "@/lib/money";
+import { itemSubtotals, splitByWeights } from "@/lib/money";
 import { convertMinor, digits, fetchRate, toMinor } from "@/lib/format";
 import { shrinkImage } from "@/lib/image";
 import { CATEGORIES } from "@/lib/categories";
@@ -9,7 +9,11 @@ import type { ExpenseRow, Member } from "@/lib/types";
 
 const MODES = [
   ["equal", "Equally"], ["exact", "Exact amounts"], ["percent", "Percentages"], ["shares", "Shares"],
+  ["itemised", "By item (with tax and tip)"],
 ] as const;
+
+type ItemRow = { name: string; amount: string; people: Record<string, boolean> };
+type Saved = { items: { name: string; cents: number; people: string[] }[]; tax: number; tip: number };
 
 export default function ExpenseForm({ tripId, tripCurrency, members, meId, editing, onDone }: {
   tripId: string; tripCurrency: string; members: Member[]; meId: string;
@@ -21,7 +25,16 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
   const [currency, setCurrency] = useState(e?.currency ?? tripCurrency);
   const [rate, setRate] = useState(e ? String(e.rate) : "1");
   const [paidBy, setPaidBy] = useState(e?.paid_by ?? meId);
-  const [mode, setMode] = useState<(typeof MODES)[number][0]>(e?.split_mode ?? "equal");
+  const saved = (e?.items ?? null) as Saved | null;
+  const [mode, setMode] = useState<(typeof MODES)[number][0]>(saved ? "itemised" : (e?.split_mode ?? "equal"));
+  const blank = (): ItemRow => ({ name: "", amount: "", people: Object.fromEntries(members.map((m) => [m.id, true])) });
+  const [rows, setRows] = useState<ItemRow[]>(
+    saved
+      ? saved.items.map((i) => ({ name: i.name, amount: String(i.cents / 10 ** digits(e!.currency)), people: Object.fromEntries(members.map((m) => [m.id, i.people.includes(m.id)])) }))
+      : [blank()],
+  );
+  const [tax, setTax] = useState(saved && saved.tax ? String(saved.tax / 10 ** digits(e!.currency)) : "");
+  const [tip, setTip] = useState(saved && saved.tip ? String(saved.tip / 10 ** digits(e!.currency)) : "");
   const [inc, setInc] = useState<Record<string, boolean>>(
     Object.fromEntries(members.map((m) => [m.id, e ? e.expense_shares.some((s) => s.member_id === m.id) : true])),
   );
@@ -40,18 +53,41 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
     return () => { live = false; };
   }, [currency, tripCurrency, editing]);
 
+  const itemMinor = rows.reduce((a, r) => a + (toMinor(r.amount, currency) ?? 0), 0);
+  const optMinor = (t: string) => (t.trim() === "" ? 0 : toMinor(t, currency));
+  const itemisedTotal = itemMinor + (optMinor(tax) ?? 0) + (optMinor(tip) ?? 0);
+
   async function submit(ev: React.FormEvent) {
     ev.preventDefault();
     setErr("");
-    const minor = toMinor(amount, currency);
+    const itemised = mode === "itemised";
+    const minor = itemised ? itemisedTotal : toMinor(amount, currency);
     const r = Number(rate);
-    if (!minor) return setErr("Enter an amount above zero.");
+    if (!minor) return setErr(itemised ? "Add at least one item with an amount." : "Enter an amount above zero.");
     if (!(r > 0)) return setErr("Enter a valid exchange rate.");
-    const who = members.filter((m) => inc[m.id]);
+    let who = members.filter((m) => inc[m.id]);
+    let itemsJson: Saved | null = null;
+    let weights: number[] = [];
+    if (itemised) {
+      const taxM = optMinor(tax), tipM = optMinor(tip);
+      if (taxM === null || tipM === null) return setErr("Tax and tip must be amounts (or left empty).");
+      const items = [];
+      for (const row of rows) {
+        const cents = toMinor(row.amount, currency);
+        const people = members.filter((m) => row.people[m.id]).map((m) => m.id);
+        if (!cents) return setErr("Every item needs an amount.");
+        if (people.length === 0) return setErr(`Pick who had "${row.name || "an item"}".`);
+        items.push({ name: row.name.trim(), cents, people });
+      }
+      const sub = itemSubtotals(items, members.map((m) => m.id));
+      who = members.filter((m) => sub[m.id] > 0);
+      weights = who.map((m) => sub[m.id]);
+      itemsJson = { items, tax: taxM, tip: tipM };
+    }
     if (who.length === 0) return setErr("Pick at least one person.");
     const totalTrip = convertMinor(minor, currency, tripCurrency, r);
-    let weights: number[];
-    if (mode === "equal") weights = who.map(() => 1);
+    if (itemised) { /* weights already set from item subtotals */ }
+    else if (mode === "equal") weights = who.map(() => 1);
     else {
       weights = who.map((m) => Number(w[m.id] || 0));
       if (weights.some((x) => !(x >= 0)) || weights.every((x) => x === 0)) return setErr("Fill in the split for each person.");
@@ -65,9 +101,9 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
     setBusy(true);
     const { data: newId, error } = await supabase.rpc("save_expense_v2", {
       p_id: e?.id ?? null, p_trip: tripId, p_description: desc, p_paid_by: paidBy, p_amount_cents: minor,
-      p_currency: currency, p_rate: r, p_amount_trip_cents: totalTrip, p_mode: mode,
+      p_currency: currency, p_rate: r, p_amount_trip_cents: totalTrip, p_mode: itemised ? "exact" : mode,
       p_date: e?.spent_on ?? null, p_shares: shares,
-      p_category: category, p_note: note, p_items: null,
+      p_category: category, p_note: note, p_items: itemsJson,
     });
     if (error) { setBusy(false); return setErr(error.message); }
     try {
@@ -98,7 +134,9 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
         ))}
       </div>
       <div className="flex gap-2">
-        <input className={input} inputMode="decimal" placeholder="Amount" required value={amount} onChange={(x) => setAmount(x.target.value)} />
+        {mode === "itemised"
+          ? <div className={`${input} bg-black/5`}>Total {itemisedTotal ? (itemisedTotal / 10 ** digits(currency)).toFixed(digits(currency)) : "0"}</div>
+          : <input className={input} inputMode="decimal" placeholder="Amount" required value={amount} onChange={(x) => setAmount(x.target.value)} />}
         <input className={`${input} w-24 uppercase`} maxLength={3} minLength={3} required value={currency} onChange={(x) => setCurrency(x.target.value.toUpperCase())} />
       </div>
       {currency !== tripCurrency && (
@@ -115,7 +153,33 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
           {MODES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
       </label>
-      <ul className="space-y-1">
+      {mode === "itemised" && (
+        <div className="space-y-2">
+          {rows.map((row, i) => (
+            <div key={i} className="space-y-1 rounded border p-2">
+              <div className="flex gap-2">
+                <input className={input} placeholder="Item (e.g. Pizza)" value={row.name} onChange={(x) => setRows(rows.map((r, j) => (j === i ? { ...r, name: x.target.value } : r)))} />
+                <input className={`${input} w-28`} inputMode="decimal" placeholder="Price" value={row.amount} onChange={(x) => setRows(rows.map((r, j) => (j === i ? { ...r, amount: x.target.value } : r)))} />
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {members.map((m) => (
+                  <button type="button" key={m.id}
+                    onClick={() => setRows(rows.map((r, j) => (j === i ? { ...r, people: { ...r.people, [m.id]: !r.people[m.id] } } : r)))}
+                    className={`rounded-full border px-2 py-0.5 text-xs ${row.people[m.id] ? "bg-black text-white" : ""}`}>{m.name}</button>
+                ))}
+                {rows.length > 1 && <button type="button" className="ml-auto text-xs underline" onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</button>}
+              </div>
+            </div>
+          ))}
+          <button type="button" className="w-full rounded border p-1.5 text-sm" onClick={() => setRows([...rows, blank()])}>+ Add item</button>
+          <div className="flex gap-2">
+            <input className={input} inputMode="decimal" placeholder="Tax / service charge" value={tax} onChange={(x) => setTax(x.target.value)} />
+            <input className={input} inputMode="decimal" placeholder="Tip" value={tip} onChange={(x) => setTip(x.target.value)} />
+          </div>
+          <p className="text-xs opacity-60">Tax and tip are shared in proportion to what each person ordered. Tap a name to add or remove them from an item.</p>
+        </div>
+      )}
+      <ul className={mode === "itemised" ? "hidden" : "space-y-1"}>
         {members.map((m) => (
           <li key={m.id} className="flex items-center gap-2">
             <input type="checkbox" checked={inc[m.id]} onChange={(x) => setInc({ ...inc, [m.id]: x.target.checked })} />

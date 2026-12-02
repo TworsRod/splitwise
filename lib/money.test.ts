@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { splitEqual, splitByWeights, convert, balances, settleUp, type Expense } from "./money.ts";
+import { splitEqual, splitByWeights, convert, balances, settleUp, itemSubtotals, type Expense } from "./money.ts";
 
 test("10.00 three ways = 334/333/333", () => {
   assert.deepEqual(splitEqual(1000, 3), [334, 333, 333]);
@@ -36,4 +36,17 @@ test("hand-worked example: balances sum to 0 and settle-up clears everyone", () 
   assert.equal(pay.length, 2);
   const after = balances(["A", "B", "C"], exp, pay);
   assert.deepEqual(after, { A: 0, B: 0, C: 0 });
+});
+
+test("itemised bill: shared items split, tax and tip follow each person's subtotal", () => {
+  const sub = itemSubtotals([
+    { cents: 2000, people: ["A"] },
+    { cents: 1000, people: ["A", "B"] },
+    { cents: 1500, people: ["B"] },
+  ], ["A", "B", "C"]);
+  assert.deepEqual(sub, { A: 2500, B: 2000, C: 0 });
+  // 45.00 of items + 5.00 tax + 4.50 tip = 54.50 shared in proportion 2500:2000 (C pays nothing)
+  const [a, b, c] = splitByWeights(5450, [sub.A, sub.B, sub.C]);
+  assert.equal(a + b + c, 5450);
+  assert.equal(c, 0);
 });
