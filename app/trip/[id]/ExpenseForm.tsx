@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { splitByWeights } from "@/lib/money";
 import { convertMinor, digits, fetchRate, toMinor } from "@/lib/format";
+import { shrinkImage } from "@/lib/image";
 import type { ExpenseRow, Member } from "@/lib/types";
 
 const MODES = [
@@ -25,6 +26,7 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
   );
   // exact amounts / percentages / shares typed per person (a fresh edit starts blank)
   const [w, setW] = useState<Record<string, string>>({});
+  const [file, setFile] = useState<File | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -58,13 +60,25 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
     const cents = splitByWeights(totalTrip, weights);
     const shares = Object.fromEntries(who.map((m, i) => [m.id, cents[i]]));
     setBusy(true);
-    const { error } = await supabase.rpc("save_expense", {
+    const { data: newId, error } = await supabase.rpc("save_expense", {
       p_id: e?.id ?? null, p_trip: tripId, p_description: desc, p_paid_by: paidBy, p_amount_cents: minor,
       p_currency: currency, p_rate: r, p_amount_trip_cents: totalTrip, p_mode: mode,
       p_date: e?.spent_on ?? null, p_shares: shares,
     });
+    if (error) { setBusy(false); return setErr(error.message); }
+    try {
+      let path = e?.receipt_path ?? null; // an edit keeps the old receipt unless a new one is chosen
+      if (file) {
+        path = `${tripId}/${crypto.randomUUID()}.jpg`;
+        const up = await supabase.storage.from("receipts").upload(path, await shrinkImage(file), { contentType: "image/jpeg" });
+        if (up.error) throw up.error;
+      }
+      if (path) await supabase.rpc("set_receipt", { p_expense: newId, p_path: path });
+    } catch (x) {
+      setBusy(false);
+      return setErr(`Expense saved, but the receipt didn't upload: ${(x as Error).message}`);
+    }
     setBusy(false);
-    if (error) return setErr(error.message);
     onDone();
   }
 
@@ -103,6 +117,9 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
           </li>
         ))}
       </ul>
+      <label className="block text-sm">Receipt photo {e?.receipt_path && "(already has one)"}
+        <input className="block w-full text-sm" type="file" accept="image/*" onChange={(x) => setFile(x.target.files?.[0] ?? null)} />
+      </label>
       {err && <p className="text-sm text-red-600">{err}</p>}
       <div className="flex gap-2">
         <button disabled={busy} className="flex-1 rounded bg-black p-2 text-white disabled:opacity-50">Save</button>

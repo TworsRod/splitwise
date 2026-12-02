@@ -4,7 +4,7 @@ import { useParams } from "next/navigation";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
 import { balances, settleUp } from "@/lib/money";
 import { fmt } from "@/lib/format";
-import type { ExpenseRow, Member } from "@/lib/types";
+import type { ExpenseRow, Member, SettlementRow } from "@/lib/types";
 import ExpenseForm from "./ExpenseForm";
 
 type Trip = { name: string; currency: string; invite_code: string };
@@ -14,6 +14,7 @@ export default function TripPage() {
   const [trip, setTrip] = useState<Trip | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [expenses, setExpenses] = useState<ExpenseRow[]>([]);
+  const [settlements, setSettlements] = useState<SettlementRow[]>([]);
   const [meId, setMeId] = useState("");
   const [form, setForm] = useState<{ editing: ExpenseRow | null } | null>(null);
   const [error, setError] = useState("");
@@ -31,6 +32,9 @@ export default function TripPage() {
       const e = await supabase.from("expenses").select("*, expense_shares(member_id,cents)")
         .eq("trip_id", id).is("deleted_at", null).order("spent_on", { ascending: false }).order("created_at", { ascending: false });
       setExpenses((e.data as ExpenseRow[]) ?? []);
+      const st = await supabase.from("settlements").select("id,from_member,to_member,cents,created_at")
+        .eq("trip_id", id).is("undone_at", null).order("created_at", { ascending: false });
+      setSettlements(st.data ?? []);
     } catch (err) {
       setError((err as Error).message);
     }
@@ -46,6 +50,7 @@ export default function TripPage() {
   const bal = balances(
     members.map((m) => m.id),
     expenses.map((e) => ({ paidBy: e.paid_by, shares: Object.fromEntries(e.expense_shares.map((s) => [s.member_id, s.cents])) })),
+    settlements.map((s) => ({ from: s.from_member, to: s.to_member, cents: s.cents })),
   );
   const pay = settleUp(bal);
   const link = `${location.origin}/join/${trip.invite_code}`;
@@ -81,10 +86,33 @@ export default function TripPage() {
         {pay.length > 0 && (
           <div className="mt-2 rounded bg-black/5 p-2 text-sm">
             <p className="font-medium">To settle up:</p>
-            {pay.map((p, i) => <p key={i}>{name(p.from)} pays {name(p.to)} {fmt(p.cents, cur)}</p>)}
+            {pay.map((p, i) => (
+              <p key={i} className="flex items-center justify-between gap-2 py-0.5">
+                <span>{name(p.from)} pays {name(p.to)} {fmt(p.cents, cur)}</span>
+                <button className="rounded border px-2 py-0.5" onClick={async () => {
+                  if (!confirm(`Record that ${name(p.from)} paid ${name(p.to)} ${fmt(p.cents, cur)}?`)) return;
+                  await supabase.rpc("record_settlement", { p_trip: id, p_from: p.from, p_to: p.to, p_cents: p.cents });
+                  load();
+                }}>Mark paid</button>
+              </p>
+            ))}
           </div>
         )}
       </section>
+
+      {settlements.length > 0 && (
+        <section>
+          <h2 className="mb-1 font-semibold">Payments made</h2>
+          <ul className="space-y-1 text-sm">
+            {settlements.map((s) => (
+              <li key={s.id} className="flex justify-between">
+                <span>{name(s.from_member)} paid {name(s.to_member)} {fmt(s.cents, cur)}</span>
+                <button className="underline" onClick={async () => { await supabase.rpc("undo_settlement", { p_id: s.id }); load(); }}>Undo</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section>
         <h2 className="mb-1 font-semibold">Expenses</h2>
@@ -101,6 +129,12 @@ export default function TripPage() {
                 {x.currency !== cur && ` · ${fmt(x.amount_trip_cents, cur)}`}
               </p>
               <div className="mt-1 flex gap-3 text-sm">
+                {x.receipt_path && (
+                  <button className="underline" onClick={async () => {
+                    const r = await supabase.storage.from("receipts").createSignedUrl(x.receipt_path!, 120);
+                    if (r.data) window.open(r.data.signedUrl, "_blank");
+                  }}>Receipt</button>
+                )}
                 <button className="underline" onClick={() => setForm({ editing: x })}>Edit</button>
                 <button className="underline" onClick={async () => {
                   if (!confirm(`Delete "${x.description}"?`)) return;
