@@ -18,7 +18,10 @@ export async function installFake(ctx: BrowserContext, fake: Fake, user: { id: s
   const T = fake.tables;
   const userRow = { id: user.id, aud: "authenticated", role: "authenticated", is_anonymous: !!user.anon, email: user.anon ? undefined : `${user.id}@test.dev` };
 
-  await ctx.route("https://api.frankfurter.dev/**", (r) => r.fulfill({ json: { rates: { SGD: 0.00005, EUR: 0.9 } }, headers: cors }));
+  // the rate lookups: the first source knows every currency in the tests
+  await ctx.route("https://cdn.jsdelivr.net/**", (r) => r.fulfill({ json: { vnd: { sgd: 0.00005 }, eur: { sgd: 1.5 }, usd: { sgd: 1.35 }, sgd: { vnd: 20000 } }, headers: cors }));
+  await ctx.route("https://*.currency-api.pages.dev/**", (r) => r.abort());
+  await ctx.route("https://api.frankfurter.dev/**", (r) => r.abort());
   await ctx.route("**/mock.supabase.co/**", async (route) => {
     const req = route.request();
     const url = new URL(req.url());

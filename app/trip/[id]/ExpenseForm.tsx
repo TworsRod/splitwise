@@ -44,6 +44,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
       ? saved.items.map((i) => ({ name: i.name, amount: String(i.cents / 10 ** digits(e!.currency)), people: Object.fromEntries(members.map((m) => [m.id, i.people.includes(m.id)])) }))
       : [blank()],
   );
+  const [rateNote, setRateNote] = useState("");
   const [scanning, setScanning] = useState(false);
   const [scanMsg, setScanMsg] = useState("");
   // Reads a receipt photo on this phone (nothing is uploaded). The reader is loaded only when someone taps scan.
@@ -80,7 +81,11 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
     let live = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the rate while the new one loads
     setRate(currency === tripCurrency ? "1" : "");
-    fetchRate(currency, tripCurrency, spentOn).then((r) => live && r && setRate(String(r)));
+    setRateNote("Looking up today's rate…");
+    fetchRate(currency, tripCurrency, spentOn).then((r) => {
+      if (!live) return;
+      if (r) { setRate(String(r)); setRateNote(""); } else setRateNote(`Couldn't look up ${currency} to ${tripCurrency} (no connection, or an unknown currency). Type the rate you got.`);
+    });
     return () => { live = false; };
   }, [currency, tripCurrency, editing, spentOn]);
 
@@ -195,7 +200,8 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
       </div>
       {currency !== tripCurrency && (
         <label className="block text-sm">1 {currency} = <input className="w-28 rounded border p-1" inputMode="decimal" value={rate} onChange={(x) => setRate(x.target.value)} /> {tripCurrency}
-          <span className="opacity-60"> (filled in automatically, change if your card rate differed)</span></label>
+          <span className="opacity-60"> (filled in automatically, change if your card rate differed)</span>
+          {rateNote && <span role="status" className="mt-1 block text-notice-fg rounded bg-notice p-2">{rateNote}</span>}</label>
       )}
       <label className="block text-sm">Date
         <input className={input} type="date" required value={spentOn} onChange={(x) => setSpentOn(x.target.value)} />

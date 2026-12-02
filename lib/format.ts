@@ -16,15 +16,29 @@ export function toMinor(text: string, cur: string): number | null {
 export const convertMinor = (minor: number, from: string, to: string, rate: number) =>
   Math.round((minor / 10 ** digits(from)) * rate * 10 ** digits(to));
 
-/** Exchange rate on a given day (YYYY-MM-DD); today's rate when no date or a future date is given. */
+/** Where to look a rate up, best source first. The first two cover about 200 currencies (VND, LAK, KHR and so on) with daily history from
+ *  March 2024; Frankfurter (ECB) only has ~30 major currencies, so it is the last resort. */
+export function rateSources(from: string, to: string, date?: string, today = new Date().toISOString().slice(0, 10)) {
+  const day = date && date < today ? date : "latest";
+  const f = from.toLowerCase(), t = to.toLowerCase();
+  const pick = (j: Record<string, Record<string, number>>) => j?.[f]?.[t];
+  return [
+    { url: `https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@${day}/v1/currencies/${f}.json`, pick },
+    { url: `https://${day}.currency-api.pages.dev/v1/currencies/${f}.json`, pick },
+    { url: `https://api.frankfurter.dev/v1/${day}?base=${from}&symbols=${to}`, pick: (j: { rates?: Record<string, number> }) => j?.rates?.[to] },
+  ] as { url: string; pick: (j: never) => number | undefined }[];
+}
+
+/** Exchange rate on a given day (YYYY-MM-DD); today's rate when no date or a future date is given. Null if no source knows it. */
 export async function fetchRate(from: string, to: string, date?: string): Promise<number | null> {
   if (from === to) return 1;
-  try {
-    const day = date && date < new Date().toISOString().slice(0, 10) ? date : "latest";
-    const r = await fetch(`https://api.frankfurter.dev/v1/${day}?base=${from}&symbols=${to}`);
-    const j = await r.json();
-    return j.rates?.[to] ?? null;
-  } catch {
-    return null;
+  for (const src of rateSources(from, to, date)) {
+    try {
+      const r = await fetch(src.url);
+      if (!r.ok) continue;
+      const rate = src.pick(await r.json() as never);
+      if (typeof rate === "number" && rate > 0) return rate;
+    } catch { /* try the next source */ }
   }
+  return null;
 }
