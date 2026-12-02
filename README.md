@@ -16,3 +16,10 @@ Friends join with an invite link and just type their name; no password.
 - **Notifications:** `supabase/functions/notify` (free tier) is pinged by a database trigger (`pg_net`). Its signing keys are generated on first use and kept in `push_keys`, which no app user can read. iPhones need the app on the Home Screen.
 - **Backup:** Supabase's free tier has no downloadable backups. Each trip has a CSV export in Settings; a full JSON export can be taken from the database and saved to Drive on request.
 - **Free-tier note:** GitHub disables scheduled workflows after 60 days with no commits to the repo; any commit re-arms the keep-alive.
+
+## Google sign-in setup (one time, free)
+1. Google Cloud console (console.cloud.google.com): create a project, then Google Auth Platform / OAuth consent screen: External, app name, your email. Publish it ("In production"); the basic email/profile scopes need no review.
+2. Credentials, Create credentials, OAuth client ID, Web application. Authorised redirect URI: `https://mugpacekqzfqrlgizufl.supabase.co/auth/v1/callback`.
+3. Supabase dashboard, Authentication, Sign In / Providers, Google: switch on, paste the client ID and secret there (never in code or chat), save.
+4. Supabase, Authentication, URL Configuration: add `https://splitwise-ten-psi.vercel.app/**` to Redirect URLs (email and Google links return to the page you were on).
+5. Supabase, Authentication, Sign In / Providers: turn on "Allow manual linking", so a phone's temporary account can keep its trips when it signs in with Google.

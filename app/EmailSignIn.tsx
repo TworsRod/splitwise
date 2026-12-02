@@ -41,9 +41,24 @@ export default function EmailSignIn({ reason }: { reason?: string }) {
     setMsg("Check your email and tap the link. It brings you back here, signed in.");
   }
 
+  async function google() {
+    setErr("");
+    const redirectTo = location.href.split("#")[0];
+    const { data } = await supabase.auth.getSession();
+    // a temporary account links Google to itself, so its trips come along; otherwise it's a normal Google sign-in
+    if (data.session?.user.is_anonymous) {
+      const linked = await supabase.auth.linkIdentity({ provider: "google", options: { redirectTo } });
+      if (!linked.error) return;
+    }
+    const { error } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo } });
+    if (error) setErr(error.message);
+  }
+
   return (
     <form onSubmit={send} className="space-y-2 rounded border p-3 text-sm">
       <p className="font-medium">{reason ?? "Sign in with your email"}</p>
+      <button type="button" onClick={google} className="w-full rounded border p-2 font-medium">Continue with Google</button>
+      <p className="text-center opacity-60">or</p>
       <p className="opacity-70">No password. We email you a link, and the same email works on every phone you use.</p>
       <input className="w-full rounded border p-2" type="email" required autoComplete="email" placeholder="you@example.com" value={email} onChange={(x) => setEmail(x.target.value)} />
       <button disabled={busy} className="w-full rounded bg-primary p-2 text-on-primary disabled:opacity-50">Email me a sign-in link</button>
