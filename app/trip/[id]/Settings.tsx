@@ -1,6 +1,7 @@
 "use client";
 import Avatar from "../../Avatar";
-import CurrencyPicker from "../../CurrencyPicker";
+import dynamic from "next/dynamic";
+const CurrencyPicker = dynamic(() => import("../../CurrencyPicker"), { loading: () => <div className="skeleton h-12" aria-hidden /> });
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";

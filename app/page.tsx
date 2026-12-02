@@ -12,7 +12,8 @@ import Sheet from "./Sheet";
 import Hint from "./Hint";
 import ErrorCard from "./ErrorCard";
 import { getLast, isLaunch, resumeTarget, setLast } from "@/lib/lastTrip";
-import CurrencyPicker from "./CurrencyPicker";
+import dynamic from "next/dynamic";
+const CurrencyPicker = dynamic(() => import("./CurrencyPicker"), { loading: () => <div className="skeleton h-12" aria-hidden /> });
 
 function QuickSplit() {
   const router = useRouter();

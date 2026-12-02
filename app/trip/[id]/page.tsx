@@ -16,12 +16,13 @@ import { between, settledBefore, summary } from "@/lib/expenseView";
 import PullToRefresh from "../../PullToRefresh";
 import Notifications from "../../Notifications";
 import EmailSignIn from "../../EmailSignIn";
-import Qr from "../../Qr";
+import dynamic from "next/dynamic";
+const Qr = dynamic(() => import("../../Qr"), { loading: () => <div className="skeleton size-48" aria-hidden /> });
 import ExpenseForm from "./ExpenseForm";
 import ExpenseList from "./ExpenseList";
 import SettleUp from "./SettleUp";
-import Settings from "./Settings";
-import Stats from "./Stats";
+const Settings = dynamic(() => import("./Settings"), { loading: () => <div className="skeleton h-40" aria-hidden /> });
+const Stats = dynamic(() => import("./Stats"), { loading: () => <div className="skeleton h-40" aria-hidden /> });
 import Sheet from "../../Sheet";
 
 type Tab = "balances" | "expenses" | "stats" | "activity" | "more";
@@ -81,6 +82,13 @@ export default function TripPage() {
   const [offline, setOffline] = useState(false);
   const [anon, setAnon] = useState(false);
   const [tab, setTab] = useState<Tab>("balances");
+  const [wide, setWide] = useState(false); // two columns on a wide screen: balances beside the expense list
+  useEffect(() => {
+    const q = matchMedia("(min-width: 1024px)");
+    const on = () => setWide(q.matches);
+    on(); q.addEventListener("change", on);
+    return () => q.removeEventListener("change", on);
+  }, []);
   const [direct, setDirectState] = useState(false); // "who owes whom" instead of the fewest payments
   // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
   useEffect(() => { try { setDirectState(localStorage.getItem(`plan:${id}`) === "direct"); } catch { /* optional */ } }, [id]);
@@ -231,7 +239,7 @@ export default function TripPage() {
   );
 
   return (
-    <main className="mx-auto w-full max-w-md space-y-4 px-4 pb-40 pt-4">
+    <main className="mx-auto w-full max-w-md space-y-4 px-4 pb-40 pt-4 lg:max-w-5xl">
       <PullToRefresh onRefresh={load} />
       <header className="flex items-center gap-3">
         <Link aria-label="Back to my trips" href="/" className="grid size-10 shrink-0 place-items-center rounded-full bg-surface text-xl shadow-sm">‹</Link>
@@ -255,49 +263,51 @@ export default function TripPage() {
         </div>
       )}
 
-      {tab === "balances" && (
-        <>
-          <section className="rounded-3xl bg-primary p-5 text-on-primary" aria-label="Your balance">
-            <p className="text-sm">{!meId ? "Trip total" : myBal > 0 ? "You're owed" : myBal < 0 ? "You owe" : "You're all settled up"}</p>
-            <p className="mt-1 text-4xl font-bold tabular-nums">{fmt(meId ? Math.abs(myBal) : total, cur)}</p>
-            <p className="mt-2 text-sm">{expenses.length === 0 ? "No spending yet" : `${fmt(total, cur)} spent across ${expenses.length} expense${expenses.length === 1 ? "" : "s"}`}</p>
-          </section>
-
-          {expenses.length === 0 ? (
-            <section className={`${card} text-center`}>
-              <p className="font-semibold">Nothing spent yet</p>
-              <p className="mt-1 text-sm text-subtle">Add the first expense and everyone&apos;s balance will show up here.</p>
+      {(tab === "balances" || tab === "expenses") && (
+        <div className="space-y-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">
+          {(tab === "balances" || wide) && <div className="space-y-4">
+            <section className="rounded-3xl bg-primary p-5 text-on-primary" aria-label="Your balance">
+              <p className="text-sm">{!meId ? "Trip total" : myBal > 0 ? "You're owed" : myBal < 0 ? "You owe" : "You're all settled up"}</p>
+              <p className="mt-1 text-4xl font-bold tabular-nums">{fmt(meId ? Math.abs(myBal) : total, cur)}</p>
+              <p className="mt-2 text-sm">{expenses.length === 0 ? "No spending yet" : `${fmt(total, cur)} spent across ${expenses.length} expense${expenses.length === 1 ? "" : "s"}`}</p>
             </section>
-          ) : (
-            <><SummaryStrip {...sum} cur={cur} /><SettleUp direct={direct} onDirect={setDirect} plan={plan} settlements={liveSettlements} members={allMembers} meId={meId} cur={cur} tripId={id} onChange={load} /></>
-          )}
+  
+            {expenses.length === 0 ? (
+              <section className={`${card} text-center`}>
+                <p className="font-semibold">Nothing spent yet</p>
+                <p className="mt-1 text-sm text-subtle">Add the first expense and everyone&apos;s balance will show up here.</p>
+              </section>
+            ) : (
+              <><SummaryStrip {...sum} cur={cur} /><SettleUp direct={direct} onDirect={setDirect} plan={plan} settlements={liveSettlements} members={allMembers} meId={meId} cur={cur} tripId={id} onChange={load} /></>
+            )}
+  
+            {expenses.length > 0 && (
+              <section className={card}>
+                <h2 className="mb-2 font-semibold">Who owes what</h2>
+                <ul className="divide-y divide-line">
+                  {members.map((m) => (
+                    <li key={m.id} className="flex items-center gap-3 py-2.5">
+                      <Avatar id={m.id} name={m.name} />
+                      <span className="flex-1">{m.name}{m.id === meId && <span className="text-subtle"> (you)</span>}{m.is_placeholder && <span className="text-xs text-subtle"> · not joined yet</span>}</span>
+                      {(() => {
+                        const d = m.id === meId ? 0 : between(plan, meId, m.id);
+                        if (d > 0) return <span className="text-right tabular-nums text-positive"><span className="block text-xs">owes you</span>{fmt(d, cur)}</span>;
+                        if (d < 0) return <span className="text-right tabular-nums text-negative"><span className="block text-xs">you owe</span>{fmt(-d, cur)}</span>;
+                        const b = bal[m.id];
+                        return <span className="text-right text-sm tabular-nums text-subtle">{b === 0 ? "settled up" : b > 0 ? `is owed ${fmt(b, cur)}` : `owes ${fmt(-b, cur)}`}</span>;
+                      })()}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+  </div>}
+          {(tab === "expenses" || wide) && <div>
 
-          {expenses.length > 0 && (
-            <section className={card}>
-              <h2 className="mb-2 font-semibold">Who owes what</h2>
-              <ul className="divide-y divide-line">
-                {members.map((m) => (
-                  <li key={m.id} className="flex items-center gap-3 py-2.5">
-                    <Avatar id={m.id} name={m.name} />
-                    <span className="flex-1">{m.name}{m.id === meId && <span className="text-subtle"> (you)</span>}{m.is_placeholder && <span className="text-xs text-subtle"> · not joined yet</span>}</span>
-                    {(() => {
-                      const d = m.id === meId ? 0 : between(plan, meId, m.id);
-                      if (d > 0) return <span className="text-right tabular-nums text-positive"><span className="block text-xs">owes you</span>{fmt(d, cur)}</span>;
-                      if (d < 0) return <span className="text-right tabular-nums text-negative"><span className="block text-xs">you owe</span>{fmt(-d, cur)}</span>;
-                      const b = bal[m.id];
-                      return <span className="text-right text-sm tabular-nums text-subtle">{b === 0 ? "settled up" : b > 0 ? `is owed ${fmt(b, cur)}` : `owes ${fmt(-b, cur)}`}</span>;
-                    })()}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-        </>
-      )}
-
-      {tab === "expenses" && (
         <ExpenseList expenses={expenses} allRows={allExpenses} offline={offline || !!trip.locked_at} members={allMembers} comments={comments} meId={meId} cur={cur} tripId={id} settledBefore={cutoff}
           onEdit={(x) => setForm({ editing: x })} onDuplicate={(x) => setForm({ editing: x, duplicate: true })} onChange={load} />
+          </div>}
+        </div>
       )}
 
       {tab === "stats" && (

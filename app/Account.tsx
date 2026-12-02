@@ -5,6 +5,7 @@ import { supabase, ensureSignedIn } from "@/lib/supabase";
 import EmailSignIn from "./EmailSignIn";
 import ThemePicker from "./ThemePicker";
 import Backup from "./Backup";
+import HelpCard from "./HelpCard";
 
 // Friends start with no password. Adding an email attaches it to the same account, so
 // clearing the browser or switching phone no longer loses their trips.
@@ -37,6 +38,7 @@ export default function Account() {
           <button className="underline" onClick={async () => { await supabase.auth.signOut(); window.location.assign("/"); }}>Sign out</button>
         </p>
         <Backup />
+        <HelpCard />
         {forget}
         {err && <p role="alert" className="text-sm text-negative">{err}</p>}
       </div>
@@ -47,6 +49,7 @@ export default function Account() {
     <div className="space-y-2">
       <ThemePicker />
       <EmailSignIn reason="Sign in with your email" />
+      <HelpCard />
       {forget}
       {err && <p role="alert" className="text-sm text-negative">{err}</p>}
     </div>

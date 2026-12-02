@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { installFake, newFake } from "./fake";
 
 async function person(browser: Browser, fake: ReturnType<typeof newFake>) {
-  const ctx = await browser.newContext({ serviceWorkers: "block" });
+  const ctx = await browser.newContext({ serviceWorkers: "block", viewport: { width: 390, height: 844 } }); // phone-sized, the other tests run wide
   await installFake(ctx, fake, { id: "u-rod", anon: false });
   return ctx.newPage();
 }

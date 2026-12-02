@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
-import Qr from "../../Qr";
-import CurrencyPicker from "../../CurrencyPicker";
+import dynamic from "next/dynamic";
+const Qr = dynamic(() => import("../../Qr"), { loading: () => <div className="skeleton size-48" aria-hidden /> });
+const CurrencyPicker = dynamic(() => import("../../CurrencyPicker"), { loading: () => <div className="skeleton h-12" aria-hidden /> });
 import { supabase } from "@/lib/supabase";
 import { digits, fetchRate, fmt, toMinor } from "@/lib/format";
 import { normaliseMobile, paynowPayload } from "@/lib/paynow";
