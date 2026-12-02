@@ -3,15 +3,25 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
 
+type Preview = { name: string; unclaimed: { id: string; name: string }[] };
+
 export default function Join() {
   const { code } = useParams<{ code: string }>();
   const router = useRouter();
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [claim, setClaim] = useState<string>(""); // "" = I'm someone new
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
-  useEffect(() => setName(localStorage.getItem("myName") ?? ""), []);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
+    setName(localStorage.getItem("myName") ?? "");
+    ensureSignedIn()
+      .then(() => supabase.rpc("trip_preview", { code }))
+      .then((r) => (r.data ? setPreview(r.data as Preview) : setError("This invite link isn't valid.")))
+      .catch((e) => setError(e.message));
+  }, [code]);
 
   async function join(e: React.FormEvent) {
     e.preventDefault();
@@ -19,9 +29,10 @@ export default function Join() {
     setError("");
     try {
       await ensureSignedIn();
-      const { data, error } = await supabase.rpc("join_trip", { code, my_name: name });
+      const mine = preview?.unclaimed.find((u) => u.id === claim)?.name ?? name;
+      const { data, error } = await supabase.rpc("join_trip_as", { code, my_name: mine, claim: claim || null });
       if (error) throw error;
-      localStorage.setItem("myName", name);
+      localStorage.setItem("myName", mine);
       router.replace(`/trip/${data}`);
     } catch (err) {
       setError((err as Error).message);
@@ -30,14 +41,28 @@ export default function Join() {
   }
 
   return (
-    <main className="mx-auto max-w-md p-4 space-y-4">
-      <h1 className="text-2xl font-bold">You&apos;re invited</h1>
-      <p>Pop in your name and you&apos;re in. No password needed.</p>
+    <main className="mx-auto max-w-md space-y-4 p-4">
+      <h1 className="text-2xl font-bold">You&apos;re invited{preview ? ` to ${preview.name}` : ""}</h1>
       <form onSubmit={join} className="space-y-3">
-        <input className="w-full rounded border p-2" placeholder="Your name" required value={name} onChange={(e) => setName(e.target.value)} />
-        <button disabled={busy} className="w-full rounded bg-black p-2 text-white disabled:opacity-50">Join trip</button>
+        {preview && preview.unclaimed.length > 0 && (
+          <fieldset className="space-y-1">
+            <legend className="mb-1">Which one are you?</legend>
+            {preview.unclaimed.map((u) => (
+              <label key={u.id} className="flex items-center gap-2 rounded border p-2">
+                <input type="radio" name="who" checked={claim === u.id} onChange={() => setClaim(u.id)} /> {u.name}
+              </label>
+            ))}
+            <label className="flex items-center gap-2 rounded border p-2">
+              <input type="radio" name="who" checked={claim === ""} onChange={() => setClaim("")} /> None of these, I&apos;m new
+            </label>
+          </fieldset>
+        )}
+        {claim === "" && (
+          <input className="w-full rounded border p-2" placeholder="Your name" required value={name} onChange={(e) => setName(e.target.value)} />
+        )}
+        <button disabled={busy || !preview} className="w-full rounded bg-black p-2 text-white disabled:opacity-50">Join trip</button>
       </form>
-      {error && <p className="text-red-600 text-sm">{error}</p>}
+      {error && <p className="text-sm text-red-600">{error}</p>}
     </main>
   );
 }

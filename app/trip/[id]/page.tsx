@@ -8,6 +8,34 @@ import type { ExpenseRow, Member, SettlementRow } from "@/lib/types";
 import ExpenseForm from "./ExpenseForm";
 import Account from "../../Account";
 
+function AddPerson({ tripId, members, onAdded }: { tripId: string; members: Member[]; onAdded: () => void }) {
+  const [name, setName] = useState("");
+  const [open, setOpen] = useState(false);
+  const [err, setErr] = useState("");
+  const waiting = members.filter((m) => m.is_placeholder);
+  if (!open) return (
+    <button className="w-full rounded border p-2 text-sm" onClick={() => setOpen(true)}>
+      Add someone who hasn&apos;t joined yet{waiting.length ? ` (${waiting.map((m) => m.name).join(", ")} waiting)` : ""}
+    </button>
+  );
+  return (
+    <form className="space-y-2 rounded border p-3 text-sm" onSubmit={async (e) => {
+      e.preventDefault();
+      const { error } = await supabase.rpc("add_placeholder", { p_trip: tripId, p_name: name });
+      if (error) return setErr(error.message);
+      setName(""); setErr(""); onAdded();
+    }}>
+      <p>Add them by name so you can split costs with them now. When they open the invite link they pick their name and take over.</p>
+      <div className="flex gap-2">
+        <input className="flex-1 rounded border p-2" required placeholder="Friend's name" value={name} onChange={(e) => setName(e.target.value)} />
+        <button className="rounded bg-black px-3 text-white">Add</button>
+        <button type="button" className="rounded border px-3" onClick={() => setOpen(false)}>Done</button>
+      </div>
+      {err && <p className="text-red-600">{err}</p>}
+    </form>
+  );
+}
+
 type Trip = { name: string; currency: string; invite_code: string };
 
 export default function TripPage() {
@@ -27,7 +55,7 @@ export default function TripPage() {
       const t = await supabase.from("trips").select("name,currency,invite_code").eq("id", id).single();
       if (t.error) throw new Error("Trip not found, or you haven't joined it.");
       setTrip(t.data);
-      const m = await supabase.from("members").select("id,name,user_id").eq("trip_id", id).order("created_at");
+      const m = await supabase.from("members").select("id,name,user_id,is_placeholder").eq("trip_id", id).order("created_at");
       setMembers(m.data ?? []);
       setMeId(m.data?.find((x) => x.user_id === user.id)?.id ?? "");
       const e = await supabase.from("expenses").select("*, expense_shares(member_id,cents)")
@@ -74,6 +102,8 @@ export default function TripPage() {
         else { await navigator.clipboard.writeText(link); setCopied(true); }
       }}>{copied ? "Link copied!" : `Invite friends (${members.length} in so far)`}</button>
 
+      <AddPerson tripId={id} onAdded={load} members={members} />
+
       {form ? (
         <ExpenseForm key={form.editing?.id ?? "new"} tripId={id} tripCurrency={cur} members={members} meId={meId}
           editing={form.editing} onDone={() => { setForm(null); load(); }} />
@@ -86,7 +116,7 @@ export default function TripPage() {
         <ul className="space-y-1">
           {members.map((m) => (
             <li key={m.id} className="flex justify-between">
-              <span>{m.name}</span>
+              <span>{m.name}{m.is_placeholder && <span className="text-xs opacity-60"> (not joined yet)</span>}</span>
               <span className={bal[m.id] < 0 ? "text-red-600" : "text-green-700"}>
                 {bal[m.id] === 0 ? "settled" : bal[m.id] > 0 ? `is owed ${fmt(bal[m.id], cur)}` : `owes ${fmt(-bal[m.id], cur)}`}
               </span>

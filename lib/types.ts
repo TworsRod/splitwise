@@ -1,4 +1,4 @@
-export type Member = { id: string; name: string; user_id: string };
+export type Member = { id: string; name: string; user_id: string; is_placeholder: boolean };
 export type ExpenseRow = {
   id: string; description: string; paid_by: string; amount_cents: number; currency: string;
   rate: number; amount_trip_cents: number; split_mode: "equal" | "exact" | "percent" | "shares";
