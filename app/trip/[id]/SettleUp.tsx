@@ -120,7 +120,7 @@ function MarkPaid({ p, cur, onPay }: { p: Settlement; cur: string; onPay: (cents
       if (c) { onPay(c); setOpen(false); }
     }}>
       <input className="w-20 rounded-xl border p-1" inputMode="decimal" aria-label="Amount paid" value={amt} onChange={(e) => setAmt(e.target.value)} />
-      <button className="rounded-xl bg-primary px-2 py-1 text-on-primary">OK</button>
+      <button data-haptic="strong" className="rounded-xl bg-primary px-2 py-1 text-on-primary">OK</button>
       <button type="button" className="px-1" aria-label="Cancel" onClick={() => setOpen(false)}>✕</button>
     </form>
   );

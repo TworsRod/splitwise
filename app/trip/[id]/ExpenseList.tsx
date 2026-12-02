@@ -1,6 +1,7 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { haptic } from "@/lib/haptics";
 import { CATEGORIES, categoryLabel } from "@/lib/categories";
 import { fmt } from "@/lib/format";
 import { removeFromOutbox } from "@/lib/outbox";
@@ -14,6 +15,8 @@ export default function ExpenseList({ expenses, allRows, offline, members, comme
   const [cat, setCat] = useState("");
   const [who, setWho] = useState("");
   const [limit, setLimit] = useState(30);
+  const [undo, setUndo] = useState<ExpenseRow | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? "?";
 
   const shown = useMemo(() => {
@@ -61,11 +64,18 @@ export default function ExpenseList({ expenses, allRows, offline, members, comme
         ) : (
           <ExpenseCard key={x.id} offline={offline} x={x} cur={cur} versions={allRows.filter((r) => (r.root_id ?? r.id) === (x.root_id ?? x.id))} tripId={tripId} meId={meId} members={members}
             comments={comments.filter((c) => c.root_id === (x.root_id ?? x.id) && !c.removed_at)}
-            paidBy={name(x.paid_by)} onEdit={() => onEdit(x)} onChange={onChange} />
+            paidBy={name(x.paid_by)} onEdit={() => onEdit(x)} onChange={onChange}
+            onDeleted={() => { setUndo(x); clearTimeout(timer.current); timer.current = setTimeout(() => setUndo(null), 6000); }} />
         ))}
       </ul>
       {shown.length > limit && (
         <button className="mt-3 w-full rounded-xl border p-2" onClick={() => setLimit(limit + 30)}>Show more ({shown.length - limit} left)</button>
+      )}
+      {undo && (
+        <div role="status" className="fixed inset-x-4 bottom-28 z-40 mx-auto flex max-w-md items-center justify-between rounded-2xl bg-foreground px-4 py-3 text-background shadow-lg">
+          <span>Deleted &quot;{undo.description}&quot;</span>
+          <button className="font-semibold underline" onClick={async () => { const u = undo; setUndo(null); await supabase.rpc("restore_expense", { p_id: u.id }); onChange(); }}>Undo</button>
+        </div>
       )}
       <Trash rows={allRows} members={members} cur={cur} onChange={onChange} />
     </section>
@@ -101,10 +111,14 @@ function Trash({ rows, members, cur, onChange }: { rows: ExpenseRow[]; members: 
   );
 }
 
-function ExpenseCard({ offline, x, cur, versions, tripId, meId, members, comments, paidBy, onEdit, onChange }: {
+function ExpenseCard({ offline, x, cur, versions, tripId, meId, members, comments, paidBy, onEdit, onChange, onDeleted }: {
   offline: boolean; x: ExpenseRow; versions: ExpenseRow[]; cur: string; tripId: string; meId: string; members: Member[]; comments: CommentRow[];
-  paidBy: string; onEdit: () => void; onChange: () => void;
+  paidBy: string; onEdit: () => void; onChange: () => void; onDeleted: () => void;
 }) {
+  const [gone, setGone] = useState(false);
+  const [dx, setDx] = useState(0);
+  const [drag, setDrag] = useState<{ x: number; y: number; base: number } | null>(null);
+  const del = async () => { setGone(true); onDeleted(); await supabase.rpc("delete_expense", { p_id: x.id }); onChange(); };
   const [open, setOpen] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [text, setText] = useState("");
@@ -112,8 +126,25 @@ function ExpenseCard({ offline, x, cur, versions, tripId, meId, members, comment
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? "?";
   const btn = "rounded-xl border px-3 py-1.5";
 
+  if (gone) return null;
+  const REVEAL = -150;
   return (
-    <li className="rounded-2xl bg-surface p-4 shadow-sm">
+    <li className="relative overflow-hidden rounded-2xl shadow-sm">
+      {!offline && (
+        <div className="absolute inset-y-0 right-0 flex w-[150px]" aria-hidden={dx === 0}>
+          <button tabIndex={dx === 0 ? -1 : 0} className="flex-1 bg-primary font-semibold text-on-primary" onClick={() => { setDx(0); onEdit(); }}>Edit</button>
+          <button tabIndex={dx === 0 ? -1 : 0} className="flex-1 bg-negative font-semibold text-white" onClick={del}>Delete</button>
+        </div>
+      )}
+      <div className="relative bg-surface p-4" style={{ transform: `translateX(${dx}px)`, transition: drag ? "none" : "transform .25s cubic-bezier(.34,1.3,.64,1)" }}
+        onTouchStart={(t) => !offline && setDrag({ x: t.touches[0].clientX, y: t.touches[0].clientY, base: dx })}
+        onTouchMove={(t) => {
+          if (!drag) return;
+          const mx = t.touches[0].clientX - drag.x, my = t.touches[0].clientY - drag.y;
+          if (Math.abs(my) > Math.abs(mx) && Math.abs(mx) < 10) return; // a vertical scroll, not a swipe
+          setDx(Math.max(REVEAL - 30, Math.min(0, drag.base + mx)));
+        }}
+        onTouchEnd={() => { setDrag(null); const open = dx < REVEAL / 2; if (open && drag && drag.base === 0) haptic(); setDx(open ? REVEAL : 0); }}>
       <div className="flex justify-between gap-2">
         <span className="font-medium">{categoryLabel(x.category).split(" ")[0]} {x.description}</span>
         <span className="shrink-0 font-semibold tabular-nums">{fmt(x.amount_cents, x.currency)}</span>
@@ -132,11 +163,7 @@ function ExpenseCard({ offline, x, cur, versions, tripId, meId, members, comment
           }}>Receipt</button>
         )}
         <button className={btn} disabled={offline} onClick={onEdit}>Edit</button>
-        <button className={btn} disabled={offline} onClick={async () => {
-          if (!confirm(`Delete "${x.description}"?`)) return;
-          await supabase.rpc("delete_expense", { p_id: x.id });
-          onChange();
-        }}>Delete</button>
+        <button className={btn} disabled={offline} onClick={del}>Delete</button>
         <button className={btn} onClick={() => setOpen(!open)}>Comments{comments.length ? ` (${comments.length})` : ""}</button>
         {versions.length > 1 && <button className={btn} onClick={() => setShowHistory(!showHistory)}>History ({versions.length})</button>}
       </div>
@@ -173,6 +200,7 @@ function ExpenseCard({ offline, x, cur, versions, tripId, meId, members, comment
           {err && <p className="text-negative">{err}</p>}
         </div>
       )}
+      </div>
     </li>
   );
 }

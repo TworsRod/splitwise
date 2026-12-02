@@ -116,3 +116,23 @@ test("pulling down from the top shows the refresh hint and then reloads the trip
   await rod.getByRole("button", { name: "Expenses", exact: true }).click();
   await expect(rod.getByText("Surprise lunch").first()).toBeVisible();
 });
+
+test("the on-screen number pad types the amount and a new expense shows up straight away", async ({ browser }) => {
+  const fake = newFake();
+  const rod = await person(browser, fake, "u-rod");
+  await rod.goto("/");
+  await rod.getByRole("button", { name: "New trip" }).click();
+  await rod.getByLabel("Trip name").fill("Bali");
+  await rod.getByLabel("Your name").fill("Rod");
+  await rod.getByRole("button", { name: "Create trip" }).click();
+  await rod.getByRole("button", { name: "Add expense" }).click();
+  for (const k of ["1", "2", "Decimal point", "5", "Delete last digit", "5", "0"]) await rod.getByRole("button", { name: k.length === 1 ? `Digit ${k}` : k }).click();
+  await expect(rod.getByLabel("Amount", { exact: true })).toHaveValue("12.50");
+  await rod.getByLabel("What for?").fill("Coffee");
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: "Save expense" }).click();
+  await rod.getByRole("button", { name: "Expenses", exact: true }).click();
+  await expect(rod.getByText("Coffee").first()).toBeVisible();
+  await expect.poll(() => fake.tables.expenses.map((x) => x.amount_cents)).toEqual([1250]);
+});

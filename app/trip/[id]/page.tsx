@@ -147,7 +147,11 @@ export default function TripPage() {
   }, [id, load]);
 
   if (error) return <main className="p-4 space-y-2"><p className="text-negative">{error}</p><Link className="underline" href="/">Back to my trips</Link></main>;
-  if (!trip) return <main className="p-4">Loading…</main>;
+  if (!trip) return (
+    <main className="mx-auto max-w-md space-y-3 p-4" aria-busy="true" aria-label="Loading trip">
+      <div className="skeleton h-10 w-40" /><div className="skeleton h-36" /><div className="skeleton h-40" /><div className="skeleton h-16" />
+    </main>
+  );
 
   const members = allMembers.filter((m) => !m.removed_at);
   const waiting = pending.map(pendingToExpense);

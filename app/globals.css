@@ -70,7 +70,14 @@ body {
   button:not(:disabled), summary, select { cursor: pointer; }
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   *, ::before, ::after { border-color: var(--line); }
+  /* press feedback: dips on touch, springs back on release */
+  button, a[href], summary, select { transition: transform .35s cubic-bezier(.34,1.56,.64,1), opacity .15s; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  button.pressed, a[href].pressed, summary.pressed { transform: scale(.95); opacity: .85; transition-duration: .06s; }
+  .bump { animation: bump .15s ease; }
 }
+.skeleton { background: linear-gradient(90deg, var(--muted-strong, #0001) 25%, var(--muted, #0000) 50%, var(--muted-strong, #0001) 75%); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; border-radius: 1rem; }
+@keyframes bump { 40% { transform: scale(1.05); } }
+@keyframes shimmer { to { background-position: -200% 0; } }
 
 @media print {
   .no-print { display: none !important; }
@@ -79,4 +86,8 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   html:focus-within { scroll-behavior: auto; }
+  button, a[href], summary, select { transition: none !important; }
+  button.pressed, a[href].pressed, summary.pressed { transform: none; }
+  .bump { animation: none; }
+  .skeleton { animation: none; }
 }

@@ -6,14 +6,15 @@ import { convertMinor, digits, fetchRate, toMinor } from "@/lib/format";
 import { shrinkImage } from "@/lib/image";
 import { CATEGORIES } from "@/lib/categories";
 import CurrencyPicker from "../../CurrencyPicker";
+import { haptic } from "@/lib/haptics";
 import type { ExpenseRow, Member } from "@/lib/types";
 import { parseReceipt } from "@/lib/receiptParse";
 import { addToOutbox, isNetworkError } from "@/lib/outbox";
 
-const loadDefaults = (tripId: string): { paidBy?: string; who?: string[] } => {
+const loadDefaults = (tripId: string): { paidBy?: string; who?: string[]; mode?: string } => {
   try { return JSON.parse(localStorage.getItem(`defaults:${tripId}`) ?? "{}"); } catch { return {}; }
 };
-const saveDefaults = (tripId: string, d: { paidBy: string; who: string[] }) => {
+const saveDefaults = (tripId: string, d: { paidBy: string; who: string[]; mode?: string }) => {
   try { localStorage.setItem(`defaults:${tripId}`, JSON.stringify(d)); } catch { /* private mode: skip */ }
 };
 
@@ -38,7 +39,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
   const [spentOn, setSpentOn] = useState(e?.spent_on ?? new Date().toISOString().slice(0, 10));
   const [paidBy, setPaidBy] = useState(e?.paid_by ?? (members.some((m) => m.id === mem.paidBy) ? mem.paidBy! : meId));
   const saved = (e?.items ?? null) as Saved | null;
-  const [mode, setMode] = useState<(typeof MODES)[number][0]>(saved ? "itemised" : (e?.split_mode ?? "equal"));
+  const [mode, setMode] = useState<(typeof MODES)[number][0]>(saved ? "itemised" : (e?.split_mode ?? (["equal", "exact", "percent", "shares"].includes(mem.mode ?? "") ? mem.mode : "equal") as "equal"));
   const blank = (): ItemRow => ({ name: "", amount: "", people: Object.fromEntries(members.map((m) => [m.id, true])) });
   const [rows, setRows] = useState<ItemRow[]>(
     saved
@@ -73,7 +74,8 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
   const [note, setNote] = useState(e?.note ?? "");
   const [repeat, setRepeat] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const [err, setErr] = useState("");
+  const [err, setErrRaw] = useState("");
+  const setErr = (m: string) => { setErrRaw(m); if (m) haptic(3); }; // three taps when something needs fixing
   const [busy, setBusy] = useState(false);
 
   // the rate follows the date of the expense; editing an old expense keeps its saved rate until you change the date or currency
@@ -143,6 +145,12 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
       p_date: spentOn, p_shares: shares,
       p_category: category, p_note: note, p_items: itemsJson,
     };
+    if (!e && !file && !repeat) { // instant: show it as "waiting to sync" and let the trip page send it in the background
+      addToOutbox(localStorage, { ref, tripId, queuedAt: new Date().toISOString(), args });
+      saveDefaults(tripId, { paidBy, who: who.map((m) => m.id), mode: itemised ? undefined : mode });
+      setBusy(false);
+      return onDone();
+    }
     let res: { data: string | null; error: { message: string } | null };
     try { res = await supabase.rpc("save_expense_v3", { ...args, p_ref: ref }); } catch (x) { res = { data: null, error: { message: (x as Error).message } }; }
     const { data: newId, error } = res;
@@ -150,7 +158,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
       if (e) { setBusy(false); return setErr("You're offline. New expenses can wait until you're back online, but edits need a connection."); }
       // new expense with no signal: keep it on this phone and send it when the connection returns
       addToOutbox(localStorage, { ref, tripId, queuedAt: new Date().toISOString(), args });
-      saveDefaults(tripId, { paidBy, who: who.map((m) => m.id) });
+      saveDefaults(tripId, { paidBy, who: who.map((m) => m.id), mode: itemised ? undefined : mode });
       setBusy(false);
       return onDone();
     }
@@ -171,7 +179,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
       const rec = await supabase.rpc("make_recurring", { p_expense: newId, p_frequency: repeat, p_ends: null });
       if (rec.error) { setBusy(false); return setErr(`Expense saved, but repeating failed: ${rec.error.message}`); }
     }
-    saveDefaults(tripId, { paidBy, who: who.map((m) => m.id) });
+    saveDefaults(tripId, { paidBy, who: who.map((m) => m.id), mode: itemised ? undefined : mode });
     setBusy(false);
     onDone();
   }
@@ -182,6 +190,17 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
   const [step, setStep] = useState(0);
   const itemised = mode === "itemised";
   const STEPS = ["Amount", "Who paid", "Split"];
+
+  // on-screen number pad: no phone keyboard covering the form while you type the amount
+  function key(k: string) {
+    const d = digits(currency);
+    if (k === "⌫") return setAmount(amount.slice(0, -1));
+    if (k === ".") { if (d === 0 || amount.includes(".")) return; return setAmount((amount || "0") + "."); }
+    const dec = amount.split(".")[1];
+    if (dec !== undefined && dec.length >= d) return;
+    if (amount.replace(".", "").length >= 12) return;
+    setAmount(amount === "0" ? k : amount + k);
+  }
 
   function next() {
     setErr("");
@@ -204,9 +223,16 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
           <div className="flex items-center gap-2">
             {itemised
               ? <div className="flex-1 rounded-xl bg-muted p-3 text-2xl font-bold tabular-nums">{(itemisedTotal / 10 ** digits(currency)).toFixed(digits(currency))}</div>
-              : <input className="min-w-0 flex-1 rounded-xl border bg-input-bg p-3 text-3xl font-bold tabular-nums" inputMode="decimal" placeholder="0.00" aria-label="Amount" autoFocus value={amount} onChange={(x) => setAmount(x.target.value)} />}
+              : <input className="min-w-0 flex-1 rounded-xl border bg-input-bg p-3 text-3xl font-bold tabular-nums" inputMode="none" placeholder="0.00" aria-label="Amount" value={amount} onChange={(x) => setAmount(x.target.value)} />}
             <CurrencyPicker label="Currency" value={currency} onChange={setCurrency} pinned={[localCurrency ?? "", tripCurrency].filter(Boolean)} />
           </div>
+          {!itemised && (
+            <div className="grid grid-cols-3 gap-2" role="group" aria-label="Number pad">
+              {["1", "2", "3", "4", "5", "6", "7", "8", "9", digits(currency) ? "." : "", "0", "⌫"].map((k, i) => k
+                ? <button type="button" key={k} aria-label={k === "⌫" ? "Delete last digit" : k === "." ? "Decimal point" : `Digit ${k}`} onClick={() => key(k)} className="min-h-[52px] rounded-xl bg-muted text-2xl font-medium tabular-nums">{k}</button>
+                : <span key={i} />)}
+            </div>
+          )}
           {currency !== tripCurrency && (
             <div className="space-y-1 rounded-xl bg-muted p-3 text-sm">
               <label className="flex flex-wrap items-center gap-2">1 {currency} =
@@ -325,7 +351,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
         {step > 0 && <button type="button" className="min-h-[48px] rounded-xl border px-5 font-medium" onClick={() => { setErr(""); setStep(step - 1); }}>Back</button>}
         {step < 2
           ? <button key="next" type="button" className="min-h-[48px] flex-1 rounded-xl bg-primary font-semibold text-on-primary" onClick={next}>Next</button>
-          : <button key="save" disabled={busy} className="min-h-[48px] flex-1 rounded-xl bg-primary font-semibold text-on-primary disabled:opacity-50">{busy ? "Saving…" : e ? "Save changes" : "Save expense"}</button>}
+          : <button key="save" data-haptic="strong" disabled={busy} className="min-h-[48px] flex-1 rounded-xl bg-primary font-semibold text-on-primary disabled:opacity-50">{busy ? "Saving…" : e ? "Save changes" : "Save expense"}</button>}
       </div>
     </form>
   );
