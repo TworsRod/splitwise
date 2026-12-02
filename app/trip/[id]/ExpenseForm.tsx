@@ -110,11 +110,12 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
     const cents = splitByWeights(totalTrip, weights);
     const shares = Object.fromEntries(who.map((m, i) => [m.id, cents[i]]));
     setBusy(true);
-    const { data: newId, error } = await supabase.rpc("save_expense_v2", {
+    const { data: newId, error } = await supabase.rpc("save_expense_v3", {
       p_id: e?.id ?? null, p_trip: tripId, p_description: desc, p_paid_by: paidBy, p_amount_cents: minor,
       p_currency: currency, p_rate: r, p_amount_trip_cents: totalTrip, p_mode: itemised ? "exact" : mode,
       p_date: spentOn, p_shares: shares,
       p_category: category, p_note: note, p_items: itemsJson,
+      p_ref: crypto.randomUUID(), // lets a retried save return the same expense instead of a duplicate
     });
     if (error) { setBusy(false); return setErr(error.message); }
     try {
