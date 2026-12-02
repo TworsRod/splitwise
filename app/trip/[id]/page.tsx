@@ -1,47 +1,117 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
+import { balances, settleUp } from "@/lib/money";
+import { fmt } from "@/lib/format";
+import type { ExpenseRow, Member } from "@/lib/types";
+import ExpenseForm from "./ExpenseForm";
 
 type Trip = { name: string; currency: string; invite_code: string };
 
 export default function TripPage() {
   const { id } = useParams<{ id: string }>();
   const [trip, setTrip] = useState<Trip | null>(null);
-  const [members, setMembers] = useState<{ id: string; name: string }[]>([]);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [expenses, setExpenses] = useState<ExpenseRow[]>([]);
+  const [meId, setMeId] = useState("");
+  const [form, setForm] = useState<{ editing: ExpenseRow | null } | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
 
-  useEffect(() => {
-    ensureSignedIn()
-      .then(async () => {
-        const t = await supabase.from("trips").select("name,currency,invite_code").eq("id", id).single();
-        if (t.error) throw new Error("Trip not found, or you haven't joined it.");
-        setTrip(t.data);
-        const m = await supabase.from("members").select("id,name").eq("trip_id", id).order("created_at");
-        setMembers(m.data ?? []);
-      })
-      .catch((e) => setError(e.message));
+  const load = useCallback(async () => {
+    try {
+      const user = await ensureSignedIn();
+      const t = await supabase.from("trips").select("name,currency,invite_code").eq("id", id).single();
+      if (t.error) throw new Error("Trip not found, or you haven't joined it.");
+      setTrip(t.data);
+      const m = await supabase.from("members").select("id,name,user_id").eq("trip_id", id).order("created_at");
+      setMembers(m.data ?? []);
+      setMeId(m.data?.find((x) => x.user_id === user.id)?.id ?? "");
+      const e = await supabase.from("expenses").select("*, expense_shares(member_id,cents)")
+        .eq("trip_id", id).is("deleted_at", null).order("spent_on", { ascending: false }).order("created_at", { ascending: false });
+      setExpenses((e.data as ExpenseRow[]) ?? []);
+    } catch (err) {
+      setError((err as Error).message);
+    }
   }, [id]);
+
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- initial data fetch
+  useEffect(() => { load(); }, [load]);
 
   if (error) return <main className="p-4 text-red-600">{error}</main>;
   if (!trip) return <main className="p-4">Loading…</main>;
 
+  const name = (mid: string) => members.find((m) => m.id === mid)?.name ?? "?";
+  const bal = balances(
+    members.map((m) => m.id),
+    expenses.map((e) => ({ paidBy: e.paid_by, shares: Object.fromEntries(e.expense_shares.map((s) => [s.member_id, s.cents])) })),
+  );
+  const pay = settleUp(bal);
   const link = `${location.origin}/join/${trip.invite_code}`;
+  const cur = trip.currency;
+
   return (
-    <main className="mx-auto max-w-md p-4 space-y-4">
-      <h1 className="text-2xl font-bold">{trip.name} <span className="text-base opacity-60">({trip.currency})</span></h1>
-      <button
-        className="w-full rounded bg-black p-2 text-white"
-        onClick={async () => {
-          if (navigator.share) await navigator.share({ title: trip.name, url: link }).catch(() => {});
-          else { await navigator.clipboard.writeText(link); setCopied(true); }
-        }}
-      >
-        {copied ? "Link copied!" : "Invite friends"}
-      </button>
-      <ul className="space-y-1">{members.map((m) => <li key={m.id}>{m.name}</li>)}</ul>
-      <p className="text-sm opacity-60">Expenses coming in the next step.</p>
+    <main className="mx-auto max-w-md space-y-5 p-4">
+      <h1 className="text-2xl font-bold">{trip.name} <span className="text-base opacity-60">({cur})</span></h1>
+      <button className="w-full rounded border p-2" onClick={async () => {
+        if (navigator.share) await navigator.share({ title: trip.name, url: link }).catch(() => {});
+        else { await navigator.clipboard.writeText(link); setCopied(true); }
+      }}>{copied ? "Link copied!" : `Invite friends (${members.length} in so far)`}</button>
+
+      {form ? (
+        <ExpenseForm key={form.editing?.id ?? "new"} tripId={id} tripCurrency={cur} members={members} meId={meId}
+          editing={form.editing} onDone={() => { setForm(null); load(); }} />
+      ) : (
+        <button className="w-full rounded bg-black p-2 text-white" onClick={() => setForm({ editing: null })}>Add expense</button>
+      )}
+
+      <section>
+        <h2 className="mb-1 font-semibold">Who owes what</h2>
+        <ul className="space-y-1">
+          {members.map((m) => (
+            <li key={m.id} className="flex justify-between">
+              <span>{m.name}</span>
+              <span className={bal[m.id] < 0 ? "text-red-600" : "text-green-700"}>
+                {bal[m.id] === 0 ? "settled" : bal[m.id] > 0 ? `is owed ${fmt(bal[m.id], cur)}` : `owes ${fmt(-bal[m.id], cur)}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {pay.length > 0 && (
+          <div className="mt-2 rounded bg-black/5 p-2 text-sm">
+            <p className="font-medium">To settle up:</p>
+            {pay.map((p, i) => <p key={i}>{name(p.from)} pays {name(p.to)} {fmt(p.cents, cur)}</p>)}
+          </div>
+        )}
+      </section>
+
+      <section>
+        <h2 className="mb-1 font-semibold">Expenses</h2>
+        {expenses.length === 0 && <p className="text-sm opacity-60">Nothing yet. Add the first one!</p>}
+        <ul className="space-y-2">
+          {expenses.map((x) => (
+            <li key={x.id} className="rounded border p-2">
+              <div className="flex justify-between">
+                <span className="font-medium">{x.description}</span>
+                <span>{fmt(x.amount_cents, x.currency)}</span>
+              </div>
+              <p className="text-sm opacity-60">
+                {name(x.paid_by)} paid · {x.spent_on}
+                {x.currency !== cur && ` · ${fmt(x.amount_trip_cents, cur)}`}
+              </p>
+              <div className="mt-1 flex gap-3 text-sm">
+                <button className="underline" onClick={() => setForm({ editing: x })}>Edit</button>
+                <button className="underline" onClick={async () => {
+                  if (!confirm(`Delete "${x.description}"?`)) return;
+                  await supabase.rpc("delete_expense", { p_id: x.id });
+                  load();
+                }}>Delete</button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
     </main>
   );
 }
