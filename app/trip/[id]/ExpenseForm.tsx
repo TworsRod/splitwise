@@ -10,7 +10,7 @@ import { buildHistory, quickPicks, suggest, type Hist } from "@/lib/suggest";
 import CurrencyPicker from "../../CurrencyPicker";
 import { haptic } from "@/lib/haptics";
 import type { ExpenseRow, Member } from "@/lib/types";
-import { parseReceipt } from "@/lib/receiptParse";
+import { checkTotal, parseReceipt } from "@/lib/receiptParse";
 import { addToOutbox, isNetworkError } from "@/lib/outbox";
 
 const loadDefaults = (tripId: string): { paidBy?: string; who?: string[]; mode?: string } => {
@@ -73,11 +73,12 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
     try {
       const { recognize } = await import("tesseract.js");
       const { data } = await recognize(await shrinkImage(f), "eng");
-      const r = parseReceipt(data.text);
+      const r = parseReceipt(data.text, digits(currency));
       if (r.items.length === 0) { setScanMsg("Couldn't find any prices. Try a flatter, brighter photo, or type the items in."); return; }
       setRows(r.items.map((i) => ({ ...blank(), name: i.name, amount: i.amount })));
       if (r.tax) setTax(r.tax);
-      setScanMsg(`Found ${r.items.length} items. Check each one against the receipt before saving.`);
+      if (r.tip) setTip(r.tip);
+      setScanMsg(`Found ${r.items.length} items${r.tax ? ", tax" : ""}${r.tip ? " and a tip" : ""}. ${checkTotal(r) || "Check each one against the receipt before saving."} You can edit any line.`);
     } catch { setScanMsg("Scanning didn't work (it needs a connection the first time). You can still type the items in."); }
     finally { setScanning(false); }
   }
@@ -92,6 +93,19 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
   const [note, setNote] = useState(src?.note ?? "");
   const [repeat, setRepeat] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  // a receipt shared into the app from the phone's photo gallery (Android) waits in the service worker's cache until now
+  useEffect(() => {
+    if (e || typeof caches === "undefined") return;
+    (async () => {
+      const c = await caches.open("shared-receipt");
+      const hit = await c.match("/r");
+      if (!hit) return;
+      await c.delete("/r");
+      const blob = await hit.blob();
+      setFile(new File([blob], "shared-receipt.jpg", { type: blob.type || "image/jpeg" }));
+    })().catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the form opens
+  }, []);
   const [err, setErrRaw] = useState("");
   const setErr = (m: string) => { setErrRaw(m); if (m) haptic(3); }; // three taps when something needs fixing
   const [busy, setBusy] = useState(false);
@@ -399,7 +413,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
             </ul>
           )}
           <details className="rounded-xl border p-3 text-sm">
-            <summary className="cursor-pointer font-medium">Note, receipt photo, repeat</summary>
+            <summary className="cursor-pointer font-medium">Note, receipt photo, repeat{file ? " · photo attached ✓" : ""}</summary>
             <div className="mt-3 space-y-3">
               <textarea className={input} rows={2} maxLength={500} aria-label="Note" placeholder="Note (optional)" value={note} onChange={(x) => setNote(x.target.value)} />
               <label className="block">Receipt photo {e?.receipt_path && "(already has one)"}

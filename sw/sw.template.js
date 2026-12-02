@@ -1,6 +1,7 @@
 // Keeps the app usable with no signal. Only this site's own files are stored; Supabase and rate lookups always go to the network.
 const CACHE = "trip-__BUILD__"; // stamped at build time, so every deploy starts with a fresh cache and drops the old one
 
+const SHARED = "shared-receipt"; // a photo shared into the app waits here until the add-expense form picks it up
 const SHELL = ["/", "/icon.svg", "/apple-icon.png"];
 // the start page and icons are saved at install, so the app opens with no signal even before the first visit finishes
 self.addEventListener("install", (e) => {
@@ -12,12 +13,22 @@ self.addEventListener("message", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => Promise.allSettled((e.data.urls || []).filter((u) => new URL(u, self.location.origin).origin === self.location.origin).map((u) => c.add(u)))));
 });
 self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== SHARED).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 self.addEventListener("fetch", (e) => {
   const req = e.request;
   const url = new URL(req.url);
+  if (req.method === "POST" && url.origin === self.location.origin && url.pathname === "/share-target") {
+    e.respondWith((async () => {
+      try {
+        const file = (await req.formData()).get("receipt");
+        if (file && file.size) await (await caches.open(SHARED)).put("/r", new Response(file, { headers: { "content-type": file.type || "image/jpeg" } }));
+      } catch { /* nothing usable was shared: just open the app */ }
+      return Response.redirect("/?go=add", 303);
+    })());
+    return;
+  }
   if (req.method !== "GET" || url.origin !== self.location.origin || req.headers.get("RSC")) return; // Next page-data requests go straight to the network
 
   if (req.mode === "navigate") {
