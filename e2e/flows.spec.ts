@@ -303,3 +303,45 @@ test("who owes whom can be switched on, and everything can be downloaded as a ba
   expect(json.suggestedFilename()).toMatch(/^trip-expenses-backup-.*\.json$/);
   await expect(rod.getByText(/Saved 1 trip and 1 expenses/)).toBeVisible();
 });
+
+test("with no signal, an edit and a delete wait on the phone and are sent when it's back online", async ({ browser }) => {
+  const fake = newFake();
+  const rod = await person(browser, fake, "u-rod");
+  await rod.goto("/");
+  await rod.getByRole("button", { name: "New trip" }).click();
+  await rod.getByLabel("Trip name").fill("Bali");
+  await rod.getByLabel("Your name").fill("Rod");
+  await rod.getByRole("button", { name: "Create trip" }).click();
+  for (const [what, amount] of [["Lunch", "15"], ["Taxi", "40"]]) {
+    await rod.getByRole("button", { name: "Add expense" }).click();
+    await rod.getByLabel("What for?").fill(what);
+    await rod.getByLabel("Amount", { exact: true }).fill(amount);
+    await rod.getByRole("button", { name: "Next" }).click();
+    await rod.getByRole("button", { name: "Next" }).click();
+    await rod.getByRole("button", { name: /^Save / }).click();
+    await expect.poll(() => fake.tables.expenses.length).toBe(what === "Lunch" ? 1 : 2);
+  }
+  await rod.getByRole("button", { name: "Expenses", exact: true }).click();
+  await expect(rod.getByText("Taxi", { exact: true })).toBeVisible();
+
+  fake.offline = true;
+  // delete Taxi: it disappears straight away and the toast says it will sync later
+  await rod.getByText("Taxi", { exact: true }).click();
+  await rod.getByRole("button", { name: "Delete" }).click();
+  await expect(rod.getByText(/will sync when you're back online/)).toBeVisible();
+  await expect(rod.getByText("Taxi", { exact: true })).toHaveCount(0);
+  // edit Lunch: the new amount shows as waiting to sync
+  await rod.getByText("Lunch", { exact: true }).click();
+  await rod.getByRole("button", { name: "Edit" }).click();
+  await rod.getByLabel("Amount", { exact: true }).fill("18");
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: /^Save / }).click();
+  await expect(rod.getByText(/waiting to sync/)).toBeVisible();
+  expect(fake.tables.expenses.filter((x) => !x.deleted_at)).toHaveLength(2); // nothing reached the server yet
+
+  fake.offline = false;
+  await rod.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(() => fake.tables.expenses.filter((x) => !x.deleted_at).map((x) => [x.description, x.amount_cents])).toEqual([["Lunch", 1800]]);
+  await expect(rod.getByText(/waiting to sync/)).toHaveCount(0);
+});

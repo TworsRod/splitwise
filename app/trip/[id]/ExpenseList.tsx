@@ -7,19 +7,19 @@ import { haptic } from "@/lib/haptics";
 import { CATEGORIES, categoryLabel } from "@/lib/categories";
 import { fmt } from "@/lib/format";
 import { activeCount, filterExpenses, noFilters, type Filters } from "@/lib/filter";
-import { removeFromOutbox } from "@/lib/outbox";
+import { addToOutbox, isNetworkError, removeFromOutbox } from "@/lib/outbox";
 import { dayBlock, groupByMonth, myPosition } from "@/lib/expenseView";
 import type { CommentRow, ExpenseRow, Member } from "@/lib/types";
 
-export default function ExpenseList({ expenses, allRows, offline, members, comments, meId, cur, tripId, settledBefore, onEdit, onDuplicate, onChange }: {
-  expenses: ExpenseRow[]; allRows: ExpenseRow[]; offline: boolean; members: Member[]; comments: CommentRow[]; meId: string; cur: string; tripId: string; settledBefore: string | null;
+export default function ExpenseList({ expenses, allRows, readOnly, members, comments, meId, cur, tripId, settledBefore, onEdit, onDuplicate, onChange }: {
+  expenses: ExpenseRow[]; allRows: ExpenseRow[]; readOnly: boolean; members: Member[]; comments: CommentRow[]; meId: string; cur: string; tripId: string; settledBefore: string | null;
   onEdit: (e: ExpenseRow) => void; onDuplicate: (e: ExpenseRow) => void; onChange: () => void;
 }) {
   const [showSettled, setShowSettled] = useState(false);
   const [f, setF] = useState<Filters>(noFilters);
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setF((x) => ({ ...x, [k]: v }));
   const [limit, setLimit] = useState(30);
-  const [undo, setUndo] = useState<ExpenseRow | null>(null);
+  const [undo, setUndo] = useState<{ row: ExpenseRow; queued?: string } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? "?";
 
@@ -88,10 +88,10 @@ export default function ExpenseList({ expenses, allRows, offline, members, comme
             }}>Discard</button>
           </li>
         ) : (
-          <ExpenseCard key={x.id} offline={offline} x={x} cur={cur} versions={allRows.filter((r) => (r.root_id ?? r.id) === (x.root_id ?? x.id))} tripId={tripId} meId={meId} members={members}
+          <ExpenseCard key={x.id} readOnly={readOnly} x={x} cur={cur} versions={allRows.filter((r) => (r.root_id ?? r.id) === (x.root_id ?? x.id))} tripId={tripId} meId={meId} members={members}
             comments={comments.filter((c) => c.root_id === (x.root_id ?? x.id) && !c.removed_at)}
             paidBy={name(x.paid_by)} onEdit={() => onEdit(x)} onDuplicate={() => onDuplicate(x)} onChange={onChange}
-            onDeleted={() => { setUndo(x); clearTimeout(timer.current); timer.current = setTimeout(() => setUndo(null), 6000); }} />
+            onDeleted={(queued) => { setUndo({ row: x, queued }); clearTimeout(timer.current); timer.current = setTimeout(() => setUndo(null), 6000); }} />
         );
         const groups = (rows: ExpenseRow[]) => f.sort !== "new" ? <ul className="mt-3 space-y-2">{rows.map(row)}</ul> : groupByMonth(rows).map((g) => (
           <div key={g.key}>
@@ -117,8 +117,8 @@ export default function ExpenseList({ expenses, allRows, offline, members, comme
       )}
       {undo && (
         <div role="status" className="fixed inset-x-4 bottom-28 z-40 mx-auto flex max-w-md items-center justify-between rounded-2xl bg-foreground px-4 py-3 text-background shadow-lg">
-          <span>Deleted &quot;{undo.description}&quot;</span>
-          <button className="font-semibold underline" onClick={async () => { const u = undo; setUndo(null); await supabase.rpc("restore_expense", { p_id: u.id }); onChange(); }}>Undo</button>
+          <span>Deleted &quot;{undo.row.description}&quot;{undo.queued ? " (will sync when you're back online)" : ""}</span>
+          <button className="font-semibold underline" onClick={async () => { const u = undo; setUndo(null); if (u.queued) removeFromOutbox(localStorage, tripId, u.queued); else await supabase.rpc("restore_expense", { p_id: u.row.id }); onChange(); }}>Undo</button>
         </div>
       )}
       <Trash rows={allRows} members={members} cur={cur} onChange={onChange} />
@@ -155,9 +155,9 @@ function Trash({ rows, members, cur, onChange }: { rows: ExpenseRow[]; members: 
   );
 }
 
-function ExpenseCard({ offline, x, cur, versions, tripId, meId, members, comments, paidBy, onEdit, onDuplicate, onChange, onDeleted }: {
-  offline: boolean; x: ExpenseRow; versions: ExpenseRow[]; cur: string; tripId: string; meId: string; members: Member[]; comments: CommentRow[];
-  paidBy: string; onEdit: () => void; onDuplicate: () => void; onChange: () => void; onDeleted: () => void;
+function ExpenseCard({ readOnly, x, cur, versions, tripId, meId, members, comments, paidBy, onEdit, onDuplicate, onChange, onDeleted }: {
+  readOnly: boolean; x: ExpenseRow; versions: ExpenseRow[]; cur: string; tripId: string; meId: string; members: Member[]; comments: CommentRow[];
+  paidBy: string; onEdit: () => void; onDuplicate: () => void; onChange: () => void; onDeleted: (queued?: string) => void;
 }) {
   const pos = myPosition(x, meId);
   const day = dayBlock(x.spent_on);
@@ -165,7 +165,17 @@ function ExpenseCard({ offline, x, cur, versions, tripId, meId, members, comment
   const [gone, setGone] = useState(false);
   const [dx, setDx] = useState(0);
   const [drag, setDrag] = useState<{ x: number; y: number; base: number } | null>(null);
-  const del = async () => { setGone(true); onDeleted(); await supabase.rpc("delete_expense", { p_id: x.id }); onChange(); };
+  const del = async () => {
+    setGone(true);
+    let res: { error: { message: string } | null };
+    try { res = await supabase.rpc("delete_expense", { p_id: x.id }); } catch (e) { res = { error: { message: (e as Error).message } }; }
+    let queued: string | undefined;
+    if (res.error && isNetworkError(res.error.message)) { // no signal: keep the delete on this phone and send it later
+      queued = crypto.randomUUID();
+      addToOutbox(localStorage, { ref: queued, tripId, queuedAt: new Date().toISOString(), op: "delete", args: { p_id: x.id, p_description: x.description } });
+    }
+    onDeleted(queued); onChange();
+  };
   const [open, setOpen] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [text, setText] = useState("");
@@ -177,14 +187,14 @@ function ExpenseCard({ offline, x, cur, versions, tripId, meId, members, comment
   const REVEAL = -150;
   return (
     <li className="relative overflow-hidden rounded-2xl shadow-sm">
-      {!offline && (
+      {!readOnly && (
         <div className="absolute inset-y-0 right-0 flex w-[150px]" aria-hidden={dx === 0}>
           <button tabIndex={dx === 0 ? -1 : 0} className="flex-1 bg-primary font-semibold text-on-primary" onClick={() => { setDx(0); onEdit(); }}>Edit</button>
           <button tabIndex={dx === 0 ? -1 : 0} className="flex-1 bg-negative font-semibold text-white" onClick={del}>Delete</button>
         </div>
       )}
       <div className="relative bg-surface p-4" style={{ transform: `translateX(${dx}px)`, transition: drag ? "none" : "transform .25s cubic-bezier(.34,1.3,.64,1)" }}
-        onTouchStart={(t) => !offline && setDrag({ x: t.touches[0].clientX, y: t.touches[0].clientY, base: dx })}
+        onTouchStart={(t) => !readOnly && setDrag({ x: t.touches[0].clientX, y: t.touches[0].clientY, base: dx })}
         onTouchMove={(t) => {
           if (!drag) return;
           const mx = t.touches[0].clientX - drag.x, my = t.touches[0].clientY - drag.y;
@@ -216,9 +226,9 @@ function ExpenseCard({ offline, x, cur, versions, tripId, meId, members, comment
             if (r.data) window.open(r.data.signedUrl, "_blank");
           }}>Receipt</button>
         )}
-        <button className={btn} disabled={offline} onClick={onEdit}>Edit</button>
+        <button className={btn} disabled={readOnly} onClick={onEdit}>Edit</button>
         <button className={btn} onClick={onDuplicate}>Duplicate</button>
-        <button className={btn} disabled={offline} onClick={del}>Delete</button>
+        <button className={btn} disabled={readOnly} onClick={del}>Delete</button>
         <button className={btn} onClick={() => setOpen(!open)}>Comments{comments.length ? ` (${comments.length})` : ""}</button>
         {versions.length > 1 && <button className={btn} onClick={() => setShowHistory(!showHistory)}>History ({versions.length})</button>}
       </div>

@@ -7,7 +7,7 @@ import { balances, directDebts, settleUp } from "@/lib/money";
 import { fmt } from "@/lib/format";
 import Avatar from "../../Avatar";
 import ErrorCard from "../../ErrorCard";
-import { flushOutbox, isNetworkError, loadOutbox, pendingToExpense, type Pending } from "@/lib/outbox";
+import { flushOutbox, hiddenByQueue, isNetworkError, loadOutbox, pendingToExpense, type Pending } from "@/lib/outbox";
 import type { CommentRow, ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
 import Account from "../../Account";
 import { setLast } from "@/lib/lastTrip";
@@ -110,7 +110,7 @@ export default function TripPage() {
       setAnon(!!user.is_anonymous || !user.email);
       // expenses added offline go up first, so the list we load next already includes them
       const flushed = user.is_anonymous ? { rejected: [] as string[], needsSignIn: loadOutbox(localStorage, id).length > 0 }
-        : await flushOutbox(localStorage, id, async (p) => supabase.rpc("save_expense_v3", { ...p.args, p_ref: p.ref }));
+        : await flushOutbox(localStorage, id, async (p) => p.op === "delete" ? supabase.rpc("delete_expense", { p_id: p.args.p_id }) : supabase.rpc("save_expense_v3", { ...p.args, p_ref: p.ref }));
       if (flushed.needsSignIn) setNotice("Some expenses are waiting on this phone. Sign in with your email below and they'll be sent.");
       if (flushed.rejected.length) setNotice(`Couldn't save: ${flushed.rejected.join("; ")}`);
       setPending(loadOutbox(localStorage, id));
@@ -192,8 +192,9 @@ export default function TripPage() {
   );
 
   const members = allMembers.filter((m) => !m.removed_at);
-  const waiting = pending.map(pendingToExpense);
-  const expenses = [...waiting, ...allExpenses.filter((x) => !x.deleted_at)];
+  const waiting = pending.filter((p) => p.op !== "delete").map(pendingToExpense);
+  const replaced = hiddenByQueue(pending); // old versions of expenses with an edit or delete waiting
+  const expenses = [...waiting, ...allExpenses.filter((x) => !x.deleted_at && !replaced.has(x.id))];
   const liveSettlements = settlements.filter((s) => !s.undone_at);
   const cur = trip.currency;
   const bal = balances(
@@ -304,7 +305,7 @@ export default function TripPage() {
   </div>}
           {(tab === "expenses" || wide) && <div>
 
-        <ExpenseList expenses={expenses} allRows={allExpenses} offline={offline || !!trip.locked_at} members={allMembers} comments={comments} meId={meId} cur={cur} tripId={id} settledBefore={cutoff}
+        <ExpenseList expenses={expenses} allRows={allExpenses} readOnly={!!trip.locked_at} members={allMembers} comments={comments} meId={meId} cur={cur} tripId={id} settledBefore={cutoff}
           onEdit={(x) => setForm({ editing: x })} onDuplicate={(x) => setForm({ editing: x, duplicate: true })} onChange={load} />
           </div>}
         </div>

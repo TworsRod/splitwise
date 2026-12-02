@@ -42,3 +42,19 @@ export async function fetchRate(from: string, to: string, date?: string): Promis
   }
   return null;
 }
+
+type RateStore = Pick<Storage, "getItem" | "setItem">;
+/**
+ * Like fetchRate, but remembers the last rate it got for each pair and falls back to it with no signal.
+ * `cachedOn` is set only when the rate is a remembered one, so the form can say so.
+ */
+export async function fetchRateCached(from: string, to: string, date?: string, store: RateStore | undefined = typeof localStorage === "undefined" ? undefined : localStorage): Promise<{ rate: number; cachedOn?: string } | null> {
+  const key = `rate:${from}>${to}`;
+  const live = await fetchRate(from, to, date);
+  try {
+    if (live) { store?.setItem(key, JSON.stringify({ rate: live, on: new Date().toLocaleDateString("en-CA") })); return { rate: live }; }
+    const c = JSON.parse(store?.getItem(key) ?? "null");
+    if (c && c.rate > 0) return { rate: c.rate, cachedOn: c.on };
+  } catch { /* storage unavailable or unreadable: behave like no cache */ }
+  return live ? { rate: live } : null;
+}

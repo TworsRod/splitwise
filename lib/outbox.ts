@@ -3,7 +3,8 @@
 // so a flush that gets cut off half-way can safely run again without creating duplicates.
 import type { ExpenseRow } from "./types.ts";
 
-export type Pending = { ref: string; tripId: string; queuedAt: string; args: Record<string, unknown> };
+// op is "delete" for a queued delete (args.p_id is the expense, args.p_description is for messages); anything else is a save (new or an edit when args.p_id is set).
+export type Pending = { ref: string; tripId: string; queuedAt: string; args: Record<string, unknown>; op?: "delete" };
 type Store = Pick<Storage, "getItem" | "setItem">;
 const key = (tripId: string) => `outbox:${tripId}`;
 
@@ -39,6 +40,9 @@ export async function flushOutbox(
   }
   return { sent, rejected, offline: false };
 }
+
+// Expenses a queued edit or delete is about to replace: hide them now so the list and balances already show the change.
+export const hiddenByQueue = (list: Pending[]) => new Set(list.map((p) => p.args.p_id).filter((x): x is string => typeof x === "string"));
 
 // How a waiting expense looks in the list and in the balances until it is really saved.
 export function pendingToExpense(p: Pending): ExpenseRow {

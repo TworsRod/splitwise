@@ -3,7 +3,7 @@
 import type { BrowserContext } from "@playwright/test";
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-export type Fake = { tables: Record<string, Row[]>; rpcCalls: string[] };
+export type Fake = { tables: Record<string, Row[]>; rpcCalls: string[]; offline?: boolean }; // offline: every request fails, as with no signal
 
 let n = 0;
 const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
@@ -19,11 +19,12 @@ export async function installFake(ctx: BrowserContext, fake: Fake, user: { id: s
   const userRow = { id: user.id, aud: "authenticated", role: "authenticated", is_anonymous: !!user.anon, email: user.anon ? undefined : `${user.id}@test.dev` };
 
   // the rate lookups: the first source knows every currency in the tests
-  await ctx.route("https://cdn.jsdelivr.net/**", (r) => r.fulfill({ json: { vnd: { sgd: 0.00005 }, eur: { sgd: 1.5 }, usd: { sgd: 1.35 }, sgd: { vnd: 20000 } }, headers: cors }));
+  await ctx.route("https://cdn.jsdelivr.net/**", (r) => fake.offline ? r.abort() : r.fulfill({ json: { vnd: { sgd: 0.00005 }, eur: { sgd: 1.5 }, usd: { sgd: 1.35 }, sgd: { vnd: 20000 } }, headers: cors }));
   await ctx.route("https://*.currency-api.pages.dev/**", (r) => r.abort());
   await ctx.route("https://api.frankfurter.dev/**", (r) => r.abort());
   await ctx.route("**/mock.supabase.co/**", async (route) => {
     const req = route.request();
+    if (fake.offline) return route.abort("internetdisconnected");
     const url = new URL(req.url());
     const json = (b: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", headers: cors, body: JSON.stringify(b) });
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
@@ -82,6 +83,11 @@ export async function installFake(ctx: BrowserContext, fake: Fake, user: { id: s
             note: a.p_note, items: a.p_items, root_id: root, recurring_id: null, created_by: user.id, deleted_at: null, receipt_path: null,
             expense_shares: Object.entries(a.p_shares as Record<string, number>).map(([member_id, cents]) => ({ member_id, cents })) });
           return json(eid);
+        }
+        case "delete_expense": {
+          const e = T.expenses.find((x) => x.id === a.p_id);
+          if (e) e.deleted_at = new Date().toISOString();
+          return json(null);
         }
         case "record_settlement":
           T.settlements.push({ id: id(), trip_id: a.p_trip, from_member: a.p_from, to_member: a.p_to, cents: a.p_cents, created_at: new Date().toISOString(), undone_at: null });

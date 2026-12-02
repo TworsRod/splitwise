@@ -12,3 +12,21 @@ test("rate sources: today's rate uses 'latest', past dates are pinned, and VND i
   assert.equal(now[2].pick({ rates: { SGD: 1.3 } } as never), 1.3);
   assert.match(now[2].url, /frankfurter/);
 });
+
+test("with no signal, the last rate for that pair is reused and labelled", async () => {
+  const { fetchRateCached } = await import("./format.ts");
+  const mem = new Map<string, string>();
+  const store = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
+  const real = globalThis.fetch;
+  try {
+    globalThis.fetch = (async () => new Response(JSON.stringify({ vnd: { sgd: 0.000053 } }))) as typeof fetch;
+    const online = await fetchRateCached("VND", "SGD", undefined, store);
+    // whichever source answered, offline must now reuse its answer
+    globalThis.fetch = (async () => { throw new TypeError("Failed to fetch"); }) as typeof fetch;
+    const offline = await fetchRateCached("VND", "SGD", undefined, store);
+    assert.deepEqual(online, { rate: 0.000053 });
+    assert.equal(offline?.rate, 0.000053);
+    assert.ok(offline?.cachedOn);
+    assert.equal(await fetchRateCached("USD", "SGD", undefined, store), null); // nothing remembered for another pair
+  } finally { globalThis.fetch = real; }
+});

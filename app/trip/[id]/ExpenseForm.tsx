@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { itemSubtotals, splitByWeights } from "@/lib/money";
-import { convertMinor, digits, fetchRate, fmt, toMinor } from "@/lib/format";
+import { convertMinor, digits, fetchRateCached, fmt, toMinor } from "@/lib/format";
 import { shrinkImage } from "@/lib/image";
 import { CATEGORIES, QUICK, categoryLabel } from "@/lib/categories";
 import { addZeros, cleanTyped, groupDigits, zerosKey } from "@/lib/amountInput";
@@ -103,9 +103,9 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the rate while the new one loads
     setRate(currency === tripCurrency ? "1" : "");
     setRateNote("Looking up today's rate…");
-    fetchRate(currency, tripCurrency, spentOn).then((r) => {
+    fetchRateCached(currency, tripCurrency, spentOn).then((r) => {
       if (!live) return;
-      if (r) { setRate(String(r)); setRateNote(""); } else setRateNote(`Couldn't look up ${currency} to ${tripCurrency} (no connection, or an unknown currency). Type the rate you got.`);
+      if (r) { setRate(String(r.rate)); setRateNote(r.cachedOn ? `No connection. Using the last rate this phone saw for ${currency} (from ${r.cachedOn}). Change it if you know a better one.` : ""); } else setRateNote(`Couldn't look up ${currency} to ${tripCurrency} (no connection, or an unknown currency). Type the rate you got.`);
     });
     return () => { live = false; };
   }, [currency, tripCurrency, editing, spentOn]);
@@ -181,8 +181,8 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
     try { res = await supabase.rpc("save_expense_v3", { ...args, p_ref: ref }); } catch (x) { res = { data: null, error: { message: (x as Error).message } }; }
     const { data: newId, error } = res;
     if (error && isNetworkError(error.message)) {
-      if (e) { setBusy(false); return setErr("You're offline. New expenses can wait until you're back online, but edits need a connection."); }
-      // new expense with no signal: keep it on this phone and send it when the connection returns
+      if (e && file) { setBusy(false); return setErr("You're offline. A new receipt photo needs a connection; save without it, or try again when you're back online."); }
+      // no signal: keep it on this phone and send it when the connection returns (an edit waits the same way, and the list already shows it)
       addToOutbox(localStorage, { ref, tripId, queuedAt: new Date().toISOString(), args });
       saveDefaults(tripId, { paidBy, who: who.map((m) => m.id), mode: itemised ? undefined : mode });
       setBusy(false);
