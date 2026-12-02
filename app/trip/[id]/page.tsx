@@ -9,6 +9,7 @@ import { flushOutbox, isNetworkError, loadOutbox, pendingToExpense, type Pending
 import type { CommentRow, ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
 import Account from "../../Account";
 import Notifications from "../../Notifications";
+import EmailSignIn from "../../EmailSignIn";
 import Qr from "../../Qr";
 import ExpenseForm from "./ExpenseForm";
 import ExpenseList from "./ExpenseList";
@@ -62,6 +63,7 @@ export default function TripPage() {
   const caught = useRef(false);
   const [pending, setPending] = useState<Pending[]>([]);
   const [offline, setOffline] = useState(false);
+  const [anon, setAnon] = useState(false);
   const [notice, setNotice] = useState("");
 
   type Snap = { trip: Trip; members: Member[]; expenses: ExpenseRow[]; settlements: SettlementRow[]; comments: CommentRow[]; recurring: RecurringRow[]; uid: string };
@@ -75,13 +77,16 @@ export default function TripPage() {
   const load = useCallback(async () => {
     try {
       const user = await ensureSignedIn();
+      setAnon(!!user.is_anonymous || !user.email);
       // expenses added offline go up first, so the list we load next already includes them
-      const flushed = await flushOutbox(localStorage, id, async (p) => supabase.rpc("save_expense_v3", { ...p.args, p_ref: p.ref }));
+      const flushed = user.is_anonymous ? { rejected: [] as string[], needsSignIn: loadOutbox(localStorage, id).length > 0 }
+        : await flushOutbox(localStorage, id, async (p) => supabase.rpc("save_expense_v3", { ...p.args, p_ref: p.ref }));
+      if (flushed.needsSignIn) setNotice("Some expenses are waiting on this phone. Sign in with your email below and they'll be sent.");
       if (flushed.rejected.length) setNotice(`Couldn't save: ${flushed.rejected.join("; ")}`);
       setPending(loadOutbox(localStorage, id));
       const t = await supabase.from("trips").select("name,currency,invite_code,archived_at,budget_cents").eq("id", id).single();
       if (t.error) throw new Error(t.error.message);
-      if (!caught.current) { caught.current = true; await supabase.rpc("catch_up_recurring", { p_trip: id }); }
+      if (!caught.current && !user.is_anonymous) { caught.current = true; await supabase.rpc("catch_up_recurring", { p_trip: id }); }
       const [m, e, st, c, r] = await Promise.all([
         supabase.from("members").select("id,name,user_id,is_placeholder,removed_at,paynow").eq("trip_id", id).order("created_at"),
         supabase.from("expenses").select("*, expense_shares(member_id,cents)").eq("trip_id", id)
@@ -170,6 +175,8 @@ export default function TripPage() {
       {offline && <p role="status" className="rounded bg-notice p-3 text-sm text-notice-fg">You&apos;re offline. You can still look around and add expenses; they&apos;ll be sent when you&apos;re back online. Editing, deleting and settling need a connection.</p>}
       {notice && <p role="alert" className="rounded bg-notice p-3 text-sm text-notice-fg">{notice} <button className="underline" onClick={() => setNotice("")}>Dismiss</button></p>}
 
+      {anon && <EmailSignIn reason="Sign in with your email to add or change anything" />}
+
       {fresh.length > 0 && (
         <div className="rounded bg-notice p-3 text-sm text-notice-fg">
           <p className="font-medium">{fresh.length} new since you last looked</p>
@@ -178,7 +185,7 @@ export default function TripPage() {
         </div>
       )}
 
-      {form ? (
+      {anon ? null : form ? (
         <ExpenseForm key={form.editing?.id ?? "new"} tripId={id} tripCurrency={cur} members={members} meId={meId}
           editing={form.editing} onDone={() => { setForm(null); load(); }} />
       ) : (
@@ -214,7 +221,7 @@ export default function TripPage() {
           <p className="text-sm opacity-70">Friends scan this with their camera to join.</p>
         </div>
       )}
-      <AddPerson tripId={id} onAdded={load} members={members} />
+      {!anon && <AddPerson tripId={id} onAdded={load} members={members} />}
 
       <Stats expenses={expenses} members={allMembers} cur={cur} budget={trip.budget_cents} />
 
@@ -230,10 +237,10 @@ export default function TripPage() {
         </section>
       )}
 
-      <Settings tripId={id} trip={trip} members={members} allMembers={allMembers} expenses={expenses} settlements={liveSettlements}
-        recurring={recurring} meId={meId} onChange={load} />
+      {!anon && <Settings tripId={id} trip={trip} members={members} allMembers={allMembers} expenses={expenses} settlements={liveSettlements}
+        recurring={recurring} meId={meId} onChange={load} />}
       <Notifications />
-      <Account />
+      {!anon && <Account />}
     </main>
   );
 }

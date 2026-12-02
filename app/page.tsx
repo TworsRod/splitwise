@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
+import { useAuth } from "./EmailSignIn";
 import Account from "./Account";
 import Overview from "./Overview";
 
@@ -53,6 +54,7 @@ export default function Home() {
   const [me, setMe] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const { ready } = useAuth();
 
   useEffect(() => {
     ensureSignedIn()
@@ -108,8 +110,8 @@ export default function Home() {
           </ul>
         </details>
       )}
-      <QuickSplit />
-      <form onSubmit={create} className="space-y-3">
+      {ready ? <QuickSplit /> : <p className="rounded bg-notice p-3 text-sm text-notice-fg">Sign in with your email above to start a trip or log expenses. Joining a friend&apos;s trip works the same way.</p>}
+      {ready && <form onSubmit={create} className="space-y-3">
         <h2 className="font-semibold">Start a new trip</h2>
         <label className="block text-sm">Trip name
           <input className="w-full rounded border p-2" placeholder="e.g. Bali 2027" required value={name} onChange={(e) => setName(e.target.value)} />
@@ -121,7 +123,7 @@ export default function Home() {
           <input className="w-full rounded border p-2 uppercase" required maxLength={3} minLength={3} value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} />
         </label>
         <button disabled={busy} className="w-full rounded bg-primary p-2 text-on-primary disabled:opacity-50">Create trip</button>
-      </form>
+      </form>}
       {error && <p className="text-negative text-sm">{error}</p>}
     </main>
   );

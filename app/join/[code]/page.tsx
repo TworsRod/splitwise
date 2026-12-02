@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
+import EmailSignIn, { useAuth } from "../../EmailSignIn";
 
 type Preview = { name: string; unclaimed: { id: string; name: string }[] };
 
@@ -13,6 +14,7 @@ export default function Join() {
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const { user, ready } = useAuth();
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
@@ -43,7 +45,9 @@ export default function Join() {
   return (
     <main className="mx-auto max-w-md space-y-4 p-4">
       <h1 className="text-2xl font-bold">You&apos;re invited{preview ? ` to ${preview.name}` : ""}</h1>
-      <form onSubmit={join} className="space-y-3">
+      {user && !ready && <EmailSignIn reason="First, sign in with your email" />}
+      {user && !ready && <p className="text-sm opacity-70">You&apos;ll come straight back to this invite, then pick who you are.</p>}
+      {ready && <form onSubmit={join} className="space-y-3">
         {preview && preview.unclaimed.length > 0 && (
           <fieldset className="space-y-1">
             <legend className="mb-1">Which one are you?</legend>
@@ -61,7 +65,7 @@ export default function Join() {
           <input className="w-full rounded border p-2" placeholder="Your name" required value={name} onChange={(e) => setName(e.target.value)} />
         )}
         <button disabled={busy || !preview} className="w-full rounded bg-primary p-2 text-on-primary disabled:opacity-50">Join trip</button>
-      </form>
+      </form>}
       {error && <p className="text-sm text-negative">{error}</p>}
     </main>
   );

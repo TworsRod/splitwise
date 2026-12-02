@@ -26,12 +26,14 @@ export function isNetworkError(message: string | undefined) {
 export async function flushOutbox(
   store: Store, tripId: string,
   send: (p: Pending) => Promise<{ error: { message: string } | null }>,
-): Promise<{ sent: number; rejected: string[]; offline: boolean }> {
+): Promise<{ sent: number; rejected: string[]; offline: boolean; needsSignIn?: boolean }> {
   let sent = 0; const rejected: string[] = [];
   for (const p of loadOutbox(store, tripId)) {
     let res;
     try { res = await send(p); } catch { return { sent, rejected, offline: true }; }
     if (res.error && isNetworkError(res.error.message)) return { sent, rejected, offline: true };
+    // not signed in with an email: keep everything, nothing is lost
+    if (res.error && /sign in with your email/i.test(res.error.message)) return { sent, rejected, offline: false, needsSignIn: true };
     removeFromOutbox(store, tripId, p.ref);
     if (res.error) rejected.push(`${String(p.args.p_description)}: ${res.error.message}`); else sent++;
   }

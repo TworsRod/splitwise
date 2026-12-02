@@ -27,3 +27,8 @@ test("error detection and pending rows", () => {
   assert.ok(isNetworkError("TypeError: Failed to fetch")); assert.ok(!isNetworkError("Not a member"));
   const e = pendingToExpense(item("9")); assert.equal(e.id, "pending:9"); assert.equal(e.expense_shares.length, 2);
 });
+test("not signed in keeps the whole queue", async () => {
+  const s = fake(); addToOutbox(s, item("1")); addToOutbox(s, item("2"));
+  const r = await flushOutbox(s, "t", async () => ({ error: { message: "Sign in with your email to do this" } }));
+  assert.equal(r.needsSignIn, true); assert.equal(loadOutbox(s, "t").length, 2);
+});
