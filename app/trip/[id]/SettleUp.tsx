@@ -10,8 +10,8 @@ import type { Member, SettlementRow } from "@/lib/types";
 
 // One plan for the whole trip. Nobody pays per purchase: everything is added up and the
 // fewest possible payments clear it. It recalculates whenever anything changes, for everyone.
-export default function SettleUp({ plan, settlements, members, meId, cur, tripId, onChange }: {
-  plan: Settlement[]; settlements: SettlementRow[]; members: Member[]; meId: string; cur: string;
+export default function SettleUp({ direct, onDirect, plan, settlements, members, meId, cur, tripId, onChange }: {
+  direct: boolean; onDirect: (v: boolean) => void; plan: Settlement[]; settlements: SettlementRow[]; members: Member[]; meId: string; cur: string;
   tripId: string; onChange: () => void;
 }) {
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? "?";
@@ -46,10 +46,21 @@ export default function SettleUp({ plan, settlements, members, meId, cur, tripId
           <p className="text-sm text-positive">Everyone is all square. 🎉</p>
         ) : (
           <p className="text-sm text-subtle">
-            You don&apos;t pay for each purchase. Everything is added up and just {plan.length} payment{plan.length > 1 ? "s" : ""} will clear it for the whole group. This updates live as expenses change.
+            {direct
+              ? `Each payment is between two people who shared expenses: ${plan.length} payment${plan.length > 1 ? "s" : ""} in all. Nobody pays someone they never dealt with.`
+              : `You don't pay for each purchase. Everything is added up and just ${plan.length} payment${plan.length > 1 ? "s" : ""} will clear it for the whole group. This updates live as expenses change.`}
           </p>
         )}
       </div>
+
+      {plan.length > 0 && (
+        <div role="radiogroup" aria-label="How to settle" className="flex rounded-xl bg-muted p-1 text-sm">
+          {([[false, "Fewest payments"], [true, "Who owes whom"]] as const).map(([v, label]) => (
+            <button key={label} role="radio" aria-checked={direct === v} onClick={() => onDirect(v)}
+              className={`min-h-[40px] flex-1 rounded-lg px-2 ${direct === v ? "bg-surface font-semibold shadow-sm" : "text-subtle"}`}>{label}</button>
+          ))}
+        </div>
+      )}
 
       {mine.length > 0 && (
         <ul className="space-y-1">

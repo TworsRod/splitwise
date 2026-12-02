@@ -19,17 +19,16 @@ export const splitEqual = (total: number, people: number) => splitByWeights(tota
 /** Money moves in a trip's currency; convert with a rate and round once. */
 export const convert = (cents: number, rate: number) => Math.round(cents * rate);
 
-export type Expense = { paidBy: string; shares: Record<string, number> }; // shares in trip-currency cents
+// shares in trip-currency cents. `payers` (who put in how much) is only set when several people paid; it overrides paidBy.
+export type Expense = { paidBy: string; shares: Record<string, number>; payers?: Record<string, number> };
 export type Settlement = { from: string; to: string; cents: number };
 
 /** Positive = is owed money, negative = owes money. Always sums to 0. */
 export function balances(members: string[], expenses: Expense[], settlements: Settlement[] = []) {
   const bal: Record<string, number> = Object.fromEntries(members.map((m) => [m, 0]));
   for (const e of expenses) {
-    for (const [m, c] of Object.entries(e.shares)) {
-      bal[m] -= c;
-      bal[e.paidBy] += c;
-    }
+    for (const [m, c] of Object.entries(e.shares)) bal[m] -= c;
+    for (const [m, c] of Object.entries(e.payers ?? { [e.paidBy]: Object.values(e.shares).reduce((a, b) => a + b, 0) })) bal[m] += c;
   }
   for (const s of settlements) {
     bal[s.from] += s.cents;
@@ -112,4 +111,31 @@ export function itemSubtotals(items: Item[], members: string[]): Record<string, 
     it.people.forEach((p, i) => (sub[p] += parts[i]));
   }
   return sub;
+}
+
+/**
+ * "Who owes whom" without any shortcuts: for each pair of people, what they owe each other from the
+ * expenses they actually shared, minus payments already made. Nobody is asked to pay someone they never dealt with.
+ */
+export function directDebts(expenses: Expense[], settlements: Settlement[] = []): Settlement[] {
+  const owes: Record<string, Record<string, number>> = {}; // owes[a][b] = what a owes b
+  const add = (a: string, b: string, c: number) => { if (a !== b && c) { (owes[a] ??= {})[b] = (owes[a][b] ?? 0) + c; } };
+  for (const e of expenses) {
+    const payers = Object.entries(e.payers ?? { [e.paidBy]: 1 }).filter(([, c]) => c > 0);
+    for (const [m, c] of Object.entries(e.shares)) {
+      const parts = payers.length === 1 ? [c] : splitByWeights(c, payers.map(([, w]) => w)); // a share is covered by the payers in proportion to what each put in
+      payers.forEach(([p], i) => add(m, p, parts[i]));
+    }
+  }
+  for (const s of settlements) add(s.to, s.from, s.cents); // paying someone reduces what you owe them (as a negative debt the other way)
+  const out: Settlement[] = [];
+  const seen = new Set<string>();
+  for (const a of Object.keys(owes)) for (const b of Object.keys(owes[a])) {
+    const key = [a, b].sort().join("|");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const net = (owes[a][b] ?? 0) - (owes[b]?.[a] ?? 0);
+    if (net > 0) out.push({ from: a, to: b, cents: net }); else if (net < 0) out.push({ from: b, to: a, cents: -net });
+  }
+  return out.sort((x, y) => y.cents - x.cents);
 }

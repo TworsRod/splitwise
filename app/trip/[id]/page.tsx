@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
-import { balances, settleUp } from "@/lib/money";
+import { balances, directDebts, settleUp } from "@/lib/money";
 import { fmt } from "@/lib/format";
 import Avatar from "../../Avatar";
 import ErrorCard from "../../ErrorCard";
@@ -81,6 +81,10 @@ export default function TripPage() {
   const [offline, setOffline] = useState(false);
   const [anon, setAnon] = useState(false);
   const [tab, setTab] = useState<Tab>("balances");
+  const [direct, setDirectState] = useState(false); // "who owes whom" instead of the fewest payments
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
+  useEffect(() => { try { setDirectState(localStorage.getItem(`plan:${id}`) === "direct"); } catch { /* optional */ } }, [id]);
+  const setDirect = (v: boolean) => { setDirectState(v); try { localStorage.setItem(`plan:${id}`, v ? "direct" : "simple"); } catch { /* optional */ } };
   const [notice, setNotice] = useState("");
 
   type Snap = { trip: Trip; members: Member[]; expenses: ExpenseRow[]; settlements: SettlementRow[]; comments: CommentRow[]; recurring: RecurringRow[]; uid: string };
@@ -189,7 +193,10 @@ export default function TripPage() {
     expenses.map((e) => ({ paidBy: e.paid_by, shares: Object.fromEntries(e.expense_shares.map((s) => [s.member_id, s.cents])) })),
     liveSettlements.map((s) => ({ from: s.from_member, to: s.to_member, cents: s.cents })),
   );
-  const plan = settleUp(bal);
+  const liveShares = expenses.map((e) => ({ paidBy: e.paid_by, shares: Object.fromEntries(e.expense_shares.map((s) => [s.member_id, s.cents])) }));
+  const plan = direct
+    ? directDebts(liveShares, liveSettlements.map((s) => ({ from: s.from_member, to: s.to_member, cents: s.cents })))
+    : settleUp(bal);
   const link = `${location.origin}/join/${trip.invite_code}`;
   const nameOf = (mid: string) => allMembers.find((m) => m.id === mid)?.name ?? "?";
   const whoUid = (uid: string) => allMembers.find((m) => m.user_id === uid)?.name ?? "Someone";
@@ -262,7 +269,7 @@ export default function TripPage() {
               <p className="mt-1 text-sm text-subtle">Add the first expense and everyone&apos;s balance will show up here.</p>
             </section>
           ) : (
-            <><SummaryStrip {...sum} cur={cur} /><SettleUp plan={plan} settlements={liveSettlements} members={allMembers} meId={meId} cur={cur} tripId={id} onChange={load} /></>
+            <><SummaryStrip {...sum} cur={cur} /><SettleUp direct={direct} onDirect={setDirect} plan={plan} settlements={liveSettlements} members={allMembers} meId={meId} cur={cur} tripId={id} onChange={load} /></>
           )}
 
           {expenses.length > 0 && (

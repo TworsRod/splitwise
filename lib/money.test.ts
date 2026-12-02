@@ -93,3 +93,32 @@ test("settle-up matches the brute-force minimum on random groups", () => {
     assert.equal(pay.length, bruteMinPayments(v), JSON.stringify(v));
   }
 });
+
+test("direct debts: each pair settles only what they shared", async () => {
+  const { directDebts } = await import("./money.ts");
+  const exp: Expense[] = [
+    { paidBy: "a", shares: { a: 1000, b: 1000, c: 1000 } },
+    { paidBy: "b", shares: { b: 1000, c: 1000, d: 1000 } },
+  ];
+  const d = directDebts(exp);
+  const get = (f: string, t: string) => d.find((x) => x.from === f && x.to === t)?.cents ?? 0;
+  assert.equal(get("b", "a"), 1000); assert.equal(get("c", "a"), 1000);
+  assert.equal(get("c", "b"), 1000); assert.equal(get("d", "b"), 1000);
+  assert.equal(d.length, 4);
+  // a payment between a pair reduces just that pair
+  const after = directDebts(exp, [{ from: "b", to: "a", cents: 400 }]);
+  assert.equal(after.find((x) => x.from === "b" && x.to === "a")?.cents, 600);
+  // opposite debts cancel
+  assert.deepEqual(directDebts([{ paidBy: "a", shares: { b: 500 } }, { paidBy: "b", shares: { a: 800 } }]), [{ from: "a", to: "b", cents: 300 }]);
+});
+
+test("several payers: balances and direct debts follow what each put in", async () => {
+  const { directDebts } = await import("./money.ts");
+  const e: Expense = { paidBy: "a", payers: { a: 6000, b: 4000 }, shares: { a: 2500, b: 2500, c: 2500, d: 2500 } };
+  const bal = balances(["a", "b", "c", "d"], [e]);
+  assert.deepEqual(bal, { a: 3500, b: 1500, c: -2500, d: -2500 });
+  const d = directDebts([e]);
+  assert.equal(d.find((x) => x.from === "b" && x.to === "a")?.cents, 500); // a's and b's own shares partly cancel
+  assert.equal(d.reduce((s, x) => s + x.cents, 0), 5500); // plus c and d owing 2500 each, split 60/40 across the payers
+  assert.ok(d.every((x) => x.to === "a" || x.to === "b"));
+});

@@ -272,3 +272,34 @@ test("duplicate an expense, filter the list, and see what an edit changed", asyn
   await rod.getByRole("button", { name: /^History/ }).click();
   await expect(rod.getByText(/Amount: 15\.00 SGD → 18\.00 SGD/)).toBeVisible();
 });
+
+test("who owes whom can be switched on, and everything can be downloaded as a backup", async ({ browser }) => {
+  const fake = newFake();
+  const rod = await person(browser, fake, "u-rod");
+  await rod.goto("/");
+  await rod.getByRole("button", { name: "New trip" }).click();
+  await rod.getByLabel("Trip name").fill("Bali");
+  await rod.getByLabel("Your name").fill("Rod");
+  await rod.getByRole("button", { name: "Create trip" }).click();
+  await rod.getByRole("button", { name: "Add expense" }).click();
+  await rod.getByLabel("What for?").fill("Dinner");
+  await rod.getByLabel("Amount", { exact: true }).fill("30");
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: /^Save / }).click();
+  await expect.poll(() => fake.tables.expenses.length).toBe(1);
+  // nobody owes anyone with a single person, so the toggle only shows once there is a debt: put one in directly
+  fake.tables.members.push({ id: "m-ana", trip_id: fake.tables.trips[0].id, user_id: "u-ana", name: "Ana", is_placeholder: false, created_at: new Date().toISOString(), removed_at: null, paynow: null });
+  fake.tables.expenses[0].expense_shares.push({ member_id: "m-ana", cents: 1500 });
+  fake.tables.expenses[0].expense_shares[0].cents = 1500;
+  await rod.reload();
+  await rod.getByRole("radio", { name: "Who owes whom" }).click();
+  await expect(rod.getByText(/Each payment is between two people/)).toBeVisible();
+  await rod.getByRole("radio", { name: "Fewest payments" }).click();
+  await expect(rod.getByText(/Everything is added up/)).toBeVisible();
+
+  await rod.getByRole("button", { name: "More", exact: true }).click();
+  const [json] = await Promise.all([rod.waitForEvent("download"), rod.getByRole("button", { name: "Download everything (backup)" }).click()]);
+  expect(json.suggestedFilename()).toMatch(/^trip-expenses-backup-.*\.json$/);
+  await expect(rod.getByText(/Saved 1 trip and 1 expenses/)).toBeVisible();
+});
