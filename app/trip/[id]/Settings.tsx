@@ -1,0 +1,109 @@
+"use client";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { supabase } from "@/lib/supabase";
+import { toCsv } from "@/lib/csv";
+import { digits, fmt } from "@/lib/format";
+import type { ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
+
+export default function Settings({ tripId, trip, members, allMembers, expenses, settlements, recurring, meId, onChange }: {
+  tripId: string; trip: Trip; members: Member[]; allMembers: Member[]; expenses: ExpenseRow[];
+  settlements: SettlementRow[]; recurring: RecurringRow[]; meId: string; onChange: () => void;
+}) {
+  const router = useRouter();
+  const [name, setName] = useState(trip.name);
+  const [currency, setCurrency] = useState(trip.currency);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  const input = "w-full rounded border p-2";
+  const btn = "rounded border px-3 py-1.5";
+
+  async function run(p: PromiseLike<{ error: { message: string } | null }>, ok = "Saved.") {
+    const { error } = await p;
+    if (error) { setErr(error.message); setMsg(""); } else { setErr(""); setMsg(ok); onChange(); }
+  }
+
+  function exportCsv() {
+    const n = (id: string) => allMembers.find((m) => m.id === id)?.name ?? "?";
+    const minor = (c: number, cur: string) => (c / 10 ** digits(cur)).toFixed(digits(cur));
+    const rows: (string | number)[][] = [
+      ["Date", "Description", "Category", "Paid by", "Amount", "Currency", `Amount (${trip.currency})`, "Split between", "Note"],
+      ...expenses.map((e) => [
+        e.spent_on, e.description, e.category, n(e.paid_by), minor(e.amount_cents, e.currency), e.currency,
+        minor(e.amount_trip_cents, trip.currency),
+        e.expense_shares.map((s) => `${n(s.member_id)} ${minor(s.cents, trip.currency)}`).join("; "), e.note ?? "",
+      ]),
+      [],
+      ["Payments made"],
+      ...settlements.map((s) => [s.created_at.slice(0, 10), `${n(s.from_member)} paid ${n(s.to_member)}`, "", "", minor(s.cents, trip.currency), trip.currency]),
+    ];
+    const url = URL.createObjectURL(new Blob(["﻿" + toCsv(rows)], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${trip.name.replace(/[^\w-]+/g, "_")}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  return (
+    <details className="rounded border p-3 text-sm">
+      <summary className="cursor-pointer font-semibold">Trip settings and people</summary>
+      <div className="mt-3 space-y-5">
+        <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("update_trip", { p_trip: tripId, p_name: name, p_currency: currency })); }}>
+          <h3 className="font-medium">Trip</h3>
+          <input className={input} required maxLength={80} aria-label="Trip name" value={name} onChange={(e) => setName(e.target.value)} />
+          <input className={`${input} uppercase`} required minLength={3} maxLength={3} aria-label="Home currency" value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} />
+          <p className="opacity-60">The home currency can only change before the first expense is added.</p>
+          <button className={btn}>Save trip</button>
+        </form>
+
+        <div className="space-y-2">
+          <h3 className="font-medium">People</h3>
+          <ul className="space-y-2">
+            {members.map((m) => <PersonRow key={m.id} m={m} isMe={m.id === meId} run={run} />)}
+          </ul>
+          <p className="opacity-60">Removing someone hides them and, if they had joined, ends their access. They need a zero balance first.</p>
+        </div>
+
+        {recurring.filter((r) => !r.stopped_at).length > 0 && (
+          <div className="space-y-2">
+            <h3 className="font-medium">Repeating expenses</h3>
+            <ul className="space-y-1">
+              {recurring.filter((r) => !r.stopped_at).map((r) => (
+                <li key={r.id} className="flex items-center justify-between gap-2">
+                  <span>{r.description} · {fmt(r.amount_cents, r.currency)} {r.frequency} · next {r.next_on}</span>
+                  <button className="underline" onClick={() => run(supabase.rpc("stop_recurring", { p_id: r.id }), "Stopped.")}>Stop</button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-2">
+          <button className={btn} onClick={exportCsv}>Download as spreadsheet (CSV)</button>
+          <button className={btn} onClick={async () => {
+            const { error } = await supabase.rpc("set_archived", { p_trip: tripId, p_archived: !trip.archived_at });
+            if (error) setErr(error.message); else if (!trip.archived_at) router.push("/"); else onChange();
+          }}>{trip.archived_at ? "Restore trip" : "Archive trip"}</button>
+        </div>
+        {msg && <p className="text-green-700">{msg}</p>}
+        {err && <p className="text-red-600">{err}</p>}
+      </div>
+    </details>
+  );
+}
+
+function PersonRow({ m, isMe, run }: { m: Member; isMe: boolean; run: (p: PromiseLike<{ error: { message: string } | null }>, ok?: string) => void }) {
+  const [name, setName] = useState(m.name);
+  return (
+    <li className="flex items-center gap-2">
+      <input className="min-w-0 flex-1 rounded border p-2" maxLength={40} aria-label={`Name for ${m.name}`} value={name} onChange={(e) => setName(e.target.value)} />
+      {name.trim() !== m.name && name.trim() && (
+        <button className="rounded border px-3 py-1.5" onClick={() => run(supabase.rpc("rename_member", { p_member: m.id, p_name: name }))}>Rename</button>
+      )}
+      <button className="rounded border px-3 py-1.5" onClick={() => {
+        if (confirm(isMe ? "Leave this trip? You can rejoin from the invite link." : `Remove ${m.name} from the trip?`)) run(supabase.rpc("remove_member", { p_member: m.id }), "Removed.");
+      }}>{isMe ? "Leave" : "Remove"}</button>
+    </li>
+  );
+}

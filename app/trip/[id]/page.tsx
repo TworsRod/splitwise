@@ -1,14 +1,17 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
 import { balances, settleUp } from "@/lib/money";
 import { fmt } from "@/lib/format";
-import type { ExpenseRow, Member, SettlementRow } from "@/lib/types";
-import ExpenseForm from "./ExpenseForm";
+import type { CommentRow, ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
 import Account from "../../Account";
+import ExpenseForm from "./ExpenseForm";
+import ExpenseList from "./ExpenseList";
+import SettleUp from "./SettleUp";
+import Settings from "./Settings";
 import Stats from "./Stats";
-import { categoryLabel } from "@/lib/categories";
 
 function AddPerson({ tripId, members, onAdded }: { tripId: string; members: Member[]; onAdded: () => void }) {
   const [name, setName] = useState("");
@@ -38,34 +41,44 @@ function AddPerson({ tripId, members, onAdded }: { tripId: string; members: Memb
   );
 }
 
-type Trip = { name: string; currency: string; invite_code: string };
-
 export default function TripPage() {
   const { id } = useParams<{ id: string }>();
   const [trip, setTrip] = useState<Trip | null>(null);
-  const [members, setMembers] = useState<Member[]>([]);
+  const [allMembers, setAllMembers] = useState<Member[]>([]);
   const [allExpenses, setAllExpenses] = useState<ExpenseRow[]>([]);
   const [settlements, setSettlements] = useState<SettlementRow[]>([]);
+  const [comments, setComments] = useState<CommentRow[]>([]);
+  const [recurring, setRecurring] = useState<RecurringRow[]>([]);
   const [meId, setMeId] = useState("");
+  const [myUid, setMyUid] = useState("");
   const [form, setForm] = useState<{ editing: ExpenseRow | null } | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [seenAt, setSeenAt] = useState<string | null>(null);
+  const caught = useRef(false);
 
   const load = useCallback(async () => {
     try {
       const user = await ensureSignedIn();
-      const t = await supabase.from("trips").select("name,currency,invite_code").eq("id", id).single();
-      if (t.error) throw new Error("Trip not found, or you haven't joined it.");
+      setMyUid(user.id);
+      const t = await supabase.from("trips").select("name,currency,invite_code,archived_at").eq("id", id).single();
+      if (t.error) throw new Error("Trip not found, or you're no longer part of it.");
       setTrip(t.data);
-      const m = await supabase.from("members").select("id,name,user_id,is_placeholder").eq("trip_id", id).order("created_at");
-      setMembers(m.data ?? []);
+      if (!caught.current) { caught.current = true; await supabase.rpc("catch_up_recurring", { p_trip: id }); }
+      const [m, e, st, c, r] = await Promise.all([
+        supabase.from("members").select("id,name,user_id,is_placeholder,removed_at").eq("trip_id", id).order("created_at"),
+        supabase.from("expenses").select("*, expense_shares(member_id,cents)").eq("trip_id", id)
+          .order("spent_on", { ascending: false }).order("created_at", { ascending: false }),
+        supabase.from("settlements").select("id,from_member,to_member,cents,created_at,undone_at").eq("trip_id", id).order("created_at", { ascending: false }),
+        supabase.from("expense_comments").select("id,root_id,member_id,body,created_at,removed_at").eq("trip_id", id).order("created_at"),
+        supabase.from("recurring_expenses").select("id,description,frequency,next_on,ends_on,stopped_at,amount_cents,currency").eq("trip_id", id),
+      ]);
+      setAllMembers(m.data ?? []);
       setMeId(m.data?.find((x) => x.user_id === user.id)?.id ?? "");
-      const e = await supabase.from("expenses").select("*, expense_shares(member_id,cents)")
-        .eq("trip_id", id).order("spent_on", { ascending: false }).order("created_at", { ascending: false });
       setAllExpenses((e.data as ExpenseRow[]) ?? []);
-      const st = await supabase.from("settlements").select("id,from_member,to_member,cents,created_at")
-        .eq("trip_id", id).is("undone_at", null).order("created_at", { ascending: false });
       setSettlements(st.data ?? []);
+      setComments(c.data ?? []);
+      setRecurring(r.data ?? []);
     } catch (err) {
       setError((err as Error).message);
     }
@@ -73,45 +86,74 @@ export default function TripPage() {
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- initial data fetch
   useEffect(() => { load(); }, [load]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
+  useEffect(() => { setSeenAt(localStorage.getItem(`seen:${id}`) ?? new Date(0).toISOString()); }, [id]);
 
-  if (error) return <main className="p-4 text-red-600">{error}</main>;
+  // live updates: anyone changing anything refreshes everyone's screen
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => { clearTimeout(timer); timer = setTimeout(load, 250); };
+    const ch = supabase.channel(`trip-${id}`);
+    for (const [table, filter] of [["expenses", `trip_id=eq.${id}`], ["settlements", `trip_id=eq.${id}`], ["members", `trip_id=eq.${id}`],
+      ["expense_comments", `trip_id=eq.${id}`], ["trips", `id=eq.${id}`]] as const) {
+      ch.on("postgres_changes", { event: "*", schema: "public", table, filter }, refresh);
+    }
+    ch.subscribe();
+    return () => { clearTimeout(timer); supabase.removeChannel(ch); };
+  }, [id, load]);
+
+  if (error) return <main className="p-4 space-y-2"><p className="text-red-600">{error}</p><Link className="underline" href="/">Back to my trips</Link></main>;
   if (!trip) return <main className="p-4">Loading…</main>;
 
+  const members = allMembers.filter((m) => !m.removed_at);
   const expenses = allExpenses.filter((x) => !x.deleted_at);
-  const who = (uid: string) => members.find((m) => m.user_id === uid)?.name ?? "Someone";
-  const history = allExpenses
-    .flatMap((x) => [
-      { at: x.created_at, text: `${who(x.created_by)} added "${x.description}"` },
-      ...(x.deleted_at ? [{ at: x.deleted_at, text: `"${x.description}" was removed or edited` }] : []),
-    ])
-    .sort((a, b) => b.at.localeCompare(a.at))
-    .slice(0, 15);
-  const name = (mid: string) => members.find((m) => m.id === mid)?.name ?? "?";
-  const bal = balances(
-    members.map((m) => m.id),
-    expenses.map((e) => ({ paidBy: e.paid_by, shares: Object.fromEntries(e.expense_shares.map((s) => [s.member_id, s.cents])) })),
-    settlements.map((s) => ({ from: s.from_member, to: s.to_member, cents: s.cents })),
-  );
-  const pay = settleUp(bal);
-  const link = `${location.origin}/join/${trip.invite_code}`;
+  const liveSettlements = settlements.filter((s) => !s.undone_at);
   const cur = trip.currency;
+  const bal = balances(
+    allMembers.map((m) => m.id),
+    expenses.map((e) => ({ paidBy: e.paid_by, shares: Object.fromEntries(e.expense_shares.map((s) => [s.member_id, s.cents])) })),
+    liveSettlements.map((s) => ({ from: s.from_member, to: s.to_member, cents: s.cents })),
+  );
+  const plan = settleUp(bal);
+  const link = `${location.origin}/join/${trip.invite_code}`;
+  const nameOf = (mid: string) => allMembers.find((m) => m.id === mid)?.name ?? "?";
+  const whoUid = (uid: string) => allMembers.find((m) => m.user_id === uid)?.name ?? "Someone";
+
+  type Ev = { at: string; text: string; mine: boolean };
+  const events: Ev[] = [
+    ...allExpenses.flatMap((x): Ev[] => [
+      { at: x.created_at, text: `${whoUid(x.created_by)} added "${x.description}"`, mine: x.created_by === myUid },
+      ...(x.deleted_at ? [{ at: x.deleted_at, text: `"${x.description}" was removed or edited`, mine: false }] : []),
+    ]),
+    ...settlements.map((s): Ev => ({ at: s.created_at, text: `${nameOf(s.from_member)} paid ${nameOf(s.to_member)} ${fmt(s.cents, cur)}`, mine: s.from_member === meId })),
+    ...comments.map((c): Ev => ({ at: c.created_at, text: `${nameOf(c.member_id)} commented: "${c.body}"`, mine: c.member_id === meId })),
+  ].sort((a, b) => b.at.localeCompare(a.at));
+  const fresh = seenAt ? events.filter((e) => !e.mine && e.at > seenAt) : [];
 
   return (
-    <main className="mx-auto max-w-md space-y-5 p-4">
-      <h1 className="text-2xl font-bold">{trip.name} <span className="text-base opacity-60">({cur})</span></h1>
-      <button className="w-full rounded border p-2" onClick={async () => {
-        if (navigator.share) await navigator.share({ title: trip.name, url: link }).catch(() => {});
-        else { await navigator.clipboard.writeText(link); setCopied(true); }
-      }}>{copied ? "Link copied!" : `Invite friends (${members.length} in so far)`}</button>
+    <main className="mx-auto max-w-md space-y-5 p-4 pb-24">
+      <div>
+        <Link className="text-sm underline opacity-70" href="/">← My trips</Link>
+        <h1 className="text-2xl font-bold">{trip.name} <span className="text-base opacity-60">({cur})</span></h1>
+        {trip.archived_at && <p className="text-sm opacity-70">This trip is archived. Open settings to restore it.</p>}
+      </div>
 
-      <AddPerson tripId={id} onAdded={load} members={members} />
+      {fresh.length > 0 && (
+        <div className="rounded bg-yellow-100 p-3 text-sm text-black">
+          <p className="font-medium">{fresh.length} new since you last looked</p>
+          <ul className="mt-1 space-y-0.5">{fresh.slice(0, 5).map((e, i) => <li key={i}>{e.text}</li>)}</ul>
+          <button className="mt-2 underline" onClick={() => { const now = new Date().toISOString(); localStorage.setItem(`seen:${id}`, now); setSeenAt(now); }}>Got it</button>
+        </div>
+      )}
 
       {form ? (
         <ExpenseForm key={form.editing?.id ?? "new"} tripId={id} tripCurrency={cur} members={members} meId={meId}
           editing={form.editing} onDone={() => { setForm(null); load(); }} />
       ) : (
-        <button className="w-full rounded bg-black p-2 text-white" onClick={() => setForm({ editing: null })}>Add expense</button>
+        <button className="w-full rounded bg-black p-3 text-white" onClick={() => setForm({ editing: null })}>Add expense</button>
       )}
+
+      <SettleUp plan={plan} settlements={liveSettlements} members={allMembers} meId={meId} cur={cur} tripId={id} onChange={load} />
 
       <section>
         <h2 className="mb-1 font-semibold">Who owes what</h2>
@@ -125,80 +167,30 @@ export default function TripPage() {
             </li>
           ))}
         </ul>
-        {pay.length > 0 && (
-          <div className="mt-2 rounded bg-black/5 p-2 text-sm">
-            <p className="font-medium">To settle up:</p>
-            {pay.map((p, i) => (
-              <p key={i} className="flex items-center justify-between gap-2 py-0.5">
-                <span>{name(p.from)} pays {name(p.to)} {fmt(p.cents, cur)}</span>
-                <button className="rounded border px-2 py-0.5" onClick={async () => {
-                  if (!confirm(`Record that ${name(p.from)} paid ${name(p.to)} ${fmt(p.cents, cur)}?`)) return;
-                  await supabase.rpc("record_settlement", { p_trip: id, p_from: p.from, p_to: p.to, p_cents: p.cents });
-                  load();
-                }}>Mark paid</button>
-              </p>
-            ))}
-          </div>
-        )}
       </section>
 
-      {settlements.length > 0 && (
-        <section>
-          <h2 className="mb-1 font-semibold">Payments made</h2>
-          <ul className="space-y-1 text-sm">
-            {settlements.map((s) => (
-              <li key={s.id} className="flex justify-between">
-                <span>{name(s.from_member)} paid {name(s.to_member)} {fmt(s.cents, cur)}</span>
-                <button className="underline" onClick={async () => { await supabase.rpc("undo_settlement", { p_id: s.id }); load(); }}>Undo</button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <button className="w-full rounded border p-2" onClick={async () => {
+        if (navigator.share) await navigator.share({ title: trip.name, url: link }).catch(() => {});
+        else { await navigator.clipboard.writeText(link); setCopied(true); }
+      }}>{copied ? "Link copied!" : `Invite friends (${members.filter((m) => !m.is_placeholder).length} joined)`}</button>
+      <AddPerson tripId={id} onAdded={load} members={members} />
 
-      <Stats expenses={expenses} members={members} cur={cur} />
+      <Stats expenses={expenses} members={allMembers} cur={cur} />
 
-      <section>
-        <h2 className="mb-1 font-semibold">Expenses</h2>
-        {expenses.length === 0 && <p className="text-sm opacity-60">Nothing yet. Add the first one!</p>}
-        <ul className="space-y-2">
-          {expenses.map((x) => (
-            <li key={x.id} className="rounded border p-2">
-              <div className="flex justify-between">
-                <span className="font-medium">{categoryLabel(x.category).split(" ")[0]} {x.description}</span>
-                <span>{fmt(x.amount_cents, x.currency)}</span>
-              </div>
-              <p className="text-sm opacity-60">
-                {name(x.paid_by)} paid · {x.spent_on}
-                {x.currency !== cur && ` · ${fmt(x.amount_trip_cents, cur)}`}
-              </p>
-              {x.note && <p className="mt-1 text-sm">{x.note}</p>}
-              <div className="mt-2 flex gap-2 text-sm">
-                {x.receipt_path && (
-                  <button className="rounded border px-3 py-1" onClick={async () => {
-                    const r = await supabase.storage.from("receipts").createSignedUrl(x.receipt_path!, 120);
-                    if (r.data) window.open(r.data.signedUrl, "_blank");
-                  }}>Receipt</button>
-                )}
-                <button className="rounded border px-3 py-1" onClick={() => setForm({ editing: x })}>Edit</button>
-                <button className="rounded border px-3 py-1" onClick={async () => {
-                  if (!confirm(`Delete "${x.description}"?`)) return;
-                  await supabase.rpc("delete_expense", { p_id: x.id });
-                  load();
-                }}>Delete</button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
-      {history.length > 0 && (
+      <ExpenseList expenses={expenses} members={allMembers} comments={comments} meId={meId} cur={cur} tripId={id}
+        onEdit={(x) => { setForm({ editing: x }); window.scrollTo({ top: 0, behavior: "smooth" }); }} onChange={load} />
+
+      {events.length > 0 && (
         <section>
           <h2 className="mb-1 font-semibold">Activity</h2>
           <ul className="space-y-1 text-sm opacity-70">
-            {history.map((h, i) => <li key={i}>{new Date(h.at).toLocaleString()} · {h.text}</li>)}
+            {events.slice(0, 15).map((h, i) => <li key={i}>{new Date(h.at).toLocaleString()} · {h.text}</li>)}
           </ul>
         </section>
       )}
+
+      <Settings tripId={id} trip={trip} members={members} allMembers={allMembers} expenses={expenses} settlements={liveSettlements}
+        recurring={recurring} meId={meId} onChange={load} />
       <Account />
     </main>
   );

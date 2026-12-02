@@ -42,6 +42,7 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
   const [w, setW] = useState<Record<string, string>>({});
   const [category, setCategory] = useState(e?.category ?? "food");
   const [note, setNote] = useState(e?.note ?? "");
+  const [repeat, setRepeat] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -117,6 +118,10 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
     } catch (x) {
       setBusy(false);
       return setErr(`Expense saved, but the receipt didn't upload: ${(x as Error).message}`);
+    }
+    if (repeat && !e) {
+      const rec = await supabase.rpc("make_recurring", { p_expense: newId, p_frequency: repeat, p_ends: null });
+      if (rec.error) { setBusy(false); return setErr(`Expense saved, but repeating failed: ${rec.error.message}`); }
     }
     setBusy(false);
     onDone();
@@ -195,6 +200,16 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
       <label className="block text-sm">Receipt photo {e?.receipt_path && "(already has one)"}
         <input className="block w-full text-sm" type="file" accept="image/*" onChange={(x) => setFile(x.target.files?.[0] ?? null)} />
       </label>
+      {!e && (
+        <label className="block text-sm">Repeat
+          <select className={input} value={repeat} onChange={(x) => setRepeat(x.target.value)}>
+            <option value="">Doesn&apos;t repeat</option>
+            <option value="daily">Every day</option>
+            <option value="weekly">Every week</option>
+            <option value="monthly">Every month</option>
+          </select>
+        </label>
+      )}
       {err && <p className="text-sm text-red-600">{err}</p>}
       <div className="flex gap-2">
         <button disabled={busy} className="flex-1 rounded bg-black p-2 text-white disabled:opacity-50">Save</button>

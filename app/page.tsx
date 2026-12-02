@@ -6,7 +6,7 @@ import { supabase, ensureSignedIn } from "@/lib/supabase";
 import Account from "./Account";
 import Overview from "./Overview";
 
-type Trip = { id: string; name: string; currency: string };
+type Trip = { id: string; name: string; currency: string; archived_at: string | null };
 
 export default function Home() {
   const router = useRouter();
@@ -19,7 +19,7 @@ export default function Home() {
 
   useEffect(() => {
     ensureSignedIn()
-      .then(() => supabase.from("trips").select("id,name,currency").order("created_at", { ascending: false }))
+      .then(() => supabase.from("trips").select("id,name,currency,archived_at").order("created_at", { ascending: false }))
       .then((r) => setTrips(r.data ?? []))
       .catch((e) => setError(e.message));
     // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
@@ -50,9 +50,9 @@ export default function Home() {
       <h1 className="text-2xl font-bold">Trip expenses</h1>
       <Account />
       <Overview />
-      {trips.length > 0 && (
+      {trips.filter((t) => !t.archived_at).length > 0 && (
         <ul className="space-y-2">
-          {trips.map((t) => (
+          {trips.filter((t) => !t.archived_at).map((t) => (
             <li key={t.id}>
               <Link className="block rounded border p-3" href={`/trip/${t.id}`}>
                 {t.name} <span className="text-sm opacity-60">({t.currency})</span>
@@ -60,6 +60,16 @@ export default function Home() {
             </li>
           ))}
         </ul>
+      )}
+      {trips.some((t) => t.archived_at) && (
+        <details className="text-sm">
+          <summary className="cursor-pointer opacity-70">Archived trips</summary>
+          <ul className="mt-2 space-y-2">
+            {trips.filter((t) => t.archived_at).map((t) => (
+              <li key={t.id}><Link className="block rounded border p-3 opacity-70" href={`/trip/${t.id}`}>{t.name}</Link></li>
+            ))}
+          </ul>
+        </details>
       )}
       <form onSubmit={create} className="space-y-3">
         <h2 className="font-semibold">Start a new trip</h2>
