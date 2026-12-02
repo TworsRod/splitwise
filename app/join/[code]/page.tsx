@@ -60,9 +60,9 @@ export default function Join() {
         {claim === "" && (
           <input className="w-full rounded border p-2" placeholder="Your name" required value={name} onChange={(e) => setName(e.target.value)} />
         )}
-        <button disabled={busy || !preview} className="w-full rounded bg-black p-2 text-white disabled:opacity-50">Join trip</button>
+        <button disabled={busy || !preview} className="w-full rounded bg-primary p-2 text-on-primary disabled:opacity-50">Join trip</button>
       </form>
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <p className="text-sm text-negative">{error}</p>}
     </main>
   );
 }

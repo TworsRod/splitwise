@@ -1,11 +1,18 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { itemSubtotals, splitByWeights } from "@/lib/money";
 import { convertMinor, digits, fetchRate, toMinor } from "@/lib/format";
 import { shrinkImage } from "@/lib/image";
 import { CATEGORIES } from "@/lib/categories";
 import type { ExpenseRow, Member } from "@/lib/types";
+
+const loadDefaults = (tripId: string): { paidBy?: string; who?: string[] } => {
+  try { return JSON.parse(localStorage.getItem(`defaults:${tripId}`) ?? "{}"); } catch { return {}; }
+};
+const saveDefaults = (tripId: string, d: { paidBy: string; who: string[] }) => {
+  try { localStorage.setItem(`defaults:${tripId}`, JSON.stringify(d)); } catch { /* private mode: skip */ }
+};
 
 const MODES = [
   ["equal", "Equally"], ["exact", "Exact amounts"], ["percent", "Percentages"], ["shares", "Shares"],
@@ -24,7 +31,9 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
   const [amount, setAmount] = useState(e ? String(e.amount_cents / 10 ** digits(e.currency)) : "");
   const [currency, setCurrency] = useState(e?.currency ?? tripCurrency);
   const [rate, setRate] = useState(e ? String(e.rate) : "1");
-  const [paidBy, setPaidBy] = useState(e?.paid_by ?? meId);
+  const mem = useMemo(() => loadDefaults(tripId), [tripId]);
+  const [spentOn, setSpentOn] = useState(e?.spent_on ?? new Date().toISOString().slice(0, 10));
+  const [paidBy, setPaidBy] = useState(e?.paid_by ?? (members.some((m) => m.id === mem.paidBy) ? mem.paidBy! : meId));
   const saved = (e?.items ?? null) as Saved | null;
   const [mode, setMode] = useState<(typeof MODES)[number][0]>(saved ? "itemised" : (e?.split_mode ?? "equal"));
   const blank = (): ItemRow => ({ name: "", amount: "", people: Object.fromEntries(members.map((m) => [m.id, true])) });
@@ -36,7 +45,7 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
   const [tax, setTax] = useState(saved && saved.tax ? String(saved.tax / 10 ** digits(e!.currency)) : "");
   const [tip, setTip] = useState(saved && saved.tip ? String(saved.tip / 10 ** digits(e!.currency)) : "");
   const [inc, setInc] = useState<Record<string, boolean>>(
-    Object.fromEntries(members.map((m) => [m.id, e ? e.expense_shares.some((s) => s.member_id === m.id) : true])),
+    Object.fromEntries(members.map((m) => [m.id, e ? e.expense_shares.some((s) => s.member_id === m.id) : (mem.who ? mem.who.includes(m.id) : true)])),
   );
   // exact amounts / percentages / shares typed per person (a fresh edit starts blank)
   const [w, setW] = useState<Record<string, string>>({});
@@ -47,12 +56,13 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
+  // the rate follows the date of the expense; editing an old expense keeps its saved rate until you change the date or currency
   useEffect(() => {
-    if (currency.length !== 3 || editing) return;
+    if (currency.length !== 3 || (editing && currency === editing.currency && spentOn === editing.spent_on)) return;
     let live = true;
-    fetchRate(currency, tripCurrency).then((r) => live && r && setRate(String(r)));
+    fetchRate(currency, tripCurrency, spentOn).then((r) => live && r && setRate(String(r)));
     return () => { live = false; };
-  }, [currency, tripCurrency, editing]);
+  }, [currency, tripCurrency, editing, spentOn]);
 
   const itemMinor = rows.reduce((a, r) => a + (toMinor(r.amount, currency) ?? 0), 0);
   const optMinor = (t: string) => (t.trim() === "" ? 0 : toMinor(t, currency));
@@ -103,7 +113,7 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
     const { data: newId, error } = await supabase.rpc("save_expense_v2", {
       p_id: e?.id ?? null, p_trip: tripId, p_description: desc, p_paid_by: paidBy, p_amount_cents: minor,
       p_currency: currency, p_rate: r, p_amount_trip_cents: totalTrip, p_mode: itemised ? "exact" : mode,
-      p_date: e?.spent_on ?? null, p_shares: shares,
+      p_date: spentOn, p_shares: shares,
       p_category: category, p_note: note, p_items: itemsJson,
     });
     if (error) { setBusy(false); return setErr(error.message); }
@@ -123,6 +133,7 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
       const rec = await supabase.rpc("make_recurring", { p_expense: newId, p_frequency: repeat, p_ends: null });
       if (rec.error) { setBusy(false); return setErr(`Expense saved, but repeating failed: ${rec.error.message}`); }
     }
+    saveDefaults(tripId, { paidBy, who: who.map((m) => m.id) });
     setBusy(false);
     onDone();
   }
@@ -137,12 +148,12 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
       <div className="grid grid-cols-4 gap-1">
         {CATEGORIES.map(([k, l]) => (
           <button type="button" key={k} onClick={() => setCategory(k)}
-            className={`rounded border px-1 py-1.5 text-xs ${category === k ? "bg-black text-white" : ""}`}>{l}</button>
+            className={`rounded border px-1 py-1.5 text-xs ${category === k ? "bg-primary text-on-primary" : ""}`}>{l}</button>
         ))}
       </div>
       <div className="flex items-end gap-2">
         {mode === "itemised"
-          ? <div className={`${input} bg-black/5`}>Total {itemisedTotal ? (itemisedTotal / 10 ** digits(currency)).toFixed(digits(currency)) : "0"}</div>
+          ? <div className={`${input} bg-muted`}>Total {itemisedTotal ? (itemisedTotal / 10 ** digits(currency)).toFixed(digits(currency)) : "0"}</div>
           : <label className="block flex-1 text-sm">Amount
             <input className={input} inputMode="decimal" placeholder="0.00" required value={amount} onChange={(x) => setAmount(x.target.value)} />
           </label>}
@@ -154,6 +165,9 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
         <label className="block text-sm">1 {currency} = <input className="w-28 rounded border p-1" inputMode="decimal" value={rate} onChange={(x) => setRate(x.target.value)} /> {tripCurrency}
           <span className="opacity-60"> (filled in automatically, change if your card rate differed)</span></label>
       )}
+      <label className="block text-sm">Date
+        <input className={input} type="date" required value={spentOn} onChange={(x) => setSpentOn(x.target.value)} />
+      </label>
       <label className="block text-sm">Paid by
         <select className={input} value={paidBy} onChange={(x) => setPaidBy(x.target.value)}>
           {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
@@ -176,7 +190,7 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
                 {members.map((m) => (
                   <button type="button" key={m.id}
                     onClick={() => setRows(rows.map((r, j) => (j === i ? { ...r, people: { ...r.people, [m.id]: !r.people[m.id] } } : r)))}
-                    className={`rounded-full border px-2 py-0.5 text-xs ${row.people[m.id] ? "bg-black text-white" : ""}`}>{m.name}</button>
+                    className={`rounded-full border px-2 py-0.5 text-xs ${row.people[m.id] ? "bg-primary text-on-primary" : ""}`}>{m.name}</button>
                 ))}
                 {rows.length > 1 && <button type="button" className="ml-auto text-xs underline" onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</button>}
               </div>
@@ -216,9 +230,9 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
           </select>
         </label>
       )}
-      {err && <p className="text-sm text-red-600">{err}</p>}
+      {err && <p className="text-sm text-negative">{err}</p>}
       <div className="flex gap-2">
-        <button disabled={busy} className="flex-1 rounded bg-black p-2 text-white disabled:opacity-50">Save</button>
+        <button disabled={busy} className="flex-1 rounded bg-primary p-2 text-on-primary disabled:opacity-50">Save</button>
         <button type="button" className="rounded border p-2" onClick={onDone}>Cancel</button>
       </div>
     </form>

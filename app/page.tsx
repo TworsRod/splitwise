@@ -6,6 +6,43 @@ import { supabase, ensureSignedIn } from "@/lib/supabase";
 import Account from "./Account";
 import Overview from "./Overview";
 
+function QuickSplit() {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [friend, setFriend] = useState("");
+  const [me, setMe] = useState("");
+  const [currency, setCurrency] = useState("SGD");
+  const [err, setErr] = useState("");
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
+  useEffect(() => { setMe(localStorage.getItem("myName") ?? ""); }, []);
+  if (!open) return <button className="w-full rounded border p-3" onClick={() => setOpen(true)}>Quick split with one friend</button>;
+  return (
+    <form className="space-y-3 rounded border p-3" onSubmit={async (e) => {
+      e.preventDefault();
+      try {
+        await ensureSignedIn();
+        const { data: code, error } = await supabase.rpc("create_trip", { trip_name: `${me} & ${friend}`, trip_currency: currency, my_name: me });
+        if (error) throw error;
+        const t = await supabase.from("trips").select("id").eq("invite_code", code).single();
+        const p = await supabase.rpc("add_placeholder", { p_trip: t.data!.id, p_name: friend });
+        if (p.error) throw p.error;
+        localStorage.setItem("myName", me);
+        router.push(`/trip/${t.data!.id}`);
+      } catch (x) { setErr((x as Error).message); }
+    }}>
+      <p className="text-sm opacity-70">A two-person tab you can keep adding to over time, outside any trip.</p>
+      <label className="block text-sm">Your name<input className="w-full rounded border p-2" required value={me} onChange={(e) => setMe(e.target.value)} /></label>
+      <label className="block text-sm">Friend&apos;s name<input className="w-full rounded border p-2" required value={friend} onChange={(e) => setFriend(e.target.value)} /></label>
+      <label className="block text-sm">Currency<input className="w-full rounded border p-2 uppercase" required minLength={3} maxLength={3} value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} /></label>
+      <div className="flex gap-2">
+        <button className="flex-1 rounded bg-primary p-2 text-on-primary">Start tab</button>
+        <button type="button" className="rounded border px-3" onClick={() => setOpen(false)}>Cancel</button>
+      </div>
+      {err && <p role="alert" className="text-sm text-negative">{err}</p>}
+    </form>
+  );
+}
+
 type Trip = { id: string; name: string; currency: string; archived_at: string | null };
 
 export default function Home() {
@@ -71,6 +108,7 @@ export default function Home() {
           </ul>
         </details>
       )}
+      <QuickSplit />
       <form onSubmit={create} className="space-y-3">
         <h2 className="font-semibold">Start a new trip</h2>
         <label className="block text-sm">Trip name
@@ -82,9 +120,9 @@ export default function Home() {
         <label className="block text-sm">Home currency (3 letters, e.g. SGD)
           <input className="w-full rounded border p-2 uppercase" required maxLength={3} minLength={3} value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} />
         </label>
-        <button disabled={busy} className="w-full rounded bg-black p-2 text-white disabled:opacity-50">Create trip</button>
+        <button disabled={busy} className="w-full rounded bg-primary p-2 text-on-primary disabled:opacity-50">Create trip</button>
       </form>
-      {error && <p className="text-red-600 text-sm">{error}</p>}
+      {error && <p className="text-negative text-sm">{error}</p>}
     </main>
   );
 }

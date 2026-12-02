@@ -1,0 +1,16 @@
+# Free Supabase projects are paused after a week of low activity. This pings the database twice a day.
+# The URL and key below are the app's public ones (they already ship in the website), not secrets.
+name: keep-database-awake
+on:
+  schedule:
+    - cron: "17 3,15 * * *"
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl --fail --silent --show-error --max-time 30 -X POST \
+            "https://mugpacekqzfqrlgizufl.supabase.co/rest/v1/rpc/keepalive" \
+            -H "apikey: sb_publishable_ixwrAVbGW6c_DN6ApSgj3A_pb6GPV1X" \
+            -H "Content-Type: application/json" -d '{}'

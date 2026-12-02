@@ -1,9 +1,10 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { toCsv } from "@/lib/csv";
-import { digits, fmt } from "@/lib/format";
+import { digits, fmt, toMinor } from "@/lib/format";
 import type { ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
 
 export default function Settings({ tripId, trip, members, allMembers, expenses, settlements, recurring, meId, onChange }: {
@@ -13,6 +14,10 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
   const router = useRouter();
   const [name, setName] = useState(trip.name);
   const [currency, setCurrency] = useState(trip.currency);
+  const [budget, setBudget] = useState(trip.budget_cents ? String(trip.budget_cents / 10 ** digits(trip.currency)) : "");
+  const me = allMembers.find((m) => m.id === meId);
+  const [paynow, setPaynow] = useState(me?.paynow ?? "");
+  const [link, setLink] = useState("");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const input = "w-full rounded border p-2";
@@ -57,6 +62,24 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
           <button className={btn}>Save trip</button>
         </form>
 
+        <form className="space-y-2" onSubmit={(e) => {
+          e.preventDefault();
+          run(supabase.rpc("set_budget", { p_trip: tripId, p_cents: budget.trim() ? toMinor(budget, trip.currency) ?? 0 : 0 }));
+        }}>
+          <h3 className="font-medium">Budget (optional)</h3>
+          <input className={input} inputMode="decimal" aria-label={`Trip budget in ${trip.currency}`} placeholder={`Total for the trip in ${trip.currency}`} value={budget} onChange={(e) => setBudget(e.target.value)} />
+          <button className={btn}>Save budget</button>
+        </form>
+
+        {trip.currency === "SGD" && (
+          <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("set_my_paynow", { p_trip: tripId, p_value: paynow })); }}>
+            <h3 className="font-medium">My PayNow number (optional)</h3>
+            <input className={input} inputMode="tel" aria-label="My PayNow mobile number" placeholder="9123 4567" value={paynow} onChange={(e) => setPaynow(e.target.value)} />
+            <p className="opacity-60">Friends in this trip will see it so they can pay you with a PayNow QR. Leave empty to remove it.</p>
+            <button className={btn}>Save number</button>
+          </form>
+        )}
+
         <div className="space-y-2">
           <h3 className="font-medium">People</h3>
           <ul className="space-y-2">
@@ -79,15 +102,26 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
           </div>
         )}
 
+        <div className="space-y-2">
+          <button className={btn} onClick={async () => {
+            if (!confirm("Make a new invite link? The old link will stop working for new people (everyone already in stays in).")) return;
+            const { data, error } = await supabase.rpc("regenerate_invite", { p_trip: tripId });
+            if (error) { setErr(error.message); return; }
+            setLink(`${location.origin}/join/${data}`); setErr(""); onChange();
+          }}>New invite link</button>
+          {link && <p className="break-all">New link: {link}</p>}
+        </div>
+
         <div className="flex flex-wrap gap-2">
+          <Link className={`${btn} inline-flex items-center`} href={`/trip/${tripId}/summary`}>Trip summary (print or save as PDF)</Link>
           <button className={btn} onClick={exportCsv}>Download as spreadsheet (CSV)</button>
           <button className={btn} onClick={async () => {
             const { error } = await supabase.rpc("set_archived", { p_trip: tripId, p_archived: !trip.archived_at });
             if (error) setErr(error.message); else if (!trip.archived_at) router.push("/"); else onChange();
           }}>{trip.archived_at ? "Restore trip" : "Archive trip"}</button>
         </div>
-        {msg && <p className="text-green-700">{msg}</p>}
-        {err && <p className="text-red-600">{err}</p>}
+        {msg && <p className="text-positive">{msg}</p>}
+        {err && <p className="text-negative">{err}</p>}
       </div>
     </details>
   );

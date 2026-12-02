@@ -16,10 +16,12 @@ export function toMinor(text: string, cur: string): number | null {
 export const convertMinor = (minor: number, from: string, to: string, rate: number) =>
   Math.round((minor / 10 ** digits(from)) * rate * 10 ** digits(to));
 
-export async function fetchRate(from: string, to: string): Promise<number | null> {
+/** Exchange rate on a given day (YYYY-MM-DD); today's rate when no date or a future date is given. */
+export async function fetchRate(from: string, to: string, date?: string): Promise<number | null> {
   if (from === to) return 1;
   try {
-    const r = await fetch(`https://api.frankfurter.dev/v1/latest?base=${from}&symbols=${to}`);
+    const day = date && date < new Date().toISOString().slice(0, 10) ? date : "latest";
+    const r = await fetch(`https://api.frankfurter.dev/v1/${day}?base=${from}&symbols=${to}`);
     const j = await r.json();
     return j.rates?.[to] ?? null;
   } catch {

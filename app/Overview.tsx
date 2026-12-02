@@ -32,14 +32,14 @@ export default function Overview() {
       {currencies.map((c) => (
         <div key={c} className="rounded border p-3 text-sm space-y-2">
           <div className="flex justify-between font-medium">
-            <span className="text-green-700">You&apos;re owed {fmt(ov![c].owedToMe, c)}</span>
-            <span className="text-red-600">You owe {fmt(ov![c].iOwe, c)}</span>
+            <span className="text-positive">You&apos;re owed {fmt(ov![c].owedToMe, c)}</span>
+            <span className="text-negative">You owe {fmt(ov![c].iOwe, c)}</span>
           </div>
           <ul className="space-y-1">
             {ov![c].friends.map((f) => (
               <li key={f.key} className="flex justify-between">
                 <span>{f.name}</span>
-                <span className={f.cents > 0 ? "text-green-700" : "text-red-600"}>
+                <span className={f.cents > 0 ? "text-positive" : "text-negative"}>
                   {f.cents > 0 ? `owes you ${fmt(f.cents, c)}` : `you owe ${fmt(-f.cents, c)}`}
                 </span>
               </li>

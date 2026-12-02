@@ -1,7 +1,9 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import Qr from "../../Qr";
 import { supabase } from "@/lib/supabase";
-import { digits, fmt, toMinor } from "@/lib/format";
+import { digits, fetchRate, fmt, toMinor } from "@/lib/format";
+import { normaliseMobile, paynowPayload } from "@/lib/paynow";
 import type { Settlement } from "@/lib/money";
 import type { Member, SettlementRow } from "@/lib/types";
 
@@ -13,6 +15,19 @@ export default function SettleUp({ plan, settlements, members, meId, cur, tripId
 }) {
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? "?";
   const [err, setErr] = useState("");
+  const [alt, setAlt] = useState("");          // optional second currency, for paying in local money
+  const [altRate, setAltRate] = useState<number | null>(null);
+  const [qrFor, setQrFor] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (alt.length !== 3 || alt === cur) return;
+    let live = true;
+    fetchRate(cur, alt).then((r) => live && setAltRate(r));
+    return () => { live = false; };
+  }, [alt, cur]);
+  const showAlt = alt.length === 3 && alt !== cur && altRate;
+  const approx = (cents: number) => showAlt ? ` (≈ ${fmt(Math.round((cents / 10 ** digits(cur)) * altRate * 10 ** digits(alt)), alt)})` : "";
+  const mobileOf = (id: string) => (cur === "SGD" ? normaliseMobile(members.find((m) => m.id === id)?.paynow ?? "") : null);
 
   async function run(p: PromiseLike<{ error: { message: string } | null }>) {
     const { error } = await p;
@@ -23,11 +38,11 @@ export default function SettleUp({ plan, settlements, members, meId, cur, tripId
   const mine = plan.filter((p) => p.from === meId || p.to === meId);
 
   return (
-    <section className="space-y-3 rounded-lg border-2 border-black p-3">
+    <section className="space-y-3 rounded-lg border-2 border-primary p-3">
       <div>
         <h2 className="text-lg font-bold">Settle up</h2>
         {plan.length === 0 ? (
-          <p className="text-sm text-green-700">Everyone is all square. 🎉</p>
+          <p className="text-sm text-positive">Everyone is all square. 🎉</p>
         ) : (
           <p className="text-sm opacity-70">
             You don&apos;t pay for each purchase. Everything is added up and just {plan.length} payment{plan.length > 1 ? "s" : ""} will clear it for the whole group. This updates live as expenses change.
@@ -38,8 +53,19 @@ export default function SettleUp({ plan, settlements, members, meId, cur, tripId
       {mine.length > 0 && (
         <ul className="space-y-1">
           {mine.map((p, i) => (
-            <li key={i} className="rounded bg-black/5 p-2 font-medium">
-              {p.from === meId ? `You pay ${name(p.to)} ${fmt(p.cents, cur)}` : `${name(p.from)} pays you ${fmt(p.cents, cur)}`}
+            <li key={i} className="rounded bg-muted p-2 font-medium">
+              {p.from === meId ? `You pay ${name(p.to)} ${fmt(p.cents, cur)}` : `${name(p.from)} pays you ${fmt(p.cents, cur)}`}{approx(p.cents)}
+              {p.from === meId && mobileOf(p.to) && (
+                <div className="mt-2 font-normal">
+                  <button className="rounded border px-3 py-1.5" onClick={() => setQrFor(qrFor === i ? null : i)}>{qrFor === i ? "Hide PayNow QR" : "Pay with PayNow"}</button>
+                  {qrFor === i && (
+                    <div className="mt-2 space-y-1">
+                      <Qr text={paynowPayload(mobileOf(p.to)!, p.cents, "Trip")} label={`PayNow QR to pay ${name(p.to)} ${fmt(p.cents, cur)}`} />
+                      <p className="text-sm opacity-70">Open your banking app, choose scan or PayNow, and scan this. Then tap Mark paid below.</p>
+                    </div>
+                  )}
+                </div>
+              )}
             </li>
           ))}
         </ul>
@@ -51,14 +77,20 @@ export default function SettleUp({ plan, settlements, members, meId, cur, tripId
           <ul className="mt-2 space-y-1">
             {plan.map((p, i) => (
               <li key={i} className="flex items-center justify-between gap-2">
-                <span>{name(p.from)} → {name(p.to)} <b>{fmt(p.cents, cur)}</b></span>
+                <span>{name(p.from)} → {name(p.to)} <b>{fmt(p.cents, cur)}</b>{approx(p.cents)}</span>
                 <MarkPaid p={p} cur={cur} onPay={(cents) => run(supabase.rpc("record_settlement", { p_trip: tripId, p_from: p.from, p_to: p.to, p_cents: cents }))} />
               </li>
             ))}
           </ul>
         </details>
       )}
-      {err && <p className="text-sm text-red-600">{err}</p>}
+      {plan.length > 0 && (
+        <label className="block text-sm">Show amounts in another currency too (optional)
+          <input className="mt-1 w-28 rounded border p-1 uppercase" maxLength={3} placeholder="e.g. USD" value={alt} onChange={(e) => setAlt(e.target.value.toUpperCase())} />
+          {alt.length === 3 && alt !== cur && !altRate && <span className="ml-2 opacity-60">looking up the rate…</span>}
+        </label>
+      )}
+      {err && <p role="alert" className="text-sm text-negative">{err}</p>}
 
       {settlements.length > 0 && (
         <div className="text-sm">
@@ -87,7 +119,7 @@ function MarkPaid({ p, cur, onPay }: { p: Settlement; cur: string; onPay: (cents
       if (c) { onPay(c); setOpen(false); }
     }}>
       <input className="w-20 rounded border p-1" inputMode="decimal" aria-label="Amount paid" value={amt} onChange={(e) => setAmt(e.target.value)} />
-      <button className="rounded bg-black px-2 py-1 text-white">OK</button>
+      <button className="rounded bg-primary px-2 py-1 text-on-primary">OK</button>
       <button type="button" className="px-1" aria-label="Cancel" onClick={() => setOpen(false)}>✕</button>
     </form>
   );
@@ -108,7 +140,7 @@ function PaymentRow({ s, cur, text, onSave, onUndo }: {
           if (c) { onSave(c); setEdit(false); }
         }}>
           <input className="w-20 rounded border p-1" inputMode="decimal" aria-label="Amount" value={amt} onChange={(e) => setAmt(e.target.value)} />
-          <button className="rounded bg-black px-2 py-1 text-white">Save</button>
+          <button className="rounded bg-primary px-2 py-1 text-on-primary">Save</button>
         </form>
       </li>
     );

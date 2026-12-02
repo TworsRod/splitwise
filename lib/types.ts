@@ -1,4 +1,4 @@
-export type Member = { id: string; name: string; user_id: string; is_placeholder: boolean; removed_at: string | null };
+export type Member = { id: string; name: string; user_id: string; is_placeholder: boolean; removed_at: string | null; paynow: string | null };
 export type ExpenseRow = {
   id: string; description: string; paid_by: string; amount_cents: number; currency: string;
   rate: number; amount_trip_cents: number; split_mode: "equal" | "exact" | "percent" | "shares";
@@ -9,4 +9,4 @@ export type ExpenseRow = {
 export type SettlementRow = { id: string; from_member: string; to_member: string; cents: number; created_at: string; undone_at: string | null };
 export type CommentRow = { id: string; root_id: string; member_id: string; body: string; created_at: string; removed_at: string | null };
 export type RecurringRow = { id: string; description: string; frequency: string; next_on: string; ends_on: string | null; stopped_at: string | null; amount_cents: number; currency: string };
-export type Trip = { name: string; currency: string; invite_code: string; archived_at: string | null };
+export type Trip = { name: string; currency: string; invite_code: string; archived_at: string | null; budget_cents: number | null };

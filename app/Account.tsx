@@ -18,12 +18,27 @@ export default function Account() {
   }, []);
 
   if (!user) return null;
+  const forget = (
+    <p className="text-sm opacity-70">
+      <button className="underline" onClick={async () => {
+        if (!confirm("Remove your name from every trip and sign out? The group's numbers stay, but your name becomes \"Former member\" and you lose access. You need a zero balance everywhere first.")) return;
+        const { error } = await supabase.rpc("forget_me");
+        if (error) { setErr(error.message); return; }
+        await supabase.auth.signOut();
+        window.location.assign("/");
+      }}>Delete my data</button>
+    </p>
+  );
   if (user.email && !user.is_anonymous) {
     return (
-      <p className="text-sm opacity-70">
-        Signed in as {user.email} ·{" "}
-        <button className="underline" onClick={async () => { await supabase.auth.signOut(); window.location.assign("/"); }}>Sign out</button>
-      </p>
+      <div className="space-y-1">
+        <p className="text-sm opacity-70">
+          Signed in as {user.email} ·{" "}
+          <button className="underline" onClick={async () => { await supabase.auth.signOut(); window.location.assign("/"); }}>Sign out</button>
+        </p>
+        {forget}
+        {err && <p role="alert" className="text-sm text-negative">{err}</p>}
+      </div>
     );
   }
 
@@ -46,19 +61,20 @@ export default function Account() {
       <p>Using a temporary account on this device. Add your email so you never lose your trips.</p>
       {mode === null ? (
         <div className="flex gap-3">
-          <button className="rounded bg-black px-3 py-1.5 text-white" onClick={() => setMode("save")}>Save my account</button>
+          <button className="rounded bg-primary px-3 py-1.5 text-on-primary" onClick={() => setMode("save")}>Save my account</button>
           <button className="rounded border px-3 py-1.5" onClick={() => setMode("signin")}>I already have one</button>
         </div>
       ) : (
         <form onSubmit={send} className="space-y-2">
           <input className="w-full rounded border p-2" type="email" required placeholder="you@example.com" value={email} onChange={(x) => setEmail(x.target.value)} />
-          <button disabled={busy} className="w-full rounded bg-black p-2 text-white disabled:opacity-50">
+          <button disabled={busy} className="w-full rounded bg-primary p-2 text-on-primary disabled:opacity-50">
             {mode === "save" ? "Email me a link" : "Email me a sign-in link"}
           </button>
         </form>
       )}
-      {msg && <p className="text-green-700">{msg}</p>}
-      {err && <p className="text-red-600">{err}</p>}
+      {msg && <p role="status" className="text-positive">{msg}</p>}
+      {err && <p role="alert" className="text-negative">{err}</p>}
+      {forget}
     </div>
   );
 }

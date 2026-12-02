@@ -5,13 +5,14 @@ import { CATEGORIES, categoryLabel } from "@/lib/categories";
 import { fmt } from "@/lib/format";
 import type { CommentRow, ExpenseRow, Member } from "@/lib/types";
 
-export default function ExpenseList({ expenses, members, comments, meId, cur, tripId, onEdit, onChange }: {
-  expenses: ExpenseRow[]; members: Member[]; comments: CommentRow[]; meId: string; cur: string; tripId: string;
+export default function ExpenseList({ expenses, allRows, members, comments, meId, cur, tripId, onEdit, onChange }: {
+  expenses: ExpenseRow[]; allRows: ExpenseRow[]; members: Member[]; comments: CommentRow[]; meId: string; cur: string; tripId: string;
   onEdit: (e: ExpenseRow) => void; onChange: () => void;
 }) {
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
   const [who, setWho] = useState("");
+  const [limit, setLimit] = useState(30);
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? "?";
 
   const shown = useMemo(() => {
@@ -44,21 +45,55 @@ export default function ExpenseList({ expenses, members, comments, meId, cur, tr
       {expenses.length === 0 && <p className="text-sm opacity-60">Nothing yet. Tap &quot;Add expense&quot; to log the first one.</p>}
       {expenses.length > 0 && shown.length === 0 && <p className="text-sm opacity-60">No expenses match.</p>}
       <ul className="space-y-2">
-        {shown.map((x) => (
-          <ExpenseCard key={x.id} x={x} cur={cur} tripId={tripId} meId={meId} members={members}
+        {shown.slice(0, limit).map((x) => (
+          <ExpenseCard key={x.id} x={x} cur={cur} versions={allRows.filter((r) => (r.root_id ?? r.id) === (x.root_id ?? x.id))} tripId={tripId} meId={meId} members={members}
             comments={comments.filter((c) => c.root_id === (x.root_id ?? x.id) && !c.removed_at)}
             paidBy={name(x.paid_by)} onEdit={() => onEdit(x)} onChange={onChange} />
         ))}
       </ul>
+      {shown.length > limit && (
+        <button className="mt-3 w-full rounded border p-2" onClick={() => setLimit(limit + 30)}>Show more ({shown.length - limit} left)</button>
+      )}
+      <Trash rows={allRows} members={members} cur={cur} onChange={onChange} />
     </section>
   );
 }
 
-function ExpenseCard({ x, cur, tripId, meId, members, comments, paidBy, onEdit, onChange }: {
-  x: ExpenseRow; cur: string; tripId: string; meId: string; members: Member[]; comments: CommentRow[];
+// Deleted expenses stay recoverable. (Old versions of an edited expense are not listed here: they live under that expense's History.)
+function Trash({ rows, members, cur, onChange }: { rows: ExpenseRow[]; members: Member[]; cur: string; onChange: () => void }) {
+  const [err, setErr] = useState("");
+  const liveRoots = new Set(rows.filter((r) => !r.deleted_at).map((r) => r.root_id ?? r.id));
+  const seen = new Set<string>();
+  const trashed = rows
+    .filter((r) => r.deleted_at && !liveRoots.has(r.root_id ?? r.id))
+    .sort((a, b) => b.deleted_at!.localeCompare(a.deleted_at!))
+    .filter((r) => { const k = r.root_id ?? r.id; if (seen.has(k)) return false; seen.add(k); return true; });
+  if (trashed.length === 0) return null;
+  return (
+    <details className="mt-4 text-sm">
+      <summary className="cursor-pointer opacity-70">Recently deleted ({trashed.length})</summary>
+      <ul className="mt-2 space-y-2">
+        {trashed.map((x) => (
+          <li key={x.id} className="flex items-center justify-between gap-2 rounded border p-2">
+            <span>{x.description} · {fmt(x.amount_trip_cents, cur)} · {members.find((m) => m.id === x.paid_by)?.name}</span>
+            <button className="rounded border px-3 py-1.5" onClick={async () => {
+              const { error } = await supabase.rpc("restore_expense", { p_id: x.id });
+              if (error) setErr(error.message); else { setErr(""); onChange(); }
+            }}>Restore</button>
+          </li>
+        ))}
+      </ul>
+      {err && <p role="alert" className="mt-1 text-negative">{err}</p>}
+    </details>
+  );
+}
+
+function ExpenseCard({ x, cur, versions, tripId, meId, members, comments, paidBy, onEdit, onChange }: {
+  x: ExpenseRow; versions: ExpenseRow[]; cur: string; tripId: string; meId: string; members: Member[]; comments: CommentRow[];
   paidBy: string; onEdit: () => void; onChange: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const [text, setText] = useState("");
   const [err, setErr] = useState("");
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? "?";
@@ -90,7 +125,18 @@ function ExpenseCard({ x, cur, tripId, meId, members, comments, paidBy, onEdit, 
           onChange();
         }}>Delete</button>
         <button className={btn} onClick={() => setOpen(!open)}>Comments{comments.length ? ` (${comments.length})` : ""}</button>
+        {versions.length > 1 && <button className={btn} onClick={() => setShowHistory(!showHistory)}>History ({versions.length})</button>}
       </div>
+      {showHistory && (
+        <ul className="mt-2 space-y-1 border-t pt-2 text-sm opacity-80">
+          {[...versions].sort((a, b) => b.created_at.localeCompare(a.created_at)).map((v) => (
+            <li key={v.id}>
+              {new Date(v.created_at).toLocaleString()} · {v.description} · {fmt(v.amount_cents, v.currency)} · {name(v.paid_by)} paid
+              {v.id === x.id ? " (current)" : ""}
+            </li>
+          ))}
+        </ul>
+      )}
       {open && (
         <div className="mt-2 space-y-2 border-t pt-2 text-sm">
           {comments.map((c) => (
@@ -109,9 +155,9 @@ function ExpenseCard({ x, cur, tripId, meId, members, comments, paidBy, onEdit, 
             setText(""); setErr(""); onChange();
           }}>
             <input className="flex-1 rounded border p-2" maxLength={500} placeholder="Add a comment" aria-label="Add a comment" value={text} onChange={(e) => setText(e.target.value)} />
-            <button className="rounded bg-black px-3 text-white">Send</button>
+            <button className="rounded bg-primary px-3 text-on-primary">Send</button>
           </form>
-          {err && <p className="text-red-600">{err}</p>}
+          {err && <p className="text-negative">{err}</p>}
         </div>
       )}
     </li>

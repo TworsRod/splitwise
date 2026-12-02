@@ -1,17 +1,55 @@
 @import "tailwindcss";
 
-/* Light theme only for now: the controls are styled for a light page, and a dark phone setting
-   used to turn the text near-invisible. A proper dark mode is on the improvement list. */
+/* Colours are named by job, so light and dark both work from one set of classes. */
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
   --background: #ffffff;
   --foreground: #171717;
+  --surface: #ffffff;
+  --input-bg: #ffffff;
+  --primary: #111111;
+  --on-primary: #ffffff;
+  --muted: rgba(0, 0, 0, 0.05);
+  --muted-strong: rgba(0, 0, 0, 0.12);
+  --line: #d4d4d8;
+  --positive: #15803d;
+  --negative: #dc2626;
+  --notice: #fef9c3;
+  --notice-fg: #422006;
   --focus: #2563eb;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0b0b0c;
+    --foreground: #ededed;
+    --surface: #0b0b0c;
+    --input-bg: #18181b;
+    --primary: #ededed;
+    --on-primary: #111111;
+    --muted: rgba(255, 255, 255, 0.08);
+    --muted-strong: rgba(255, 255, 255, 0.2);
+    --line: #3f3f46;
+    --positive: #4ade80;
+    --negative: #f87171;
+    --notice: #4a3b00;
+    --notice-fg: #fde68a;
+    --focus: #60a5fa;
+  }
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-muted: var(--muted);
+  --color-muted-strong: var(--muted-strong);
+  --color-positive: var(--positive);
+  --color-negative: var(--negative);
+  --color-notice: var(--notice);
+  --color-notice-fg: var(--notice-fg);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
@@ -25,11 +63,16 @@ body {
 @layer base {
   /* comfortable thumb targets, and 16px text in fields so iPhones don't zoom in when you tap one */
   button, select, input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) { min-height: 44px; }
-  input, select, textarea { font-size: 16px; background: #fff; color: #171717; }
+  input, select, textarea { font-size: 16px; background: var(--input-bg); color: var(--foreground); }
   input[type="checkbox"], input[type="radio"] { width: 1.25rem; height: 1.25rem; }
   button:not(:disabled), summary, select { cursor: pointer; }
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-  *, ::before, ::after { border-color: #d4d4d8; }
+  *, ::before, ::after { border-color: var(--line); }
+}
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: #fff; color: #000; }
 }
 
 @media (prefers-reduced-motion: reduce) {

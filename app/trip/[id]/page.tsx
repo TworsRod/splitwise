@@ -7,6 +7,7 @@ import { balances, settleUp } from "@/lib/money";
 import { fmt } from "@/lib/format";
 import type { CommentRow, ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
 import Account from "../../Account";
+import Qr from "../../Qr";
 import ExpenseForm from "./ExpenseForm";
 import ExpenseList from "./ExpenseList";
 import SettleUp from "./SettleUp";
@@ -33,10 +34,10 @@ function AddPerson({ tripId, members, onAdded }: { tripId: string; members: Memb
       <p>Add them by name so you can split costs with them now. When they open the invite link they pick their name and take over.</p>
       <div className="flex gap-2">
         <input className="flex-1 rounded border p-2" required placeholder="Friend's name" value={name} onChange={(e) => setName(e.target.value)} />
-        <button className="rounded bg-black px-3 text-white">Add</button>
+        <button className="rounded bg-primary px-3 text-on-primary">Add</button>
         <button type="button" className="rounded border px-3" onClick={() => setOpen(false)}>Done</button>
       </div>
-      {err && <p className="text-red-600">{err}</p>}
+      {err && <p className="text-negative">{err}</p>}
     </form>
   );
 }
@@ -54,6 +55,7 @@ export default function TripPage() {
   const [form, setForm] = useState<{ editing: ExpenseRow | null } | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [showQr, setShowQr] = useState(false);
   const [seenAt, setSeenAt] = useState<string | null>(null);
   const caught = useRef(false);
 
@@ -61,12 +63,12 @@ export default function TripPage() {
     try {
       const user = await ensureSignedIn();
       setMyUid(user.id);
-      const t = await supabase.from("trips").select("name,currency,invite_code,archived_at").eq("id", id).single();
+      const t = await supabase.from("trips").select("name,currency,invite_code,archived_at,budget_cents").eq("id", id).single();
       if (t.error) throw new Error("Trip not found, or you're no longer part of it.");
       setTrip(t.data);
       if (!caught.current) { caught.current = true; await supabase.rpc("catch_up_recurring", { p_trip: id }); }
       const [m, e, st, c, r] = await Promise.all([
-        supabase.from("members").select("id,name,user_id,is_placeholder,removed_at").eq("trip_id", id).order("created_at"),
+        supabase.from("members").select("id,name,user_id,is_placeholder,removed_at,paynow").eq("trip_id", id).order("created_at"),
         supabase.from("expenses").select("*, expense_shares(member_id,cents)").eq("trip_id", id)
           .order("spent_on", { ascending: false }).order("created_at", { ascending: false }),
         supabase.from("settlements").select("id,from_member,to_member,cents,created_at,undone_at").eq("trip_id", id).order("created_at", { ascending: false }),
@@ -102,7 +104,7 @@ export default function TripPage() {
     return () => { clearTimeout(timer); supabase.removeChannel(ch); };
   }, [id, load]);
 
-  if (error) return <main className="p-4 space-y-2"><p className="text-red-600">{error}</p><Link className="underline" href="/">Back to my trips</Link></main>;
+  if (error) return <main className="p-4 space-y-2"><p className="text-negative">{error}</p><Link className="underline" href="/">Back to my trips</Link></main>;
   if (!trip) return <main className="p-4">Loading…</main>;
 
   const members = allMembers.filter((m) => !m.removed_at);
@@ -139,7 +141,7 @@ export default function TripPage() {
       </div>
 
       {fresh.length > 0 && (
-        <div className="rounded bg-yellow-100 p-3 text-sm text-black">
+        <div className="rounded bg-notice p-3 text-sm text-notice-fg">
           <p className="font-medium">{fresh.length} new since you last looked</p>
           <ul className="mt-1 space-y-0.5">{fresh.slice(0, 5).map((e, i) => <li key={i}>{e.text}</li>)}</ul>
           <button className="mt-2 underline" onClick={() => { const now = new Date().toISOString(); localStorage.setItem(`seen:${id}`, now); setSeenAt(now); }}>Got it</button>
@@ -150,8 +152,8 @@ export default function TripPage() {
         <ExpenseForm key={form.editing?.id ?? "new"} tripId={id} tripCurrency={cur} members={members} meId={meId}
           editing={form.editing} onDone={() => { setForm(null); load(); }} />
       ) : (
-        <div className="fixed inset-x-0 bottom-0 z-10 border-t bg-white/95 p-3 backdrop-blur">
-          <button className="mx-auto block w-full max-w-md rounded bg-black p-3 font-medium text-white" onClick={() => { setForm({ editing: null }); window.scrollTo({ top: 0, behavior: "smooth" }); }}>+ Add expense</button>
+        <div className="fixed inset-x-0 bottom-0 z-10 border-t bg-surface/95 p-3 backdrop-blur">
+          <button className="mx-auto block w-full max-w-md rounded bg-primary p-3 font-medium text-on-primary" onClick={() => { setForm({ editing: null }); window.scrollTo({ top: 0, behavior: "smooth" }); }}>+ Add expense</button>
         </div>
       )}
 
@@ -163,7 +165,7 @@ export default function TripPage() {
           {members.map((m) => (
             <li key={m.id} className="flex justify-between">
               <span>{m.name}{m.is_placeholder && <span className="text-xs opacity-60"> (not joined yet)</span>}</span>
-              <span className={bal[m.id] < 0 ? "text-red-600" : "text-green-700"}>
+              <span className={bal[m.id] < 0 ? "text-negative" : "text-positive"}>
                 {bal[m.id] === 0 ? "settled" : bal[m.id] > 0 ? `is owed ${fmt(bal[m.id], cur)}` : `owes ${fmt(-bal[m.id], cur)}`}
               </span>
             </li>
@@ -175,11 +177,18 @@ export default function TripPage() {
         if (navigator.share) await navigator.share({ title: trip.name, url: link }).catch(() => {});
         else { await navigator.clipboard.writeText(link); setCopied(true); }
       }}>{copied ? "Link copied!" : `Invite friends (${members.filter((m) => !m.is_placeholder).length} joined)`}</button>
+      <button className="w-full rounded border p-2 text-sm" onClick={() => setShowQr(!showQr)}>{showQr ? "Hide QR code" : "Show QR code to join"}</button>
+      {showQr && (
+        <div className="flex flex-col items-center gap-1">
+          <Qr text={link} label={`QR code to join ${trip.name}`} size={240} />
+          <p className="text-sm opacity-70">Friends scan this with their camera to join.</p>
+        </div>
+      )}
       <AddPerson tripId={id} onAdded={load} members={members} />
 
-      <Stats expenses={expenses} members={allMembers} cur={cur} />
+      <Stats expenses={expenses} members={allMembers} cur={cur} budget={trip.budget_cents} />
 
-      <ExpenseList expenses={expenses} members={allMembers} comments={comments} meId={meId} cur={cur} tripId={id}
+      <ExpenseList expenses={expenses} allRows={allExpenses} members={allMembers} comments={comments} meId={meId} cur={cur} tripId={id}
         onEdit={(x) => { setForm({ editing: x }); window.scrollTo({ top: 0, behavior: "smooth" }); }} onChange={load} />
 
       {events.length > 0 && (
