@@ -8,6 +8,7 @@ import { fmt } from "@/lib/format";
 import { flushOutbox, isNetworkError, loadOutbox, pendingToExpense, type Pending } from "@/lib/outbox";
 import type { CommentRow, ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
 import Account from "../../Account";
+import Notifications from "../../Notifications";
 import Qr from "../../Qr";
 import ExpenseForm from "./ExpenseForm";
 import ExpenseList from "./ExpenseList";
@@ -231,6 +232,7 @@ export default function TripPage() {
 
       <Settings tripId={id} trip={trip} members={members} allMembers={allMembers} expenses={expenses} settlements={liveSettlements}
         recurring={recurring} meId={meId} onChange={load} />
+      <Notifications />
       <Account />
     </main>
   );

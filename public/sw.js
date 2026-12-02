@@ -24,3 +24,13 @@ self.addEventListener("fetch", (e) => {
     return hit || fresh;
   }));
 });
+
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = e.data.json(); } catch { /* plain-text or empty push */ }
+  e.waitUntil(self.registration.showNotification(d.title || "Trip expenses", { body: d.body || "", data: { url: d.url || "/" }, icon: "/apple-icon.png" }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.openWindow(e.notification.data.url));
+});
