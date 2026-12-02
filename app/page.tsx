@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
+import Account from "./Account";
 
 type Trip = { id: string; name: string; currency: string };
 
@@ -46,6 +47,7 @@ export default function Home() {
   return (
     <main className="mx-auto max-w-md p-4 space-y-6">
       <h1 className="text-2xl font-bold">Trip expenses</h1>
+      <Account />
       {trips.length > 0 && (
         <ul className="space-y-2">
           {trips.map((t) => (

@@ -6,6 +6,7 @@ import { balances, settleUp } from "@/lib/money";
 import { fmt } from "@/lib/format";
 import type { ExpenseRow, Member, SettlementRow } from "@/lib/types";
 import ExpenseForm from "./ExpenseForm";
+import Account from "../../Account";
 
 type Trip = { name: string; currency: string; invite_code: string };
 
@@ -137,15 +138,15 @@ export default function TripPage() {
                 {name(x.paid_by)} paid · {x.spent_on}
                 {x.currency !== cur && ` · ${fmt(x.amount_trip_cents, cur)}`}
               </p>
-              <div className="mt-1 flex gap-3 text-sm">
+              <div className="mt-2 flex gap-2 text-sm">
                 {x.receipt_path && (
-                  <button className="underline" onClick={async () => {
+                  <button className="rounded border px-3 py-1" onClick={async () => {
                     const r = await supabase.storage.from("receipts").createSignedUrl(x.receipt_path!, 120);
                     if (r.data) window.open(r.data.signedUrl, "_blank");
                   }}>Receipt</button>
                 )}
-                <button className="underline" onClick={() => setForm({ editing: x })}>Edit</button>
-                <button className="underline" onClick={async () => {
+                <button className="rounded border px-3 py-1" onClick={() => setForm({ editing: x })}>Edit</button>
+                <button className="rounded border px-3 py-1" onClick={async () => {
                   if (!confirm(`Delete "${x.description}"?`)) return;
                   await supabase.rpc("delete_expense", { p_id: x.id });
                   load();
@@ -163,6 +164,7 @@ export default function TripPage() {
           </ul>
         </section>
       )}
+      <Account />
     </main>
   );
 }
