@@ -12,6 +12,7 @@ import { haptic } from "@/lib/haptics";
 import type { ExpenseRow, Member } from "@/lib/types";
 import { checkTotal, parseReceipt } from "@/lib/receiptParse";
 import { addToOutbox, isNetworkError } from "@/lib/outbox";
+import { clampDay, parseTag } from "@/lib/tripLook";
 
 const loadDefaults = (tripId: string): { paidBy?: string; who?: string[]; mode?: string } => {
   try { return JSON.parse(localStorage.getItem(`defaults:${tripId}`) ?? "{}"); } catch { return {}; }
@@ -39,8 +40,8 @@ const MODES = [
 type ItemRow = { name: string; amount: string; people: Record<string, boolean> };
 type Saved = { items: { name: string; cents: number; people: string[] }[]; tax: number; tip: number };
 
-export default function ExpenseForm({ tripId, tripCurrency, localCurrency, members, meId, editing, duplicate, history, onDone }: {
-  tripId: string; tripCurrency: string; localCurrency: string | null; members: Member[]; meId: string;
+export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripStart, tripEnd, members, meId, editing, duplicate, history, onDone }: {
+  tripId: string; tripCurrency: string; localCurrency: string | null; tripStart: string | null; tripEnd: string | null; members: Member[]; meId: string;
   editing: ExpenseRow | null; duplicate?: boolean; history: ExpenseRow[]; onDone: () => void;
 }) {
   const src = editing; // what the form starts from
@@ -50,8 +51,18 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
   const [currency, setCurrency] = useState(src?.currency ?? localCurrency ?? tripCurrency);
   const [rate, setRate] = useState(src ? String(src.rate) : (localCurrency ?? tripCurrency) === tripCurrency ? "1" : ""); // empty until the live rate arrives, so a foreign amount is never saved at 1:1
   const mem = useMemo(() => loadDefaults(tripId), [tripId]);
-  const [spentOn, setSpentOn] = useState(e?.spent_on ?? dayIso());
+  const [spentOn, setSpentOn] = useState(e?.spent_on ?? clampDay(dayIso(), tripStart, tripEnd)); // a new expense starts inside the trip dates
   const [paidBy, setPaidBy] = useState(src?.paid_by ?? (members.some((m) => m.id === mem.paidBy) ? mem.paidBy! : meId));
+  // several people paid: each puts in an amount (in this expense's currency); they must add up to the total
+  const srcPayers = src?.expense_payers && src.expense_payers.length > 1 ? src.expense_payers : null;
+  const [several, setSeveral] = useState(!!srcPayers);
+  const [pay, setPay] = useState<Record<string, string>>(() => {
+    if (!srcPayers || !src) return {};
+    const parts = splitByWeights(src.amount_cents, srcPayers.map((p) => p.cents));
+    return Object.fromEntries(srcPayers.map((p, i) => [p.member_id, String(parts[i] / 10 ** digits(src.currency))]));
+  });
+  const [tags, setTags] = useState<string[]>(src?.tags ?? []);
+  const [tagText, setTagText] = useState("");
   const saved = (src?.items ?? null) as Saved | null;
   const [mode, setMode] = useState<(typeof MODES)[number][0]>(saved ? "itemised" : (src?.split_mode ?? (["equal", "exact", "percent", "shares"].includes(mem.mode ?? "") ? mem.mode : "equal") as "equal"));
   const blank = (): ItemRow => ({ name: "", amount: "", people: Object.fromEntries(members.map((m) => [m.id, true])) });
@@ -92,7 +103,9 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
   const [category, setCategory] = useState(src?.category ?? "food");
   const [note, setNote] = useState(src?.note ?? "");
   const [repeat, setRepeat] = useState("");
-  const [file, setFile] = useState<File | null>(null);
+  const oldPaths = src?.receipt_paths?.length ? src.receipt_paths : src?.receipt_path ? [src.receipt_path] : [];
+  const [keep, setKeep] = useState<string[]>(duplicate ? [] : oldPaths); // receipts already saved on this expense
+  const [files, setFiles] = useState<File[]>([]); // new photos (3 in all)
   // a receipt shared into the app from the phone's photo gallery (Android) waits in the service worker's cache until now
   useEffect(() => {
     if (e || typeof caches === "undefined") return;
@@ -102,7 +115,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
       if (!hit) return;
       await c.delete("/r");
       const blob = await hit.blob();
-      setFile(new File([blob], "shared-receipt.jpg", { type: blob.type || "image/jpeg" }));
+      setFiles([new File([blob], "shared-receipt.jpg", { type: blob.type || "image/jpeg" })]);
     })().catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the form opens
   }, []);
@@ -174,28 +187,42 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
     }
     const cents = splitByWeights(totalTrip, weights);
     const shares = Object.fromEntries(who.map((m, i) => [m.id, cents[i]]));
-    const sig = [tripId, minor, currency, description.toLowerCase(), paidBy].join("|");
+    let payers: Record<string, number> | null = null;
+    let mainPayer = paidBy;
+    if (several) {
+      const who2 = members.filter((m) => Number(pay[m.id]) > 0);
+      if (who2.length === 0) return setErr("Enter how much each person paid.");
+      const typed = who2.map((m) => toMinor(pay[m.id], currency));
+      if (typed.some((x) => x === null) || typed.reduce((a, b) => a! + b!, 0) !== minor) return setErr(`What people paid must add up to ${fmt(minor, currency)}.`);
+      if (who2.length === 1) mainPayer = who2[0].id;
+      else {
+        const parts = splitByWeights(totalTrip, typed as number[]);
+        payers = Object.fromEntries(who2.map((m, i) => [m.id, parts[i]]));
+        mainPayer = who2[typed.indexOf(Math.max(...(typed as number[])))].id;
+      }
+    }
+    const sig = [tripId, minor, currency, description.toLowerCase(), mainPayer].join("|");
     if (!dupAsk && !e && !duplicate && recentSig(sig)) { setDupAsk(true); return setErr("You added exactly this less than 2 minutes ago. Tap Add anyway if it's a second one."); }
     noteSig(sig); saveHist([{ description, category }]);
     setBusy(true);
     const ref = crypto.randomUUID(); // lets a retried save return the same expense instead of a duplicate
     const args = {
-      p_id: e?.id ?? null, p_trip: tripId, p_description: description, p_paid_by: paidBy, p_amount_cents: minor,
+      p_id: e?.id ?? null, p_trip: tripId, p_description: description, p_paid_by: mainPayer, p_amount_cents: minor,
       p_currency: currency, p_rate: r, p_amount_trip_cents: totalTrip, p_mode: itemised ? "exact" : mode,
       p_date: spentOn, p_shares: shares,
-      p_category: category, p_note: note, p_items: itemsJson,
+      p_category: category, p_note: note, p_items: itemsJson, p_tags: tags, p_payers: payers,
     };
-    if (!e && !file && !repeat) { // instant: show it as "waiting to sync" and let the trip page send it in the background
+    if (!e && files.length === 0 && !repeat) { // instant: show it as "waiting to sync" and let the trip page send it in the background
       addToOutbox(localStorage, { ref, tripId, queuedAt: new Date().toISOString(), args });
       saveDefaults(tripId, { paidBy, who: who.map((m) => m.id), mode: itemised ? undefined : mode });
       setBusy(false);
       return finish();
     }
     let res: { data: string | null; error: { message: string } | null };
-    try { res = await supabase.rpc("save_expense_v3", { ...args, p_ref: ref }); } catch (x) { res = { data: null, error: { message: (x as Error).message } }; }
+    try { res = await supabase.rpc("save_expense_v4", { ...args, p_ref: ref }); } catch (x) { res = { data: null, error: { message: (x as Error).message } }; }
     const { data: newId, error } = res;
     if (error && isNetworkError(error.message)) {
-      if (e && file) { setBusy(false); return setErr("You're offline. A new receipt photo needs a connection; save without it, or try again when you're back online."); }
+      if (e && files.length) { setBusy(false); return setErr("You're offline. A new receipt photo needs a connection; save without it, or try again when you're back online."); }
       // no signal: keep it on this phone and send it when the connection returns (an edit waits the same way, and the list already shows it)
       addToOutbox(localStorage, { ref, tripId, queuedAt: new Date().toISOString(), args });
       saveDefaults(tripId, { paidBy, who: who.map((m) => m.id), mode: itemised ? undefined : mode });
@@ -204,13 +231,17 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
     }
     if (error) { setBusy(false); return setErr(error.message); }
     try {
-      let path = e?.receipt_path ?? null; // an edit keeps the old receipt unless a new one is chosen
-      if (file) {
-        path = `${tripId}/${crypto.randomUUID()}.jpg`;
-        const up = await supabase.storage.from("receipts").upload(path, await shrinkImage(file), { contentType: "image/jpeg" });
+      const paths = [...keep]; // an edit keeps the old receipts you didn't remove
+      for (const f of files) {
+        const path = `${tripId}/${crypto.randomUUID()}.jpg`;
+        const up = await supabase.storage.from("receipts").upload(path, await shrinkImage(f), { contentType: "image/jpeg" });
         if (up.error) throw up.error;
+        paths.push(path);
       }
-      if (path) await supabase.rpc("set_receipt", { p_expense: newId, p_path: path });
+      if (paths.length || oldPaths.length) {
+        const r = await supabase.rpc("set_receipts", { p_expense: newId, p_paths: paths });
+        if (r.error) throw r.error;
+      }
     } catch (x) {
       setBusy(false);
       return setErr(`Expense saved, but the receipt didn't upload: ${(x as Error).message}`);
@@ -235,6 +266,12 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
   };
   const zk = zerosKey(digits(currency), Number(rate) || 0);
   const itemised = mode === "itemised";
+  // tags already used in this trip, most used first
+  const knownTags = useMemo(() => {
+    const n: Record<string, number> = {};
+    for (const h of history) if (!h.deleted_at) for (const t of h.tags ?? []) n[t] = (n[t] ?? 0) + 1;
+    return Object.keys(n).sort((a, b) => n[b] - n[a]);
+  }, [history]);
   const STEPS = ["Amount", "Who paid", "Split"];
 
   // on-screen number pad: no phone keyboard covering the form while you type the amount
@@ -326,11 +363,29 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
         <div className="space-y-4">
           <div>
             <p className={lbl}>Who paid?</p>
-            <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Paid by">
+            {!several && <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Paid by">
               {members.map((m) => (
                 <button type="button" key={m.id} aria-pressed={paidBy === m.id} onClick={() => setPaidBy(m.id)} className={pill(paidBy === m.id)}>{m.id === meId ? `${m.name} (you)` : m.name}</button>
               ))}
-            </div>
+            </div>}
+            {several && (
+              <div className="mt-2 space-y-2">
+                <ul className="divide-y rounded-xl border">
+                  {members.map((m) => (
+                    <li key={m.id} className="flex min-h-[48px] items-center gap-3 px-3">
+                      <label htmlFor={`pay-${m.id}`} className="flex-1 py-2">{m.id === meId ? `${m.name} (you)` : m.name}</label>
+                      <input id={`pay-${m.id}`} className="w-28 rounded-xl border bg-input-bg p-2" inputMode="decimal" placeholder={currency} aria-label={`${m.name} paid`} value={pay[m.id] ?? ""} onChange={(x) => setPay({ ...pay, [m.id]: x.target.value })} />
+                    </li>
+                  ))}
+                </ul>
+                {(() => {
+                  const total = itemised ? itemisedTotal : toMinor(amount, currency) ?? 0;
+                  const got = members.reduce((a, m) => a + (toMinor(pay[m.id] ?? "", currency) ?? 0), 0);
+                  return <p role="status" className={`text-sm tabular-nums ${got === total ? "text-positive" : "text-subtle"}`}>{got === total ? "Adds up to the total ✓" : `${fmt(Math.abs(total - got), currency)} ${got < total ? "still to account for" : "too much"}`}</p>;
+                })()}
+              </div>
+            )}
+            <button type="button" className="mt-2 text-sm underline" onClick={() => setSeveral(!several)}>{several ? "One person paid" : "Paid by more than one person"}</button>
           </div>
           <div>
             <p className={lbl}>Date</p>
@@ -413,12 +468,31 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
             </ul>
           )}
           <details className="rounded-xl border p-3 text-sm">
-            <summary className="cursor-pointer font-medium">Note, receipt photo, repeat{file ? " · photo attached ✓" : ""}</summary>
+            <summary className="cursor-pointer font-medium">Note, tags, photos, repeat{keep.length + files.length ? ` · ${keep.length + files.length} photo${keep.length + files.length === 1 ? "" : "s"} ✓` : ""}{tags.length ? ` · ${tags.length} tag${tags.length === 1 ? "" : "s"}` : ""}</summary>
             <div className="mt-3 space-y-3">
               <textarea className={input} rows={2} maxLength={500} aria-label="Note" placeholder="Note (optional)" value={note} onChange={(x) => setNote(x.target.value)} />
-              <label className="block">Receipt photo {e?.receipt_path && "(already has one)"}
-                <input className="mt-1 block w-full" type="file" accept="image/*" onChange={(x) => setFile(x.target.files?.[0] ?? null)} />
-              </label>
+              <div>
+                <p>Tags (optional)</p>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  {tags.map((t) => <button type="button" key={t} aria-label={`Remove tag ${t}`} onClick={() => setTags(tags.filter((x) => x !== t))} className={pill(true)}>{t} ✕</button>)}
+                  {tags.length < 5 && knownTags.filter((t) => !tags.includes(t)).slice(0, 6).map((t) => <button type="button" key={t} onClick={() => setTags([...tags, t])} className={pill(false)}>+ {t}</button>)}
+                </div>
+                {tags.length < 5 && (
+                  <input className={`${input} mt-2`} maxLength={30} placeholder="New tag, e.g. Day trip, Work" enterKeyHint="done" aria-label="New tag" value={tagText}
+                    onChange={(x) => setTagText(x.target.value)}
+                    onKeyDown={(k) => { if (k.key === "Enter" || k.key === ",") { k.preventDefault(); setTags(parseTag(tagText, tags)); setTagText(""); } }}
+                    onBlur={() => { if (tagText.trim()) { setTags(parseTag(tagText, tags)); setTagText(""); } }} />
+                )}
+              </div>
+              <div>
+                <p>Receipt photos (up to 3)</p>
+                {keep.map((p, i) => <p key={p} className="mt-1">Saved photo {i + 1} <button type="button" className="ml-2 underline" onClick={() => setKeep(keep.filter((x) => x !== p))}>Remove</button></p>)}
+                {files.map((f, i) => <p key={i} className="mt-1 truncate">{f.name} <button type="button" className="ml-2 underline" onClick={() => setFiles(files.filter((_, j) => j !== i))}>Remove</button></p>)}
+                {keep.length + files.length < 3 && (
+                  <input className="mt-1 block w-full" type="file" accept="image/*" multiple aria-label="Add receipt photos"
+                    onChange={(x) => { const picked = [...(x.target.files ?? [])]; x.target.value = ""; setFiles([...files, ...picked].slice(0, 3 - keep.length)); }} />
+                )}
+              </div>
               {!e && (
                 <label className="block">Repeat
                   <select className={`${input} mt-1`} value={repeat} onChange={(x) => setRepeat(x.target.value)}>

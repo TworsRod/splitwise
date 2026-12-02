@@ -8,6 +8,7 @@ import PullToRefresh from "./PullToRefresh";
 import Account from "./Account";
 import { useTripBalances } from "./useTripBalances";
 import { fmt } from "@/lib/format";
+import { coverColour } from "@/lib/tripLook";
 import Sheet from "./Sheet";
 import Hint from "./Hint";
 import ErrorCard from "./ErrorCard";
@@ -55,7 +56,7 @@ function QuickSplit() {
   );
 }
 
-type Trip = { id: string; name: string; currency: string; archived_at: string | null };
+type Trip = { id: string; name: string; currency: string; archived_at: string | null; emoji: string | null; hue: number | null };
 
 export default function Home() {
   const router = useRouter();
@@ -72,7 +73,7 @@ export default function Home() {
 
   useEffect(() => {
     ensureSignedIn()
-      .then(() => supabase.from("trips").select("id,name,currency,archived_at").order("created_at", { ascending: false }))
+      .then(() => supabase.from("trips").select("id,name,currency,archived_at,emoji,hue").order("created_at", { ascending: false }))
       .then((r) => {
         const list = r.data ?? [];
         const go = new URLSearchParams(location.search).get("go"); // from a Home Screen shortcut: "add" or "settle"
@@ -119,7 +120,7 @@ export default function Home() {
           {active.map((t) => (
             <li key={t.id}>
               <Link className="flex min-h-[64px] items-center gap-3 rounded-2xl bg-surface p-4 shadow-sm" href={`/trip/${t.id}`}>
-                <span className="grid size-10 place-items-center rounded-full bg-primary text-lg font-bold text-on-primary" aria-hidden>{t.name.trim().charAt(0).toUpperCase()}</span>
+                <span className="grid size-10 place-items-center rounded-full bg-primary text-lg font-bold text-on-primary" style={{ background: coverColour(t.hue) }} aria-hidden>{t.emoji || t.name.trim().charAt(0).toUpperCase()}</span>
                 <span className="min-w-0 flex-1 truncate font-semibold">{t.name}</span>
                 <span className="text-right text-sm tabular-nums">
                   {bal[t.id] === undefined ? <span className="text-subtle">{t.currency}</span>

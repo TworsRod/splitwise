@@ -3,8 +3,8 @@
 // so a flush that gets cut off half-way can safely run again without creating duplicates.
 import type { ExpenseRow } from "./types.ts";
 
-// op is "delete" for a queued delete (args.p_id is the expense, args.p_description is for messages); anything else is a save (new or an edit when args.p_id is set).
-export type Pending = { ref: string; tripId: string; queuedAt: string; args: Record<string, unknown>; op?: "delete" };
+// op is "settle" for a payment marked offline (args are record_settlement's), "delete" for a queued delete (args.p_id is the expense, args.p_description is for messages); anything else is a save (new or an edit when args.p_id is set).
+export type Pending = { ref: string; tripId: string; queuedAt: string; args: Record<string, unknown>; op?: "delete" | "settle" };
 type Store = Pick<Storage, "getItem" | "setItem">;
 const key = (tripId: string) => `outbox:${tripId}`;
 
@@ -52,7 +52,8 @@ export function pendingToExpense(p: Pending): ExpenseRow {
     id: `pending:${p.ref}`, description: a.p_description, paid_by: a.p_paid_by, amount_cents: a.p_amount_cents,
     currency: a.p_currency, rate: a.p_rate, amount_trip_cents: a.p_amount_trip_cents, split_mode: a.p_mode,
     spent_on: a.p_date, created_at: p.queuedAt, category: a.p_category, note: a.p_note, items: a.p_items,
-    root_id: null, recurring_id: null, created_by: "", deleted_at: null, receipt_path: null,
+    root_id: null, recurring_id: null, created_by: "", deleted_at: null, receipt_path: null, receipt_paths: null, tags: (a.p_tags as string[] | undefined) ?? [],
     expense_shares: Object.entries(shares).map(([member_id, cents]) => ({ member_id, cents })),
+    expense_payers: a.p_payers ? Object.entries(a.p_payers as Record<string, number>).map(([member_id, cents]) => ({ member_id, cents })) : undefined,
   };
 }

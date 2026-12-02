@@ -345,3 +345,42 @@ test("with no signal, an edit and a delete wait on the phone and are sent when i
   await expect.poll(() => fake.tables.expenses.filter((x) => !x.deleted_at).map((x) => [x.description, x.amount_cents])).toEqual([["Lunch", 1800]]);
   await expect(rod.getByText(/waiting to sync/)).toHaveCount(0);
 });
+
+test("two people pay one bill, with a tag and trip dates", async ({ browser }) => {
+  const fake = newFake();
+  const rod = await person(browser, fake, "u-rod");
+  await rod.goto("/");
+  await rod.getByRole("button", { name: "New trip" }).click();
+  await rod.getByLabel("Trip name").fill("Bali");
+  await rod.getByLabel("Your name").fill("Rod");
+  await rod.getByRole("button", { name: "Create trip" }).click();
+  await expect(rod.getByRole("heading", { name: /Bali/ })).toBeVisible();
+  const tid = fake.tables.trips[0].id;
+  fake.tables.trips[0].start_on = "2026-12-01";
+  fake.tables.trips[0].end_on = "2026-12-09";
+  fake.tables.members.push({ id: "m-ana", trip_id: tid, user_id: "u-ana", name: "Ana", is_placeholder: false, created_at: new Date().toISOString(), removed_at: null, paynow: null });
+  await rod.reload();
+  await expect(rod.getByText(/1–9 Dec 2026/)).toBeVisible();
+
+  await rod.getByRole("button", { name: "Add expense" }).click();
+  await rod.getByLabel("What for?").fill("Dinner");
+  await rod.getByLabel("Amount", { exact: true }).fill("30");
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: "Paid by more than one person" }).click();
+  await rod.getByLabel("Rod paid").fill("10");
+  await rod.getByLabel("Ana paid").fill("20");
+  await expect(rod.getByText("Adds up to the total ✓")).toBeVisible();
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByText(/^Note, tags, photos, repeat/).click();
+  await rod.getByLabel("New tag").fill("Day trip");
+  await rod.getByLabel("New tag").press("Enter");
+  await rod.getByRole("button", { name: /^Save / }).click();
+  await expect.poll(() => fake.tables.expenses.length).toBe(1);
+  expect(fake.tables.expenses[0].tags).toEqual(["Day trip"]);
+  expect(fake.tables.expenses[0].expense_payers.map((p: { cents: number }) => p.cents).sort()).toEqual([1000, 2000]);
+
+  // Rod put in 10 and owes 15, so he owes Ana 5
+  await expect(rod.getByText(/You pay Ana/)).toBeVisible();
+  await rod.getByRole("button", { name: "Expenses", exact: true }).click();
+  await expect(rod.getByText("Day trip").first()).toBeVisible();
+});

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { between, dayBlock, groupByMonth, myPosition, settledBefore, summary } from "./expenseView.ts";
+import { between, dayBlock, groupByMonth, myPosition, paidLabel, payersOf, settledBefore, summary } from "./expenseView.ts";
 
 const e = (paid_by: string, total: number, shares: Record<string, number>, spent_on = "2026-12-02") =>
   ({ paid_by, amount_trip_cents: total, spent_on, expense_shares: Object.entries(shares).map(([member_id, cents]) => ({ member_id, cents })) });
@@ -28,4 +28,12 @@ test("settled-up cutoff only when square after payments", () => {
   assert.equal(settledBefore(0, 3, ["2026-12-01T10:00", "2026-12-03T09:00"]), "2026-12-03T09:00");
   assert.equal(settledBefore(1, 3, ["2026-12-01"]), null);
   assert.equal(settledBefore(0, 3, []), null);
+});
+test("several payers: who lent and who borrowed", () => {
+  const x = { ...e("a", 3000, { me: 1000, a: 1000, b: 1000 }), expense_payers: [{ member_id: "a", cents: 1000 }, { member_id: "me", cents: 2000 }] };
+  assert.deepEqual(myPosition(x, "me"), { kind: "lent", cents: 1000 });
+  assert.deepEqual(myPosition(x, "b"), { kind: "borrowed", cents: 1000 });
+  assert.deepEqual(payersOf(x), { a: 1000, me: 2000 });
+  assert.deepEqual(payersOf(e("a", 3000, {})), { a: 3000 });
+  assert.equal(paidLabel(x, (id) => id), "a and me");
 });

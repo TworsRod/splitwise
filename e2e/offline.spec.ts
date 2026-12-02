@@ -40,5 +40,5 @@ test("a receipt shared into the app is attached to a new expense", async ({ brow
   await page.getByLabel("Amount", { exact: true }).fill("12");
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Next" }).click();
-  await expect(page.getByText(/photo attached/)).toBeVisible();
+  await expect(page.getByText(/1 photo/)).toBeVisible();
 });

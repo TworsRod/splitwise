@@ -21,3 +21,9 @@ test("filters combine and are counted", () => {
   assert.equal(activeCount(f), 2);
 });
 test("a person filter matches payer or participant", () => assert.deepEqual(filterExpenses(rows, { ...noFilters, who: "b" }, ctx).map((r) => r.description), ["Lunch", "Taxi"]));
+test("tag filter and paid-by-me with several payers", () => {
+  const r = [{ description: "A", note: null, category: "food", paid_by: "x", currency: "SGD", spent_on: "2026-12-01", amount_trip_cents: 100, expense_shares: [], tags: ["Day trip"], expense_payers: [{ member_id: "a" }, { member_id: "x" }] },
+    { description: "B", note: null, category: "food", paid_by: "x", currency: "SGD", spent_on: "2026-12-01", amount_trip_cents: 100, expense_shares: [], tags: [] }];
+  assert.deepEqual(filterExpenses(r, { ...noFilters, tag: "Day trip" }, ctx).map((x) => x.description), ["A"]);
+  assert.deepEqual(filterExpenses(r, { ...noFilters, mine: true }, ctx).map((x) => x.description), ["A"]);
+});

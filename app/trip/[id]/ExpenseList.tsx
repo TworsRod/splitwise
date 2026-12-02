@@ -8,11 +8,12 @@ import { CATEGORIES, categoryLabel } from "@/lib/categories";
 import { fmt } from "@/lib/format";
 import { activeCount, filterExpenses, noFilters, type Filters } from "@/lib/filter";
 import { addToOutbox, isNetworkError, removeFromOutbox } from "@/lib/outbox";
-import { dayBlock, groupByMonth, myPosition } from "@/lib/expenseView";
+import { dayBlock, groupByMonth, myPosition, paidLabel } from "@/lib/expenseView";
+import { tripDay } from "@/lib/tripLook";
 import type { CommentRow, ExpenseRow, Member } from "@/lib/types";
 
-export default function ExpenseList({ expenses, allRows, readOnly, members, comments, meId, cur, tripId, settledBefore, onEdit, onDuplicate, onChange }: {
-  expenses: ExpenseRow[]; allRows: ExpenseRow[]; readOnly: boolean; members: Member[]; comments: CommentRow[]; meId: string; cur: string; tripId: string; settledBefore: string | null;
+export default function ExpenseList({ expenses, allRows, readOnly, members, comments, meId, cur, tripId, settledBefore, startOn, onEdit, onDuplicate, onChange }: {
+  expenses: ExpenseRow[]; allRows: ExpenseRow[]; readOnly: boolean; members: Member[]; comments: CommentRow[]; meId: string; cur: string; tripId: string; settledBefore: string | null; startOn: string | null;
   onEdit: (e: ExpenseRow) => void; onDuplicate: (e: ExpenseRow) => void; onChange: () => void;
 }) {
   const [showSettled, setShowSettled] = useState(false);
@@ -23,6 +24,7 @@ export default function ExpenseList({ expenses, allRows, readOnly, members, comm
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? "?";
 
+  const allTags = useMemo(() => [...new Set(expenses.flatMap((x) => x.tags ?? []))].sort(), [expenses]);
   const shown = useMemo(
     () => filterExpenses(expenses, f, { meId, cur, name }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- name() only reads members
@@ -54,6 +56,14 @@ export default function ExpenseList({ expenses, allRows, readOnly, members, comm
                 <label className="flex-1">Smallest ({cur})<input inputMode="decimal" className="mt-1 w-full rounded-xl border bg-input-bg p-2" value={f.min} onChange={(e) => set("min", e.target.value)} /></label>
                 <label className="flex-1">Biggest ({cur})<input inputMode="decimal" className="mt-1 w-full rounded-xl border bg-input-bg p-2" value={f.max} onChange={(e) => set("max", e.target.value)} /></label>
               </div>
+              {allTags.length > 0 && (
+                <label className="block">Tag
+                  <select className="mt-1 w-full rounded-xl border bg-input-bg p-2" value={f.tag} onChange={(e) => set("tag", e.target.value)}>
+                    <option value="">Any tag</option>
+                    {allTags.map((t) => <option key={t} value={t}>{t}</option>)}
+                  </select>
+                </label>
+              )}
               <div className="flex items-center gap-2">
                 <button type="button" aria-pressed={f.mine} className={`min-h-[44px] rounded-full border px-4 ${f.mine ? "border-primary bg-primary text-on-primary" : "bg-input-bg"}`} onClick={() => set("mine", !f.mine)}>Paid by me</button>
                 <label className="ml-auto flex items-center gap-2">Sort
@@ -80,7 +90,7 @@ export default function ExpenseList({ expenses, allRows, readOnly, members, comm
               <span className="font-medium">{categoryLabel(x.category).split(" ")[0]} {x.description}</span>
               <span className="shrink-0">{fmt(x.amount_cents, x.currency)}</span>
             </div>
-            <p className="text-sm text-subtle">{name(x.paid_by)} paid · {x.spent_on} · waiting to sync</p>
+            <p className="text-sm text-subtle">{paidLabel(x, name)} paid · {x.spent_on} · waiting to sync</p>
             <button className="mt-2 rounded-xl border px-3 py-1.5 text-sm" onClick={() => {
               if (!confirm(`Discard "${x.description}"? It hasn't been saved yet.`)) return;
               removeFromOutbox(localStorage, tripId, x.id.slice("pending:".length));
@@ -90,7 +100,7 @@ export default function ExpenseList({ expenses, allRows, readOnly, members, comm
         ) : (
           <ExpenseCard key={x.id} readOnly={readOnly} x={x} cur={cur} versions={allRows.filter((r) => (r.root_id ?? r.id) === (x.root_id ?? x.id))} tripId={tripId} meId={meId} members={members}
             comments={comments.filter((c) => c.root_id === (x.root_id ?? x.id) && !c.removed_at)}
-            paidBy={name(x.paid_by)} onEdit={() => onEdit(x)} onDuplicate={() => onDuplicate(x)} onChange={onChange}
+            paidBy={paidLabel(x, name)} startOn={startOn} onEdit={() => onEdit(x)} onDuplicate={() => onDuplicate(x)} onChange={onChange}
             onDeleted={(queued) => { setUndo({ row: x, queued }); clearTimeout(timer.current); timer.current = setTimeout(() => setUndo(null), 6000); }} />
         );
         const groups = (rows: ExpenseRow[]) => f.sort !== "new" ? <ul className="mt-3 space-y-2">{rows.map(row)}</ul> : groupByMonth(rows).map((g) => (
@@ -142,7 +152,7 @@ function Trash({ rows, members, cur, onChange }: { rows: ExpenseRow[]; members: 
       <ul className="mt-2 space-y-2">
         {trashed.map((x) => (
           <li key={x.id} className="flex items-center justify-between gap-2 rounded-xl border p-2">
-            <span>{x.description} · {fmt(x.amount_trip_cents, cur)} · {members.find((m) => m.id === x.paid_by)?.name}</span>
+            <span>{x.description} · {fmt(x.amount_trip_cents, cur)} · {paidLabel(x, (id) => members.find((m) => m.id === id)?.name ?? "?")}</span>
             <button className="rounded-xl border px-3 py-1.5" onClick={async () => {
               const { error } = await supabase.rpc("restore_expense", { p_id: x.id });
               if (error) setErr(error.message); else { setErr(""); onChange(); }
@@ -155,9 +165,9 @@ function Trash({ rows, members, cur, onChange }: { rows: ExpenseRow[]; members: 
   );
 }
 
-function ExpenseCard({ readOnly, x, cur, versions, tripId, meId, members, comments, paidBy, onEdit, onDuplicate, onChange, onDeleted }: {
+function ExpenseCard({ readOnly, x, cur, versions, tripId, meId, members, comments, paidBy, startOn, onEdit, onDuplicate, onChange, onDeleted }: {
   readOnly: boolean; x: ExpenseRow; versions: ExpenseRow[]; cur: string; tripId: string; meId: string; members: Member[]; comments: CommentRow[];
-  paidBy: string; onEdit: () => void; onDuplicate: () => void; onChange: () => void; onDeleted: (queued?: string) => void;
+  paidBy: string; startOn: string | null; onEdit: () => void; onDuplicate: () => void; onChange: () => void; onDeleted: (queued?: string) => void;
 }) {
   const pos = myPosition(x, meId);
   const day = dayBlock(x.spent_on);
@@ -210,6 +220,12 @@ function ExpenseCard({ readOnly, x, cur, versions, tripId, meId, members, commen
         <div className="min-w-0 flex-1">
           <p className="line-clamp-2 font-semibold">{x.description}</p>
           <p className="truncate text-sm text-subtle">{paidBy} paid {fmt(x.amount_cents, x.currency)}{x.currency !== cur && ` (${fmt(x.amount_trip_cents, cur)})`}{x.recurring_id && " · repeats"}</p>
+          {((x.tags?.length ?? 0) > 0 || tripDay(x.spent_on, startOn) !== null) && (
+            <p className="mt-0.5 flex flex-wrap gap-1 text-xs text-subtle">
+              {tripDay(x.spent_on, startOn) !== null && <span className="rounded-full bg-muted px-2 py-0.5">Day {tripDay(x.spent_on, startOn)}</span>}
+              {(x.tags ?? []).map((t) => <span key={t} className="rounded-full bg-muted px-2 py-0.5">{t}</span>)}
+            </p>
+          )}
         </div>
         <div className="shrink-0 text-right leading-tight">
           {pos.kind === "none"
@@ -220,12 +236,12 @@ function ExpenseCard({ readOnly, x, cur, versions, tripId, meId, members, commen
       {moreOpen && <>
       {x.note && <p className="mt-1 text-sm">{x.note}</p>}
       <div className="mt-2 flex flex-wrap gap-2 text-sm">
-        {x.receipt_path && (
-          <button className={btn} onClick={async () => {
-            const r = await supabase.storage.from("receipts").createSignedUrl(x.receipt_path!, 120);
+        {(x.receipt_paths?.length ? x.receipt_paths : x.receipt_path ? [x.receipt_path] : []).map((path, i, all) => (
+          <button key={path} className={btn} onClick={async () => {
+            const r = await supabase.storage.from("receipts").createSignedUrl(path, 120);
             if (r.data) window.open(r.data.signedUrl, "_blank");
-          }}>Receipt</button>
-        )}
+          }}>{all.length > 1 ? `Receipt ${i + 1}` : "Receipt"}</button>
+        ))}
         <button className={btn} disabled={readOnly} onClick={onEdit}>Edit</button>
         <button className={btn} onClick={onDuplicate}>Duplicate</button>
         <button className={btn} disabled={readOnly} onClick={del}>Delete</button>

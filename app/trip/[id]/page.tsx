@@ -12,7 +12,8 @@ import type { CommentRow, ExpenseRow, Member, RecurringRow, SettlementRow, Trip 
 import Account from "../../Account";
 import { setLast } from "@/lib/lastTrip";
 import SummaryStrip from "../../SummaryStrip";
-import { between, settledBefore, summary } from "@/lib/expenseView";
+import { between, settledBefore, summary, toMoney } from "@/lib/expenseView";
+import { coverColour, dateRange } from "@/lib/tripLook";
 import PullToRefresh from "../../PullToRefresh";
 import Notifications from "../../Notifications";
 import EmailSignIn from "../../EmailSignIn";
@@ -63,10 +64,10 @@ function AddPerson({ tripId, members, onAdded }: { tripId: string; members: Memb
 }
 
 // The queries for each part of a trip, so a live change can refetch just the part that changed.
-const TRIP_COLS = "name,currency,invite_code,archived_at,budget_cents,local_currency,locked_at";
+const TRIP_COLS = "name,currency,invite_code,archived_at,budget_cents,local_currency,locked_at,start_on,end_on,emoji,hue";
 const part = (id: string) => ({
   members: () => supabase.from("members").select("id,name,user_id,is_placeholder,removed_at,paynow").eq("trip_id", id).order("created_at"),
-  expenses: () => supabase.from("expenses").select("*, expense_shares(member_id,cents)").eq("trip_id", id).order("spent_on", { ascending: false }).order("created_at", { ascending: false }),
+  expenses: () => supabase.from("expenses").select("*, expense_shares(member_id,cents), expense_payers(member_id,cents)").eq("trip_id", id).order("spent_on", { ascending: false }).order("created_at", { ascending: false }),
   settlements: () => supabase.from("settlements").select("id,from_member,to_member,cents,created_at,undone_at").eq("trip_id", id).order("created_at", { ascending: false }),
   comments: () => supabase.from("expense_comments").select("id,root_id,member_id,body,created_at,removed_at").eq("trip_id", id).order("created_at"),
   recurring: () => supabase.from("recurring_expenses").select("id,description,frequency,next_on,ends_on,stopped_at,amount_cents,currency").eq("trip_id", id),
@@ -121,7 +122,9 @@ export default function TripPage() {
       setAnon(!!user.is_anonymous || !user.email);
       // expenses added offline go up first, so the list we load next already includes them
       const flushed = user.is_anonymous ? { rejected: [] as string[], needsSignIn: loadOutbox(localStorage, id).length > 0 }
-        : await flushOutbox(localStorage, id, async (p) => p.op === "delete" ? supabase.rpc("delete_expense", { p_id: p.args.p_id }) : supabase.rpc("save_expense_v3", { ...p.args, p_ref: p.ref }));
+        : await flushOutbox(localStorage, id, async (p) => p.op === "delete" ? supabase.rpc("delete_expense", { p_id: p.args.p_id })
+          : p.op === "settle" ? supabase.rpc("record_settlement", { ...p.args, p_ref: p.ref })
+          : supabase.rpc("save_expense_v4", { ...p.args, p_ref: p.ref }));
       if (flushed.needsSignIn) setNotice("Some expenses are waiting on this phone. Sign in with your email below and they'll be sent.");
       if (flushed.rejected.length) setNotice(`Couldn't save: ${flushed.rejected.join("; ")}`);
       setPending(loadOutbox(localStorage, id));
@@ -214,17 +217,20 @@ export default function TripPage() {
   );
 
   const members = allMembers.filter((m) => !m.removed_at);
-  const waiting = pending.filter((p) => p.op !== "delete").map(pendingToExpense);
+  const waiting = pending.filter((p) => !p.op).map(pendingToExpense);
   const replaced = hiddenByQueue(pending); // old versions of expenses with an edit or delete waiting
   const expenses = [...waiting, ...allExpenses.filter((x) => !x.deleted_at && !replaced.has(x.id))];
-  const liveSettlements = settlements.filter((s) => !s.undone_at);
+  // payments marked while offline count straight away; they're sent when the connection is back
+  const waitingPayments: SettlementRow[] = pending.filter((p) => p.op === "settle").map((p) => ({
+    id: `pending:${p.ref}`, from_member: p.args.p_from as string, to_member: p.args.p_to as string, cents: p.args.p_cents as number, created_at: p.queuedAt, undone_at: null }));
+  const liveSettlements = [...waitingPayments, ...settlements.filter((s) => !s.undone_at)];
   const cur = trip.currency;
   const bal = balances(
     allMembers.map((m) => m.id),
-    expenses.map((e) => ({ paidBy: e.paid_by, shares: Object.fromEntries(e.expense_shares.map((s) => [s.member_id, s.cents])) })),
+    expenses.map(toMoney),
     liveSettlements.map((s) => ({ from: s.from_member, to: s.to_member, cents: s.cents })),
   );
-  const liveShares = expenses.map((e) => ({ paidBy: e.paid_by, shares: Object.fromEntries(e.expense_shares.map((s) => [s.member_id, s.cents])) }));
+  const liveShares = expenses.map(toMoney);
   const plan = direct
     ? directDebts(liveShares, liveSettlements.map((s) => ({ from: s.from_member, to: s.to_member, cents: s.cents })))
     : settleUp(bal);
@@ -266,9 +272,10 @@ export default function TripPage() {
       <PullToRefresh onRefresh={load} />
       <header className="flex items-center gap-3">
         <Link aria-label="Back to my trips" href="/" className="grid size-10 shrink-0 place-items-center rounded-full bg-surface text-xl shadow-sm">‹</Link>
+        {(trip.emoji || trip.hue !== null) && <span className="grid size-10 shrink-0 place-items-center rounded-full text-xl text-white" style={{ background: coverColour(trip.hue) }} aria-hidden>{trip.emoji || trip.name.trim().charAt(0).toUpperCase()}</span>}
         <div className="min-w-0">
           <h1 className="truncate text-xl font-bold leading-tight">{trip.name}</h1>
-          <p className="text-sm text-subtle">{people} {people === 1 ? "person" : "people"} · balances in {cur}{trip.local_currency && trip.local_currency !== cur ? ` · spending in ${trip.local_currency}` : ""}</p>
+          <p className="text-sm text-subtle">{dateRange(trip.start_on, trip.end_on) && `${dateRange(trip.start_on, trip.end_on)} · `}{people} {people === 1 ? "person" : "people"} · balances in {cur}{trip.local_currency && trip.local_currency !== cur ? ` · spending in ${trip.local_currency}` : ""}</p>
         </div>
       </header>
 
@@ -301,7 +308,7 @@ export default function TripPage() {
                 <p className="mt-1 text-sm text-subtle">Add the first expense and everyone&apos;s balance will show up here.</p>
               </section>
             ) : (
-              <><SummaryStrip {...sum} cur={cur} /><SettleUp direct={direct} onDirect={setDirect} plan={plan} settlements={liveSettlements} members={allMembers} meId={meId} cur={cur} tripId={id} onChange={load} /></>
+              <><SummaryStrip {...sum} cur={cur} /><SettleUp direct={direct} onDirect={setDirect} plan={plan} settlements={liveSettlements} members={allMembers} meId={meId} cur={cur} tripId={id} onChange={() => { setPending(loadOutbox(localStorage, id)); load(); }} /></>
             )}
   
             {expenses.length > 0 && (
@@ -327,7 +334,7 @@ export default function TripPage() {
   </div>}
           {(tab === "expenses" || wide) && <div>
 
-        <ExpenseList expenses={expenses} allRows={allExpenses} readOnly={!!trip.locked_at} members={allMembers} comments={comments} meId={meId} cur={cur} tripId={id} settledBefore={cutoff}
+        <ExpenseList expenses={expenses} allRows={allExpenses} readOnly={!!trip.locked_at} members={allMembers} comments={comments} meId={meId} cur={cur} tripId={id} settledBefore={cutoff} startOn={trip.start_on}
           onEdit={(x) => setForm({ editing: x })} onDuplicate={(x) => setForm({ editing: x, duplicate: true })} onChange={load} />
           </div>}
         </div>
@@ -394,7 +401,7 @@ export default function TripPage() {
 
       {form && (
         <Sheet title={form.duplicate ? "Duplicate expense" : form.editing ? "Edit expense" : "Add expense"} onClose={() => setForm(null)} tall>
-          <ExpenseForm key={`${form.duplicate ? "dup:" : ""}${form.editing?.id ?? "new"}`} tripId={id} tripCurrency={cur} localCurrency={trip.local_currency} members={members} meId={meId}
+          <ExpenseForm key={`${form.duplicate ? "dup:" : ""}${form.editing?.id ?? "new"}`} tripId={id} tripCurrency={cur} localCurrency={trip.local_currency} tripStart={trip.start_on} tripEnd={trip.end_on} members={members} meId={meId}
             editing={form.editing} duplicate={form.duplicate} history={allExpenses} onDone={() => { setForm(null); load(); }} />
         </Sheet>
       )}

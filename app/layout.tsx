@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import RegisterSW from "./RegisterSW";
 import Haptics from "./Haptics";
+import ErrorReporter from "./ErrorReporter";
 import { THEME_BOOT } from "@/lib/theme";
 
 const geistSans = Geist({
@@ -30,7 +31,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <head><script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} /></head>
-      <body className="min-h-full flex flex-col">{children}<RegisterSW /><Haptics /></body>
+      <body className="min-h-full flex flex-col">{children}<RegisterSW /><Haptics /><ErrorReporter /></body>
     </html>
   );
 }

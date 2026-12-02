@@ -1,13 +1,30 @@
 // Small pure helpers behind the expense list, the summary strip and the person list.
 type Sh = { member_id: string; cents: number }[];
-type Ex = { paid_by: string; amount_trip_cents: number; expense_shares: Sh; spent_on: string };
+type Ex = { paid_by: string; amount_trip_cents: number; expense_shares: Sh; expense_payers?: { member_id: string; cents: number }[]; spent_on: string };
 type Pay = { from: string; to: string; cents: number };
+
+type Pays = { member_id: string; cents: number }[];
+type Payable = { paid_by: string; amount_trip_cents: number; expense_payers?: Pays };
+
+/** Who paid how much (trip-currency cents). One person unless the expense was paid by several. */
+export const payersOf = (e: Payable): Record<string, number> =>
+  e.expense_payers && e.expense_payers.length > 1 ? Object.fromEntries(e.expense_payers.map((p) => [p.member_id, p.cents])) : { [e.paid_by]: e.amount_trip_cents };
+
+/** The shape the balance maths wants. */
+export const toMoney = (e: Payable & { expense_shares: Sh }) =>
+  ({ paidBy: e.paid_by, shares: Object.fromEntries(e.expense_shares.map((s) => [s.member_id, s.cents])), payers: payersOf(e) });
+
+/** "Alex paid", or "Alex and Sam paid" when several did. */
+export const paidLabel = (e: Payable, name: (id: string) => string) => {
+  const ids = Object.keys(payersOf(e));
+  return ids.length > 2 ? `${name(ids[0])} and ${ids.length - 1} others` : ids.map(name).join(" and ");
+};
 
 /** What this expense means for me: I lent (paid, others owe me), I borrowed (someone paid for me), or I'm not involved. */
 export function myPosition(e: Ex, me: string): { kind: "lent" | "borrowed" | "none"; cents: number } {
   const mine = e.expense_shares.find((s) => s.member_id === me)?.cents ?? 0;
-  if (e.paid_by === me) { const lent = e.amount_trip_cents - mine; return lent > 0 ? { kind: "lent", cents: lent } : { kind: "none", cents: 0 }; }
-  return mine > 0 ? { kind: "borrowed", cents: mine } : { kind: "none", cents: 0 };
+  const net = (payersOf(e)[me] ?? 0) - mine;
+  return net > 0 ? { kind: "lent", cents: net } : net < 0 ? { kind: "borrowed", cents: -net } : { kind: "none", cents: 0 };
 }
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];

@@ -48,7 +48,7 @@ export async function installFake(ctx: BrowserContext, fake: Fake, user: { id: s
       switch (fn) {
         case "create_trip": {
           const tid = id(), code = `code${tid.slice(-4)}`;
-          T.trips.push({ id: tid, name: a.trip_name, currency: a.trip_currency, invite_code: code, archived_at: null, budget_cents: null, local_currency: null, locked_at: null });
+          T.trips.push({ id: tid, name: a.trip_name, currency: a.trip_currency, invite_code: code, archived_at: null, budget_cents: null, local_currency: null, locked_at: null, start_on: null, end_on: null, emoji: null, hue: null });
           T.members.push({ id: id(), trip_id: tid, user_id: user.id, name: a.my_name, is_placeholder: false, removed_at: null, paynow: null, created_at: new Date().toISOString() });
           return json(code);
         }
@@ -69,7 +69,7 @@ export async function installFake(ctx: BrowserContext, fake: Fake, user: { id: s
           T.members.push({ id: mid, trip_id: a.p_trip, user_id: id(), name: a.p_name, is_placeholder: true, removed_at: null, paynow: null, created_at: new Date().toISOString() });
           return json(mid);
         }
-        case "save_expense_v3": {
+        case "save_expense_v3": case "save_expense_v4": {
           const old = T.expenses.find((e) => e.client_ref === a.p_ref);
           if (old) return json(old.id);
           const eid = id();
@@ -80,8 +80,9 @@ export async function installFake(ctx: BrowserContext, fake: Fake, user: { id: s
           }
           T.expenses.push({ id: eid, client_ref: a.p_ref, trip_id: a.p_trip, description: a.p_description, paid_by: a.p_paid_by, amount_cents: a.p_amount_cents, currency: a.p_currency,
             rate: a.p_rate, amount_trip_cents: a.p_amount_trip_cents, split_mode: a.p_mode, spent_on: a.p_date, created_at: new Date().toISOString(), category: a.p_category,
-            note: a.p_note, items: a.p_items, root_id: root, recurring_id: null, created_by: user.id, deleted_at: null, receipt_path: null,
-            expense_shares: Object.entries(a.p_shares as Record<string, number>).map(([member_id, cents]) => ({ member_id, cents })) });
+            note: a.p_note, items: a.p_items, root_id: root, recurring_id: null, created_by: user.id, deleted_at: null, receipt_path: null, receipt_paths: [], tags: a.p_tags ?? [],
+            expense_shares: Object.entries(a.p_shares as Record<string, number>).map(([member_id, cents]) => ({ member_id, cents })),
+            expense_payers: a.p_payers ? Object.entries(a.p_payers as Record<string, number>).map(([member_id, cents]) => ({ member_id, cents })) : [] });
           return json(eid);
         }
         case "delete_expense": {
@@ -89,8 +90,11 @@ export async function installFake(ctx: BrowserContext, fake: Fake, user: { id: s
           if (e) e.deleted_at = new Date().toISOString();
           return json(null);
         }
+        case "set_trip_look": Object.assign(T.trips.find((t) => t.id === a.p_trip)!, { start_on: a.p_start, end_on: a.p_end, emoji: a.p_emoji, hue: a.p_hue }); return json(null);
+        case "my_trip_balances": return json([]);
         case "record_settlement":
-          T.settlements.push({ id: id(), trip_id: a.p_trip, from_member: a.p_from, to_member: a.p_to, cents: a.p_cents, created_at: new Date().toISOString(), undone_at: null });
+          if (a.p_ref && T.settlements.some((s) => s.client_ref === a.p_ref)) return json(null);
+          T.settlements.push({ id: id(), trip_id: a.p_trip, from_member: a.p_from, to_member: a.p_to, cents: a.p_cents, client_ref: a.p_ref, created_at: new Date().toISOString(), undone_at: null });
           return json(null);
         default: return json(null);
       }

@@ -8,6 +8,8 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { toCsv } from "@/lib/csv";
 import { digits, fmt, toMinor } from "@/lib/format";
+import { paidLabel } from "@/lib/expenseView";
+import { coverColour } from "@/lib/tripLook";
 import type { ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
 
 export default function Settings({ tripId, trip, members, allMembers, expenses, settlements, recurring, meId, onChange }: {
@@ -19,6 +21,10 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
   const [currency, setCurrency] = useState(trip.currency);
   const [local, setLocal] = useState(trip.local_currency ?? "");
   const [budget, setBudget] = useState(trip.budget_cents ? String(trip.budget_cents / 10 ** digits(trip.currency)) : "");
+  const [start, setStart] = useState(trip.start_on ?? "");
+  const [end, setEnd] = useState(trip.end_on ?? "");
+  const [emoji, setEmoji] = useState(trip.emoji ?? "");
+  const [hue, setHue] = useState<number | null>(trip.hue);
   const me = allMembers.find((m) => m.id === meId);
   const [paynow, setPaynow] = useState(me?.paynow ?? "");
   const [link, setLink] = useState("");
@@ -39,7 +45,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
     const rows: (string | number)[][] = [
       ["Date", "Description", "Category", "Paid by", "Amount", "Currency", `Amount (${trip.currency})`, "Split between", "Note"],
       ...expenses.map((e) => [
-        e.spent_on, e.description, e.category, n(e.paid_by), minor(e.amount_cents, e.currency), e.currency,
+        e.spent_on, e.description, e.category, paidLabel(e, n), minor(e.amount_cents, e.currency), e.currency,
         minor(e.amount_trip_cents, trip.currency),
         e.expense_shares.map((s) => `${n(s.member_id)} ${minor(s.cents, trip.currency)}`).join("; "), e.note ?? "",
       ]),
@@ -63,6 +69,27 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
           <p className="text-subtle">{trip.locked_at ? "Nothing can be added or changed until it's unlocked." : "Once everyone is settled up, lock the trip so nobody can change it by accident."} Only the trip creator can do this.</p>
           <button className={btn} onClick={() => run(supabase.rpc("set_locked", { p_trip: tripId, p_locked: !trip.locked_at }))}>{trip.locked_at ? "Unlock trip" : "Lock trip"}</button>
         </div>
+
+        <form className={`${card} space-y-2`} onSubmit={(e) => {
+          e.preventDefault();
+          if (start && end && end < start) return setErr("The end date can't be before the start date.");
+          run(supabase.rpc("set_trip_look", { p_trip: tripId, p_start: start || null, p_end: end || null, p_emoji: emoji.trim() || null, p_hue: hue }));
+        }}>
+          <h3 className="font-semibold">Dates and look</h3>
+          <div className="flex gap-2">
+            <label className="flex-1">Start<input type="date" className={`${input} mt-1`} value={start} onChange={(e) => setStart(e.target.value)} /></label>
+            <label className="flex-1">End<input type="date" className={`${input} mt-1`} value={end} onChange={(e) => setEnd(e.target.value)} /></label>
+          </div>
+          <label className="block">Emoji<input className={`${input} mt-1`} maxLength={8} placeholder="🏝️" value={emoji} onChange={(e) => setEmoji(e.target.value)} /></label>
+          <div role="group" aria-label="Colour" className="flex flex-wrap gap-2">
+            {[null, 0, 25, 150, 190, 220, 270, 320].map((h) => (
+              <button type="button" key={String(h)} aria-pressed={hue === h} aria-label={h === null ? "No colour" : `Colour ${h}`} onClick={() => setHue(h)}
+                className={`grid size-10 place-items-center rounded-full border-2 text-white ${hue === h ? "border-foreground" : "border-transparent"}`} style={{ background: coverColour(h) ?? "var(--muted-strong)" }}>{h === null ? "–" : ""}</button>
+            ))}
+          </div>
+          <p className="text-subtle">Dates label each expense with its day of the trip, and new expenses start inside them.</p>
+          <button className={btn}>Save</button>
+        </form>
 
         <form className={`${card} space-y-2`} onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("set_local_currency", { p_trip: tripId, p_currency: local })); }}>
           <h3 className="font-semibold">Destination currency</h3>

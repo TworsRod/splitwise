@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 const Qr = dynamic(() => import("../../Qr"), { loading: () => <div className="skeleton size-48" aria-hidden /> });
 const CurrencyPicker = dynamic(() => import("../../CurrencyPicker"), { loading: () => <div className="skeleton h-12" aria-hidden /> });
 import { supabase } from "@/lib/supabase";
+import { addToOutbox, isNetworkError, removeFromOutbox } from "@/lib/outbox";
 import { digits, fetchRate, fmt, toMinor } from "@/lib/format";
 import { normaliseMobile, paynowPayload } from "@/lib/paynow";
 import type { Settlement } from "@/lib/money";
@@ -36,6 +37,16 @@ export default function SettleUp({ direct, onDirect, plan, settlements, members,
     if (error) setErr(error.message); else { setErr(""); onChange(); }
   }
 
+  // Mark paid works without a signal: the payment waits on this phone, counts straight away, and is sent when you're back online.
+  async function pay(from: string, to: string, cents: number) {
+    const ref = crypto.randomUUID();
+    let res: { error: { message: string } | null };
+    try { res = await supabase.rpc("record_settlement", { p_trip: tripId, p_from: from, p_to: to, p_cents: cents, p_ref: ref }); } catch (x) { res = { error: { message: (x as Error).message } }; }
+    if (res.error && isNetworkError(res.error.message)) {
+      addToOutbox(localStorage, { ref, tripId, queuedAt: new Date().toISOString(), op: "settle", args: { p_trip: tripId, p_from: from, p_to: to, p_cents: cents, p_description: `${name(from)} paid ${name(to)}` } });
+      setErr(""); onChange();
+    } else if (res.error) setErr(res.error.message); else { setErr(""); onChange(); }
+  }
   if (plan.length === 0 && settlements.length === 0) return null;
   const mine = plan.filter((p) => p.from === meId || p.to === meId);
 
@@ -91,7 +102,7 @@ export default function SettleUp({ direct, onDirect, plan, settlements, members,
             {plan.map((p, i) => (
               <li key={i} className="flex items-center justify-between gap-2">
                 <span>{name(p.from)} → {name(p.to)} <b>{fmt(p.cents, cur)}</b>{approx(p.cents)}</span>
-                <MarkPaid p={p} cur={cur} onPay={(cents) => run(supabase.rpc("record_settlement", { p_trip: tripId, p_from: p.from, p_to: p.to, p_cents: cents }))} />
+                <MarkPaid p={p} cur={cur} onPay={(cents) => pay(p.from, p.to, cents)} />
               </li>
             ))}
           </ul>
@@ -109,7 +120,12 @@ export default function SettleUp({ direct, onDirect, plan, settlements, members,
         <div className="text-sm">
           <h3 className="mb-1 font-medium">Payments made</h3>
           <ul className="space-y-1">
-            {settlements.map((s) => (
+            {settlements.map((s) => s.id.startsWith("pending:") ? (
+              <li key={s.id} className="flex items-center justify-between gap-2">
+                <span>{name(s.from_member)} paid {name(s.to_member)} {fmt(s.cents, cur)} <span className="text-subtle">· waiting to sync</span></span>
+                <button className="underline" onClick={() => { removeFromOutbox(localStorage, tripId, s.id.slice("pending:".length)); onChange(); }}>Discard</button>
+              </li>
+            ) : (
               <PaymentRow key={s.id} s={s} cur={cur} text={`${name(s.from_member)} paid ${name(s.to_member)}`}
                 onSave={(cents) => run(supabase.rpc("edit_settlement", { p_id: s.id, p_cents: cents }))}
                 onUndo={() => run(supabase.rpc("undo_settlement", { p_id: s.id }))} />
