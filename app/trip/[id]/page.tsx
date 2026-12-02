@@ -13,7 +13,7 @@ export default function TripPage() {
   const { id } = useParams<{ id: string }>();
   const [trip, setTrip] = useState<Trip | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
-  const [expenses, setExpenses] = useState<ExpenseRow[]>([]);
+  const [allExpenses, setAllExpenses] = useState<ExpenseRow[]>([]);
   const [settlements, setSettlements] = useState<SettlementRow[]>([]);
   const [meId, setMeId] = useState("");
   const [form, setForm] = useState<{ editing: ExpenseRow | null } | null>(null);
@@ -30,8 +30,8 @@ export default function TripPage() {
       setMembers(m.data ?? []);
       setMeId(m.data?.find((x) => x.user_id === user.id)?.id ?? "");
       const e = await supabase.from("expenses").select("*, expense_shares(member_id,cents)")
-        .eq("trip_id", id).is("deleted_at", null).order("spent_on", { ascending: false }).order("created_at", { ascending: false });
-      setExpenses((e.data as ExpenseRow[]) ?? []);
+        .eq("trip_id", id).order("spent_on", { ascending: false }).order("created_at", { ascending: false });
+      setAllExpenses((e.data as ExpenseRow[]) ?? []);
       const st = await supabase.from("settlements").select("id,from_member,to_member,cents,created_at")
         .eq("trip_id", id).is("undone_at", null).order("created_at", { ascending: false });
       setSettlements(st.data ?? []);
@@ -46,6 +46,15 @@ export default function TripPage() {
   if (error) return <main className="p-4 text-red-600">{error}</main>;
   if (!trip) return <main className="p-4">Loading…</main>;
 
+  const expenses = allExpenses.filter((x) => !x.deleted_at);
+  const who = (uid: string) => members.find((m) => m.user_id === uid)?.name ?? "Someone";
+  const history = allExpenses
+    .flatMap((x) => [
+      { at: x.created_at, text: `${who(x.created_by)} added "${x.description}"` },
+      ...(x.deleted_at ? [{ at: x.deleted_at, text: `"${x.description}" was removed or edited` }] : []),
+    ])
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, 15);
   const name = (mid: string) => members.find((m) => m.id === mid)?.name ?? "?";
   const bal = balances(
     members.map((m) => m.id),
@@ -146,6 +155,14 @@ export default function TripPage() {
           ))}
         </ul>
       </section>
+      {history.length > 0 && (
+        <section>
+          <h2 className="mb-1 font-semibold">Activity</h2>
+          <ul className="space-y-1 text-sm opacity-70">
+            {history.map((h, i) => <li key={i}>{new Date(h.at).toLocaleString()} · {h.text}</li>)}
+          </ul>
+        </section>
+      )}
     </main>
   );
 }
