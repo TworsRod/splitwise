@@ -1,0 +1,52 @@
+// Expenses added while offline wait here (in the phone's storage) and are sent when the connection is back.
+// Each one carries its own ref, and save_expense_v3 returns the existing expense for a ref it has seen,
+// so a flush that gets cut off half-way can safely run again without creating duplicates.
+import type { ExpenseRow } from "./types.ts";
+
+export type Pending = { ref: string; tripId: string; queuedAt: string; args: Record<string, unknown> };
+type Store = Pick<Storage, "getItem" | "setItem">;
+const key = (tripId: string) => `outbox:${tripId}`;
+
+export function loadOutbox(store: Store, tripId: string): Pending[] {
+  try { return JSON.parse(store.getItem(key(tripId)) ?? "[]"); } catch { return []; }
+}
+function save(store: Store, tripId: string, list: Pending[]) { store.setItem(key(tripId), JSON.stringify(list)); }
+
+export function addToOutbox(store: Store, p: Pending) { save(store, p.tripId, [...loadOutbox(store, p.tripId), p]); }
+export function removeFromOutbox(store: Store, tripId: string, ref: string) {
+  save(store, tripId, loadOutbox(store, tripId).filter((p) => p.ref !== ref));
+}
+
+export function isNetworkError(message: string | undefined) {
+  return !!message && /failed to fetch|network|load failed|fetch failed|offline/i.test(message);
+}
+
+// Sends the queue in order. Stops at the first network failure (keep the rest for later);
+// an item the server rejects for another reason is dropped and reported, so it can't block the queue.
+export async function flushOutbox(
+  store: Store, tripId: string,
+  send: (p: Pending) => Promise<{ error: { message: string } | null }>,
+): Promise<{ sent: number; rejected: string[]; offline: boolean }> {
+  let sent = 0; const rejected: string[] = [];
+  for (const p of loadOutbox(store, tripId)) {
+    let res;
+    try { res = await send(p); } catch { return { sent, rejected, offline: true }; }
+    if (res.error && isNetworkError(res.error.message)) return { sent, rejected, offline: true };
+    removeFromOutbox(store, tripId, p.ref);
+    if (res.error) rejected.push(`${String(p.args.p_description)}: ${res.error.message}`); else sent++;
+  }
+  return { sent, rejected, offline: false };
+}
+
+// How a waiting expense looks in the list and in the balances until it is really saved.
+export function pendingToExpense(p: Pending): ExpenseRow {
+  const a = p.args as Record<string, never>;
+  const shares = a.p_shares as Record<string, number>;
+  return {
+    id: `pending:${p.ref}`, description: a.p_description, paid_by: a.p_paid_by, amount_cents: a.p_amount_cents,
+    currency: a.p_currency, rate: a.p_rate, amount_trip_cents: a.p_amount_trip_cents, split_mode: a.p_mode,
+    spent_on: a.p_date, created_at: p.queuedAt, category: a.p_category, note: a.p_note, items: a.p_items,
+    root_id: null, recurring_id: null, created_by: "", deleted_at: null, receipt_path: null,
+    expense_shares: Object.entries(shares).map(([member_id, cents]) => ({ member_id, cents })),
+  };
+}

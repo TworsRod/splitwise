@@ -3,10 +3,11 @@ import { useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { CATEGORIES, categoryLabel } from "@/lib/categories";
 import { fmt } from "@/lib/format";
+import { removeFromOutbox } from "@/lib/outbox";
 import type { CommentRow, ExpenseRow, Member } from "@/lib/types";
 
-export default function ExpenseList({ expenses, allRows, members, comments, meId, cur, tripId, onEdit, onChange }: {
-  expenses: ExpenseRow[]; allRows: ExpenseRow[]; members: Member[]; comments: CommentRow[]; meId: string; cur: string; tripId: string;
+export default function ExpenseList({ expenses, allRows, offline, members, comments, meId, cur, tripId, onEdit, onChange }: {
+  expenses: ExpenseRow[]; allRows: ExpenseRow[]; offline: boolean; members: Member[]; comments: CommentRow[]; meId: string; cur: string; tripId: string;
   onEdit: (e: ExpenseRow) => void; onChange: () => void;
 }) {
   const [q, setQ] = useState("");
@@ -45,8 +46,21 @@ export default function ExpenseList({ expenses, allRows, members, comments, meId
       {expenses.length === 0 && <p className="text-sm opacity-60">Nothing yet. Tap &quot;Add expense&quot; to log the first one.</p>}
       {expenses.length > 0 && shown.length === 0 && <p className="text-sm opacity-60">No expenses match.</p>}
       <ul className="space-y-2">
-        {shown.slice(0, limit).map((x) => (
-          <ExpenseCard key={x.id} x={x} cur={cur} versions={allRows.filter((r) => (r.root_id ?? r.id) === (x.root_id ?? x.id))} tripId={tripId} meId={meId} members={members}
+        {shown.slice(0, limit).map((x) => x.id.startsWith("pending:") ? (
+          <li key={x.id} className="rounded border border-dashed p-3">
+            <div className="flex justify-between gap-2">
+              <span className="font-medium">{categoryLabel(x.category).split(" ")[0]} {x.description}</span>
+              <span className="shrink-0">{fmt(x.amount_cents, x.currency)}</span>
+            </div>
+            <p className="text-sm opacity-60">{name(x.paid_by)} paid · {x.spent_on} · waiting to sync</p>
+            <button className="mt-2 rounded border px-3 py-1.5 text-sm" onClick={() => {
+              if (!confirm(`Discard "${x.description}"? It hasn't been saved yet.`)) return;
+              removeFromOutbox(localStorage, tripId, x.id.slice("pending:".length));
+              onChange();
+            }}>Discard</button>
+          </li>
+        ) : (
+          <ExpenseCard key={x.id} offline={offline} x={x} cur={cur} versions={allRows.filter((r) => (r.root_id ?? r.id) === (x.root_id ?? x.id))} tripId={tripId} meId={meId} members={members}
             comments={comments.filter((c) => c.root_id === (x.root_id ?? x.id) && !c.removed_at)}
             paidBy={name(x.paid_by)} onEdit={() => onEdit(x)} onChange={onChange} />
         ))}
@@ -88,8 +102,8 @@ function Trash({ rows, members, cur, onChange }: { rows: ExpenseRow[]; members: 
   );
 }
 
-function ExpenseCard({ x, cur, versions, tripId, meId, members, comments, paidBy, onEdit, onChange }: {
-  x: ExpenseRow; versions: ExpenseRow[]; cur: string; tripId: string; meId: string; members: Member[]; comments: CommentRow[];
+function ExpenseCard({ offline, x, cur, versions, tripId, meId, members, comments, paidBy, onEdit, onChange }: {
+  offline: boolean; x: ExpenseRow; versions: ExpenseRow[]; cur: string; tripId: string; meId: string; members: Member[]; comments: CommentRow[];
   paidBy: string; onEdit: () => void; onChange: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -118,8 +132,8 @@ function ExpenseCard({ x, cur, versions, tripId, meId, members, comments, paidBy
             if (r.data) window.open(r.data.signedUrl, "_blank");
           }}>Receipt</button>
         )}
-        <button className={btn} onClick={onEdit}>Edit</button>
-        <button className={btn} onClick={async () => {
+        <button className={btn} disabled={offline} onClick={onEdit}>Edit</button>
+        <button className={btn} disabled={offline} onClick={async () => {
           if (!confirm(`Delete "${x.description}"?`)) return;
           await supabase.rpc("delete_expense", { p_id: x.id });
           onChange();

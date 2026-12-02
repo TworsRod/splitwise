@@ -6,6 +6,7 @@ import { convertMinor, digits, fetchRate, toMinor } from "@/lib/format";
 import { shrinkImage } from "@/lib/image";
 import { CATEGORIES } from "@/lib/categories";
 import type { ExpenseRow, Member } from "@/lib/types";
+import { addToOutbox, isNetworkError } from "@/lib/outbox";
 
 const loadDefaults = (tripId: string): { paidBy?: string; who?: string[] } => {
   try { return JSON.parse(localStorage.getItem(`defaults:${tripId}`) ?? "{}"); } catch { return {}; }
@@ -110,13 +111,24 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
     const cents = splitByWeights(totalTrip, weights);
     const shares = Object.fromEntries(who.map((m, i) => [m.id, cents[i]]));
     setBusy(true);
-    const { data: newId, error } = await supabase.rpc("save_expense_v3", {
+    const ref = crypto.randomUUID(); // lets a retried save return the same expense instead of a duplicate
+    const args = {
       p_id: e?.id ?? null, p_trip: tripId, p_description: desc, p_paid_by: paidBy, p_amount_cents: minor,
       p_currency: currency, p_rate: r, p_amount_trip_cents: totalTrip, p_mode: itemised ? "exact" : mode,
       p_date: spentOn, p_shares: shares,
       p_category: category, p_note: note, p_items: itemsJson,
-      p_ref: crypto.randomUUID(), // lets a retried save return the same expense instead of a duplicate
-    });
+    };
+    let res: { data: string | null; error: { message: string } | null };
+    try { res = await supabase.rpc("save_expense_v3", { ...args, p_ref: ref }); } catch (x) { res = { data: null, error: { message: (x as Error).message } }; }
+    const { data: newId, error } = res;
+    if (error && isNetworkError(error.message)) {
+      if (e) { setBusy(false); return setErr("You're offline. New expenses can wait until you're back online, but edits need a connection."); }
+      // new expense with no signal: keep it on this phone and send it when the connection returns
+      addToOutbox(localStorage, { ref, tripId, queuedAt: new Date().toISOString(), args });
+      saveDefaults(tripId, { paidBy, who: who.map((m) => m.id) });
+      setBusy(false);
+      return onDone();
+    }
     if (error) { setBusy(false); return setErr(error.message); }
     try {
       let path = e?.receipt_path ?? null; // an edit keeps the old receipt unless a new one is chosen

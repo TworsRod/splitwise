@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
 import { balances, settleUp } from "@/lib/money";
 import { fmt } from "@/lib/format";
+import { flushOutbox, isNetworkError, loadOutbox, pendingToExpense, type Pending } from "@/lib/outbox";
 import type { CommentRow, ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
 import Account from "../../Account";
 import Qr from "../../Qr";
@@ -58,14 +59,27 @@ export default function TripPage() {
   const [showQr, setShowQr] = useState(false);
   const [seenAt, setSeenAt] = useState<string | null>(null);
   const caught = useRef(false);
+  const [pending, setPending] = useState<Pending[]>([]);
+  const [offline, setOffline] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  type Snap = { trip: Trip; members: Member[]; expenses: ExpenseRow[]; settlements: SettlementRow[]; comments: CommentRow[]; recurring: RecurringRow[]; uid: string };
+  const apply = useCallback((d: Snap) => {
+    setTrip(d.trip); setMyUid(d.uid);
+    setAllMembers(d.members);
+    setMeId(d.members.find((x) => x.user_id === d.uid)?.id ?? "");
+    setAllExpenses(d.expenses); setSettlements(d.settlements); setComments(d.comments); setRecurring(d.recurring);
+  }, []);
 
   const load = useCallback(async () => {
     try {
       const user = await ensureSignedIn();
-      setMyUid(user.id);
+      // expenses added offline go up first, so the list we load next already includes them
+      const flushed = await flushOutbox(localStorage, id, async (p) => supabase.rpc("save_expense_v3", { ...p.args, p_ref: p.ref }));
+      if (flushed.rejected.length) setNotice(`Couldn't save: ${flushed.rejected.join("; ")}`);
+      setPending(loadOutbox(localStorage, id));
       const t = await supabase.from("trips").select("name,currency,invite_code,archived_at,budget_cents").eq("id", id).single();
-      if (t.error) throw new Error("Trip not found, or you're no longer part of it.");
-      setTrip(t.data);
+      if (t.error) throw new Error(t.error.message);
       if (!caught.current) { caught.current = true; await supabase.rpc("catch_up_recurring", { p_trip: id }); }
       const [m, e, st, c, r] = await Promise.all([
         supabase.from("members").select("id,name,user_id,is_placeholder,removed_at,paynow").eq("trip_id", id).order("created_at"),
@@ -75,16 +89,27 @@ export default function TripPage() {
         supabase.from("expense_comments").select("id,root_id,member_id,body,created_at,removed_at").eq("trip_id", id).order("created_at"),
         supabase.from("recurring_expenses").select("id,description,frequency,next_on,ends_on,stopped_at,amount_cents,currency").eq("trip_id", id),
       ]);
-      setAllMembers(m.data ?? []);
-      setMeId(m.data?.find((x) => x.user_id === user.id)?.id ?? "");
-      setAllExpenses((e.data as ExpenseRow[]) ?? []);
-      setSettlements(st.data ?? []);
-      setComments(c.data ?? []);
-      setRecurring(r.data ?? []);
+      const failed = [m, e, st, c, r].find((x) => x.error);
+      if (failed?.error) throw new Error(failed.error.message);
+      const snap: Snap = { trip: t.data, members: m.data ?? [], expenses: (e.data as ExpenseRow[]) ?? [], settlements: st.data ?? [],
+        comments: c.data ?? [], recurring: r.data ?? [], uid: user.id };
+      apply(snap);
+      setOffline(false); setError("");
+      try { localStorage.setItem(`snap:${id}`, JSON.stringify(snap)); } catch { /* storage full or blocked: offline copy just won't update */ }
     } catch (err) {
-      setError((err as Error).message);
+      const msg = (err as Error).message;
+      let saved: Snap | null = null;
+      try { saved = JSON.parse(localStorage.getItem(`snap:${id}`) ?? "null"); } catch { /* unreadable copy */ }
+      if (saved && (isNetworkError(msg) || !navigator.onLine)) { apply(saved); setOffline(true); setPending(loadOutbox(localStorage, id)); return; }
+      setError(isNetworkError(msg) ? "No connection, and this trip hasn't been opened on this phone before." : "Trip not found, or you're no longer part of it.");
     }
-  }, [id]);
+  }, [id, apply]);
+
+  // coming back online: send anything that was waiting and refresh
+  useEffect(() => {
+    window.addEventListener("online", load);
+    return () => window.removeEventListener("online", load);
+  }, [load]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- initial data fetch
   useEffect(() => { load(); }, [load]);
@@ -108,7 +133,8 @@ export default function TripPage() {
   if (!trip) return <main className="p-4">Loading…</main>;
 
   const members = allMembers.filter((m) => !m.removed_at);
-  const expenses = allExpenses.filter((x) => !x.deleted_at);
+  const waiting = pending.map(pendingToExpense);
+  const expenses = [...waiting, ...allExpenses.filter((x) => !x.deleted_at)];
   const liveSettlements = settlements.filter((s) => !s.undone_at);
   const cur = trip.currency;
   const bal = balances(
@@ -139,6 +165,9 @@ export default function TripPage() {
         <h1 className="text-2xl font-bold">{trip.name} <span className="text-base opacity-60">({cur})</span></h1>
         {trip.archived_at && <p className="text-sm opacity-70">This trip is archived. Open settings to restore it.</p>}
       </div>
+
+      {offline && <p role="status" className="rounded bg-notice p-3 text-sm text-notice-fg">You&apos;re offline. You can still look around and add expenses; they&apos;ll be sent when you&apos;re back online. Editing, deleting and settling need a connection.</p>}
+      {notice && <p role="alert" className="rounded bg-notice p-3 text-sm text-notice-fg">{notice} <button className="underline" onClick={() => setNotice("")}>Dismiss</button></p>}
 
       {fresh.length > 0 && (
         <div className="rounded bg-notice p-3 text-sm text-notice-fg">
@@ -188,7 +217,7 @@ export default function TripPage() {
 
       <Stats expenses={expenses} members={allMembers} cur={cur} budget={trip.budget_cents} />
 
-      <ExpenseList expenses={expenses} allRows={allExpenses} members={allMembers} comments={comments} meId={meId} cur={cur} tripId={id}
+      <ExpenseList expenses={expenses} allRows={allExpenses} offline={offline} members={allMembers} comments={comments} meId={meId} cur={cur} tripId={id}
         onEdit={(x) => { setForm({ editing: x }); window.scrollTo({ top: 0, behavior: "smooth" }); }} onChange={load} />
 
       {events.length > 0 && (
