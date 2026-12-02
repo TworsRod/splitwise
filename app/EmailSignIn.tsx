@@ -28,7 +28,12 @@ export default function EmailSignIn({ reason }: { reason?: string }) {
   async function verify(e: React.SyntheticEvent) {
     e.preventDefault();
     setBusy(true); setErr("");
-    const { error } = await supabase.auth.verifyOtp({ email, token: code.trim(), type: sent! });
+    // if the email was sent earlier (or in another visit) we don't know which kind it was, so try both
+    let error: { message: string } | null = null;
+    for (const type of sent ? [sent] : (["email", "email_change"] as const)) {
+      ({ error } = await supabase.auth.verifyOtp({ email, token: code.trim(), type }));
+      if (!error) break;
+    }
     setBusy(false);
     if (error) return setErr("That code didn't work. Check the latest email, or send a new one.");
     location.reload();
@@ -52,7 +57,7 @@ export default function EmailSignIn({ reason }: { reason?: string }) {
       ({ error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: redirect, shouldCreateUser: true } }));
     }
     setBusy(false);
-    if (error) return setErr(/rate limit|too many|over_email/i.test(error.message) ? "Too many sign-in emails were sent in the last hour. Wait a bit and try again, or use Continue with Google." : error.message);
+    if (error) return setErr(/rate limit|too many|over_email|only request this after/i.test(error.message) ? "Too many sign-in emails were sent just now. Wait a minute and try again, or type the code from the latest email you already got, or use Continue with Google." : error.message);
     setSent(kind);
     setMsg("Check your email. Type the code from it below (best for the Home Screen app), or tap the link in it.");
   }
@@ -62,7 +67,9 @@ export default function EmailSignIn({ reason }: { reason?: string }) {
     const redirectTo = location.href.split("#")[0];
     const { data } = await supabase.auth.getSession();
     // a temporary account links Google to itself, so its trips come along; otherwise it's a normal Google sign-in
-    if (data.session?.user.is_anonymous) {
+    // after a failed link (that Google email already has an account) go for a plain Google sign-in instead
+    const alreadyHas = location.search.includes("error_code=email_exists");
+    if (data.session?.user.is_anonymous && !alreadyHas) {
       const linked = await supabase.auth.linkIdentity({ provider: "google", options: { redirectTo } });
       if (!linked.error) return;
     }
@@ -78,10 +85,11 @@ export default function EmailSignIn({ reason }: { reason?: string }) {
       <p className="opacity-70">No password. We email you a link, and the same email works on every phone you use.</p>
       <input className="w-full rounded border p-2" type="email" required autoComplete="email" placeholder="you@example.com" value={email} onChange={(x) => setEmail(x.target.value)} />
       <button disabled={busy} className="w-full rounded bg-primary p-2 text-on-primary disabled:opacity-50">Email me a sign-in link</button>
+      {typeof location !== "undefined" && location.search.includes("error_code=email_exists") && <p role="status" className="opacity-80">That email already has an account. Tap Continue with Google again to sign in to it.</p>}
       {msg && <p role="status" className="text-positive">{msg}</p>}
-      {sent && (
+      {(sent || email.includes("@")) && (
         <div className="space-y-2">
-          <input className="w-full rounded border p-2 tracking-widest" inputMode="numeric" autoComplete="one-time-code" aria-label="Code from your email" placeholder="Code from the email" value={code} onChange={(x) => setCode(x.target.value)} />
+          <input className="w-full rounded border p-2 tracking-widest" inputMode="numeric" autoComplete="one-time-code" aria-label="Code from your email" placeholder="Code from the email (if you have one)" value={code} onChange={(x) => setCode(x.target.value)} />
           <button type="button" disabled={busy || code.trim().length < 6} onClick={verify} className="w-full rounded bg-primary p-2 text-on-primary disabled:opacity-50">Sign in with code</button>
         </div>
       )}
