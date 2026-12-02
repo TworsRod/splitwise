@@ -5,12 +5,14 @@ import { haptic } from "@/lib/haptics";
 import { CATEGORIES, categoryLabel } from "@/lib/categories";
 import { fmt } from "@/lib/format";
 import { removeFromOutbox } from "@/lib/outbox";
+import { dayBlock, groupByMonth, myPosition } from "@/lib/expenseView";
 import type { CommentRow, ExpenseRow, Member } from "@/lib/types";
 
-export default function ExpenseList({ expenses, allRows, offline, members, comments, meId, cur, tripId, onEdit, onChange }: {
-  expenses: ExpenseRow[]; allRows: ExpenseRow[]; offline: boolean; members: Member[]; comments: CommentRow[]; meId: string; cur: string; tripId: string;
+export default function ExpenseList({ expenses, allRows, offline, members, comments, meId, cur, tripId, settledBefore, onEdit, onChange }: {
+  expenses: ExpenseRow[]; allRows: ExpenseRow[]; offline: boolean; members: Member[]; comments: CommentRow[]; meId: string; cur: string; tripId: string; settledBefore: string | null;
   onEdit: (e: ExpenseRow) => void; onChange: () => void;
 }) {
+  const [showSettled, setShowSettled] = useState(false);
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
   const [who, setWho] = useState("");
@@ -47,8 +49,11 @@ export default function ExpenseList({ expenses, allRows, offline, members, comme
       )}
       {expenses.length === 0 && <div className="rounded-2xl bg-surface p-6 text-center shadow-sm"><p className="font-semibold">No expenses yet</p><p className="mt-1 text-sm opacity-70">Tap Add expense to log the first one.</p></div>}
       {expenses.length > 0 && shown.length === 0 && <p className="text-sm opacity-60">No expenses match.</p>}
-      <ul className="space-y-2">
-        {shown.slice(0, limit).map((x) => x.id.startsWith("pending:") ? (
+      {(() => {
+        const isNew = (x: ExpenseRow) => !settledBefore || x.id.startsWith("pending:") || x.created_at > settledBefore;
+        const recent = shown.filter(isNew);
+        const settled = shown.filter((x) => !isNew(x));
+        const row = (x: ExpenseRow) => x.id.startsWith("pending:") ? (
           <li key={x.id} className="rounded-xl border border-dashed p-3">
             <div className="flex justify-between gap-2">
               <span className="font-medium">{categoryLabel(x.category).split(" ")[0]} {x.description}</span>
@@ -66,10 +71,28 @@ export default function ExpenseList({ expenses, allRows, offline, members, comme
             comments={comments.filter((c) => c.root_id === (x.root_id ?? x.id) && !c.removed_at)}
             paidBy={name(x.paid_by)} onEdit={() => onEdit(x)} onChange={onChange}
             onDeleted={() => { setUndo(x); clearTimeout(timer.current); timer.current = setTimeout(() => setUndo(null), 6000); }} />
-        ))}
-      </ul>
-      {shown.length > limit && (
-        <button className="mt-3 w-full rounded-xl border p-2" onClick={() => setLimit(limit + 30)}>Show more ({shown.length - limit} left)</button>
+        );
+        const groups = (rows: ExpenseRow[]) => groupByMonth(rows).map((g) => (
+          <div key={g.key}>
+            <h3 className="mb-2 mt-4 px-1 text-sm font-semibold opacity-60">{g.label}</h3>
+            <ul className="space-y-2">{g.items.map(row)}</ul>
+          </div>
+        ));
+        return (
+          <>
+            {groups(recent.slice(0, limit))}
+            {settledBefore && expenses.length > 0 && (
+              <div className="mt-5 rounded-2xl border border-dashed p-4 text-center text-sm">
+                <p className="font-medium">All bills before {new Date(settledBefore).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })} have been settled up.</p>
+                {settled.length > 0 && <button className="mt-1 underline" onClick={() => setShowSettled(!showSettled)}>{showSettled ? "Hide settled bills" : `Tap to show ${settled.length} settled bill${settled.length === 1 ? "" : "s"}`}</button>}
+              </div>
+            )}
+            {showSettled && groups(settled)}
+          </>
+        );
+      })()}
+      {shown.filter((x) => !settledBefore || x.id.startsWith("pending:") || x.created_at > settledBefore).length > limit && (
+        <button className="mt-3 w-full rounded-xl border p-2" onClick={() => setLimit(limit + 30)}>Show more</button>
       )}
       {undo && (
         <div role="status" className="fixed inset-x-4 bottom-28 z-40 mx-auto flex max-w-md items-center justify-between rounded-2xl bg-foreground px-4 py-3 text-background shadow-lg">
@@ -115,6 +138,9 @@ function ExpenseCard({ offline, x, cur, versions, tripId, meId, members, comment
   offline: boolean; x: ExpenseRow; versions: ExpenseRow[]; cur: string; tripId: string; meId: string; members: Member[]; comments: CommentRow[];
   paidBy: string; onEdit: () => void; onChange: () => void; onDeleted: () => void;
 }) {
+  const pos = myPosition(x, meId);
+  const day = dayBlock(x.spent_on);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [gone, setGone] = useState(false);
   const [dx, setDx] = useState(0);
   const [drag, setDrag] = useState<{ x: number; y: number; base: number } | null>(null);
@@ -145,15 +171,22 @@ function ExpenseCard({ offline, x, cur, versions, tripId, meId, members, comment
           setDx(Math.max(REVEAL - 30, Math.min(0, drag.base + mx)));
         }}
         onTouchEnd={() => { setDrag(null); const open = dx < REVEAL / 2; if (open && drag && drag.base === 0) haptic(); setDx(open ? REVEAL : 0); }}>
-      <div className="flex justify-between gap-2">
-        <span className="font-medium">{categoryLabel(x.category).split(" ")[0]} {x.description}</span>
-        <span className="shrink-0 font-semibold tabular-nums">{fmt(x.amount_cents, x.currency)}</span>
+      <div role="button" tabIndex={0} aria-expanded={moreOpen} className={`flex cursor-pointer items-center gap-3 ${pos.kind === "none" ? "opacity-60" : ""}`}
+        onClick={() => { if (Math.abs(dx) < 4) setMoreOpen(!moreOpen); else setDx(0); }}
+        onKeyDown={(k) => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); setMoreOpen(!moreOpen); } }}>
+        <div className="w-9 shrink-0 text-center leading-none" aria-hidden><span className="block text-[11px] font-medium uppercase opacity-60">{day.month}</span><span className="block text-xl font-bold">{day.day}</span></div>
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted text-xl" aria-hidden>{categoryLabel(x.category).split(" ")[0]}</span>
+        <div className="min-w-0 flex-1">
+          <p className="line-clamp-2 font-semibold">{x.description}</p>
+          <p className="truncate text-sm opacity-60">{paidBy} paid {fmt(x.amount_cents, x.currency)}{x.currency !== cur && ` (${fmt(x.amount_trip_cents, cur)})`}{x.recurring_id && " · repeats"}</p>
+        </div>
+        <div className="shrink-0 text-right leading-tight">
+          {pos.kind === "none"
+            ? <span className="text-xs">not involved</span>
+            : <><span className={`block text-xs ${pos.kind === "lent" ? "text-positive" : "text-negative"}`}>{pos.kind === "lent" ? "you lent" : "you borrowed"}</span><span className={`font-semibold tabular-nums ${pos.kind === "lent" ? "text-positive" : "text-negative"}`}>{fmt(pos.cents, cur)}</span></>}
+        </div>
       </div>
-      <p className="text-sm opacity-60">
-        {paidBy} paid · {x.spent_on}
-        {x.currency !== cur && ` · ${fmt(x.amount_trip_cents, cur)}`}
-        {x.recurring_id && " · repeats"}
-      </p>
+      {moreOpen && <>
       {x.note && <p className="mt-1 text-sm">{x.note}</p>}
       <div className="mt-2 flex flex-wrap gap-2 text-sm">
         {x.receipt_path && (
@@ -167,6 +200,7 @@ function ExpenseCard({ offline, x, cur, versions, tripId, meId, members, comment
         <button className={btn} onClick={() => setOpen(!open)}>Comments{comments.length ? ` (${comments.length})` : ""}</button>
         {versions.length > 1 && <button className={btn} onClick={() => setShowHistory(!showHistory)}>History ({versions.length})</button>}
       </div>
+      </>}
       {showHistory && (
         <ul className="mt-2 space-y-1 border-t pt-2 text-sm opacity-80">
           {[...versions].sort((a, b) => b.created_at.localeCompare(a.created_at)).map((v) => (

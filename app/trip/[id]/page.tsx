@@ -9,6 +9,8 @@ import { flushOutbox, isNetworkError, loadOutbox, pendingToExpense, type Pending
 import type { CommentRow, ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
 import Account from "../../Account";
 import { setLast } from "@/lib/lastTrip";
+import SummaryStrip from "../../SummaryStrip";
+import { between, settledBefore, summary } from "@/lib/expenseView";
 import PullToRefresh from "../../PullToRefresh";
 import Notifications from "../../Notifications";
 import EmailSignIn from "../../EmailSignIn";
@@ -20,11 +22,12 @@ import Settings from "./Settings";
 import Stats from "./Stats";
 import Sheet from "../../Sheet";
 
-type Tab = "balances" | "expenses" | "stats" | "more";
+type Tab = "balances" | "expenses" | "stats" | "activity" | "more";
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "balances", label: "Balances", icon: "M3 7h18v12H3zM3 7l3-3h12l3 3M16 13h2" },
   { id: "expenses", label: "Expenses", icon: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" },
   { id: "stats", label: "Insights", icon: "M5 20V10M12 20V4M19 20v-7" },
+  { id: "activity", label: "Activity", icon: "M3 12h4l3-8 4 16 3-8h4" },
   { id: "more", label: "More", icon: "M5 12h.01M12 12h.01M19 12h.01" },
 ];
 
@@ -182,6 +185,8 @@ export default function TripPage() {
   ].sort((a, b) => b.at.localeCompare(a.at));
   const fresh = seenAt ? events.filter((e) => !e.mine && e.at > seenAt) : [];
 
+  const sum = summary(plan, meId);
+  const cutoff = settledBefore(plan.length, expenses.length, liveSettlements.map((s) => s.created_at));
   const myBal = meId ? bal[meId] ?? 0 : 0;
   const total = expenses.reduce((a, e) => a + e.amount_trip_cents, 0);
   const people = members.filter((m) => !m.is_placeholder).length;
@@ -194,7 +199,7 @@ export default function TripPage() {
   );
 
   return (
-    <main className="mx-auto max-w-md space-y-4 px-4 pb-40 pt-4">
+    <main className="mx-auto w-full max-w-md space-y-4 px-4 pb-40 pt-4">
       <PullToRefresh onRefresh={load} />
       <header className="flex items-center gap-3">
         <Link aria-label="Back to my trips" href="/" className="grid size-10 shrink-0 place-items-center rounded-full bg-surface text-xl shadow-sm">‹</Link>
@@ -232,7 +237,7 @@ export default function TripPage() {
               <p className="mt-1 text-sm opacity-70">Add the first expense and everyone&apos;s balance will show up here.</p>
             </section>
           ) : (
-            <SettleUp plan={plan} settlements={liveSettlements} members={allMembers} meId={meId} cur={cur} tripId={id} onChange={load} />
+            <><SummaryStrip {...sum} cur={cur} /><SettleUp plan={plan} settlements={liveSettlements} members={allMembers} meId={meId} cur={cur} tripId={id} onChange={load} /></>
           )}
 
           {expenses.length > 0 && (
@@ -243,9 +248,13 @@ export default function TripPage() {
                   <li key={m.id} className="flex items-center gap-3 py-2.5">
                     <span className={`grid size-9 shrink-0 place-items-center rounded-full text-sm font-semibold ${["bg-primary/15", "bg-positive/15", "bg-negative/15", "bg-muted-strong"][i % 4]}`} aria-hidden>{m.name.slice(0, 1).toUpperCase()}</span>
                     <span className="flex-1">{m.name}{m.id === meId && <span className="opacity-60"> (you)</span>}{m.is_placeholder && <span className="text-xs opacity-60"> · not joined yet</span>}</span>
-                    <span className={`tabular-nums ${bal[m.id] < 0 ? "text-negative" : bal[m.id] > 0 ? "text-positive" : "opacity-60"}`}>
-                      {bal[m.id] === 0 ? "settled" : bal[m.id] > 0 ? `is owed ${fmt(bal[m.id], cur)}` : `owes ${fmt(-bal[m.id], cur)}`}
-                    </span>
+                    {(() => {
+                      const d = m.id === meId ? 0 : between(plan, meId, m.id);
+                      if (d > 0) return <span className="text-right tabular-nums text-positive"><span className="block text-xs">owes you</span>{fmt(d, cur)}</span>;
+                      if (d < 0) return <span className="text-right tabular-nums text-negative"><span className="block text-xs">you owe</span>{fmt(-d, cur)}</span>;
+                      const b = bal[m.id];
+                      return <span className="text-right text-sm tabular-nums opacity-60">{b === 0 ? "settled up" : b > 0 ? `is owed ${fmt(b, cur)}` : `owes ${fmt(-b, cur)}`}</span>;
+                    })()}
                   </li>
                 ))}
               </ul>
@@ -255,7 +264,7 @@ export default function TripPage() {
       )}
 
       {tab === "expenses" && (
-        <ExpenseList expenses={expenses} allRows={allExpenses} offline={offline || !!trip.locked_at} members={allMembers} comments={comments} meId={meId} cur={cur} tripId={id}
+        <ExpenseList expenses={expenses} allRows={allExpenses} offline={offline || !!trip.locked_at} members={allMembers} comments={comments} meId={meId} cur={cur} tripId={id} settledBefore={cutoff}
           onEdit={(x) => setForm({ editing: x })} onChange={load} />
       )}
 
@@ -263,15 +272,18 @@ export default function TripPage() {
         <>
           <Stats expenses={expenses} members={allMembers} cur={cur} budget={trip.budget_cents} />
           {expenses.length === 0 && <section className={`${card} text-center text-sm opacity-70`}>Charts show up once there are expenses.</section>}
-          {events.length > 0 && (
-            <section className={card}>
-              <h2 className="mb-2 font-semibold">Activity</h2>
-              <ul className="space-y-1.5 text-sm">
-                {events.slice(0, 15).map((h, i) => <li key={i}><span className="opacity-60">{new Date(h.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span><br />{h.text}</li>)}
-              </ul>
-            </section>
-          )}
         </>
+      )}
+
+      {tab === "activity" && (
+        <section className={card}>
+          <h2 className="mb-3 font-semibold">Activity</h2>
+          {events.length === 0 ? <p className="text-sm opacity-70">Nothing yet. Adds, edits, payments and comments show up here.</p> : (
+            <ul className="space-y-3 text-sm">
+              {events.slice(0, 60).map((h, i) => <li key={i}><span className="text-xs opacity-60">{new Date(h.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span><br />{h.text}</li>)}
+            </ul>
+          )}
+        </section>
       )}
 
       {tab === "more" && (
@@ -299,10 +311,10 @@ export default function TripPage() {
         </>
       )}
 
-      {tab !== "more" && tab !== "stats" && addButton}
+      {(tab === "balances" || tab === "expenses") && addButton}
 
       <nav aria-label="Trip sections" className="fixed inset-x-0 bottom-0 z-30 border-t bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
-        <ul className="mx-auto grid max-w-md grid-cols-4">
+        <ul className="mx-auto grid max-w-md grid-cols-5">
           {TABS.map((t) => (
             <li key={t.id}>
               <button onClick={() => { setTab(t.id); window.scrollTo({ top: 0 }); }} aria-current={tab === t.id ? "page" : undefined}

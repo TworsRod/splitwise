@@ -102,7 +102,7 @@ export default function Home() {
   const [creating, setCreating] = useState(false);
   const field = "mt-1 w-full rounded-xl border bg-input-bg p-3";
   return (
-    <main className="mx-auto max-w-md space-y-5 p-4 pb-24">
+    <main className="mx-auto w-full max-w-md space-y-5 p-4 pb-24">
       <PullToRefresh onRefresh={() => location.reload()} />
       <h1 className="text-3xl font-bold">Trips</h1>
       <Account />

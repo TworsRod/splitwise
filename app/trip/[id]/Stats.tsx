@@ -3,6 +3,17 @@ import { categoryLabel } from "@/lib/categories";
 import { fmt } from "@/lib/format";
 import type { ExpenseRow, Member } from "@/lib/types";
 
+// A ring showing what share of all spending this category is.
+function Ring({ pct }: { pct: number }) {
+  const r = 16, c = 2 * Math.PI * r;
+  return (
+    <svg viewBox="0 0 40 40" className="size-11 shrink-0 -rotate-90" aria-hidden>
+      <circle cx="20" cy="20" r={r} fill="none" strokeWidth="5" className="stroke-muted-strong" />
+      <circle cx="20" cy="20" r={r} fill="none" strokeWidth="5" strokeLinecap="round" className="stroke-primary" strokeDasharray={`${(pct / 100) * c} ${c}`} />
+    </svg>
+  );
+}
+
 function Bars({ rows, cur }: { rows: [string, number][]; cur: string }) {
   const max = Math.max(1, ...rows.map(([, v]) => v));
   return (
@@ -33,8 +44,28 @@ export default function Stats({ expenses, members, cur, budget }: { expenses: Ex
             <div className="h-2 rounded-xl bg-muted-strong"><div className={`h-2 rounded ${s.total > budget ? "bg-negative" : "bg-primary"}`} style={{ width: `${Math.min(100, (s.total / budget) * 100)}%` }} /></div>
           </div>
         )}
-        <div className="rounded-2xl bg-surface p-4 shadow-sm"><h3 className="mb-2 font-semibold">By category</h3>
-          <Bars cur={cur} rows={Object.entries(s.byCategory).sort((a, b) => b[1] - a[1]).map(([k, v]) => [categoryLabel(k), v])} /></div>
+        <div className="space-y-2">
+          <h3 className="px-1 font-semibold">By category</h3>
+          {Object.entries(s.byCategory).sort((a, b) => b[1] - a[1]).map(([k, v]) => {
+            const items = expenses.filter((x) => x.category === k).sort((a, b) => b.spent_on.localeCompare(a.spent_on));
+            const pct = s.total ? Math.round((v / s.total) * 100) : 0;
+            return (
+              <details key={k} className="group rounded-2xl bg-surface p-4 shadow-sm">
+                <summary className="flex cursor-pointer list-none items-center gap-3">
+                  <Ring pct={pct} />
+                  <span className="min-w-0 flex-1"><span className="block font-semibold">{categoryLabel(k)}</span><span className="block text-xs opacity-60">{pct}% · {items.length} expense{items.length === 1 ? "" : "s"}</span></span>
+                  <span className="font-semibold tabular-nums">{fmt(v, cur)}</span>
+                  <span className="opacity-40 transition-transform group-open:rotate-90" aria-hidden>›</span>
+                </summary>
+                <ul className="mt-3 divide-y divide-line border-t">
+                  {items.map((x) => (
+                    <li key={x.id} className="flex justify-between gap-2 py-2"><span className="min-w-0 truncate">{x.description}<span className="opacity-60"> · {x.spent_on}</span></span><span className="shrink-0 tabular-nums">{fmt(x.amount_trip_cents, cur)}</span></li>
+                  ))}
+                </ul>
+              </details>
+            );
+          })}
+        </div>
         <div className="rounded-2xl bg-surface p-4 shadow-sm"><h3 className="mb-2 font-semibold">Each person&apos;s share of the costs</h3>
           <Bars cur={cur} rows={members.map((m) => [m.name, s.share[m.id] ?? 0] as [string, number]).sort((a, b) => b[1] - a[1])} /></div>
         <div className="rounded-2xl bg-surface p-4 shadow-sm"><h3 className="mb-2 font-semibold">Paid out of pocket</h3>

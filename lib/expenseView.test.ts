@@ -1,0 +1,31 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { between, dayBlock, groupByMonth, myPosition, settledBefore, summary } from "./expenseView.ts";
+
+const e = (paid_by: string, total: number, shares: Record<string, number>, spent_on = "2026-12-02") =>
+  ({ paid_by, amount_trip_cents: total, spent_on, expense_shares: Object.entries(shares).map(([member_id, cents]) => ({ member_id, cents })) });
+
+test("lent, borrowed, not involved", () => {
+  assert.deepEqual(myPosition(e("me", 3000, { me: 1000, a: 2000 }), "me"), { kind: "lent", cents: 2000 });
+  assert.deepEqual(myPosition(e("a", 3000, { me: 1000, a: 2000 }), "me"), { kind: "borrowed", cents: 1000 });
+  assert.equal(myPosition(e("a", 3000, { a: 1500, b: 1500 }), "me").kind, "none");
+  assert.equal(myPosition(e("me", 3000, { me: 3000 }), "me").kind, "none");
+});
+test("groups newest month first and labels the day block", () => {
+  const g = groupByMonth([e("a", 1, {}, "2026-11-30"), e("a", 1, {}, "2026-12-02"), e("a", 1, {}, "2026-12-05")]);
+  assert.deepEqual(g.map((x) => [x.label, x.items.length]), [["December 2026", 2], ["November 2026", 1]]);
+  assert.equal(g[0].items[0].spent_on, "2026-12-05");
+  assert.deepEqual(dayBlock("2026-12-02"), { month: "Dec", day: "2" });
+});
+test("summary and per-person balance", () => {
+  const plan = [{ from: "me", to: "a", cents: 500 }, { from: "b", to: "me", cents: 1200 }];
+  assert.deepEqual(summary(plan, "me"), { owe: 500, owed: 1200, net: 700 });
+  assert.equal(between(plan, "me", "a"), -500);
+  assert.equal(between(plan, "me", "b"), 1200);
+  assert.equal(between(plan, "me", "c"), 0);
+});
+test("settled-up cutoff only when square after payments", () => {
+  assert.equal(settledBefore(0, 3, ["2026-12-01T10:00", "2026-12-03T09:00"]), "2026-12-03T09:00");
+  assert.equal(settledBefore(1, 3, ["2026-12-01"]), null);
+  assert.equal(settledBefore(0, 3, []), null);
+});
