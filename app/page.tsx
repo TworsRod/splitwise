@@ -52,6 +52,7 @@ export default function Home() {
   const [name, setName] = useState("");
   const [currency, setCurrency] = useState("SGD");
   const [me, setMe] = useState("");
+  const [local, setLocal] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const { ready } = useAuth();
@@ -77,6 +78,7 @@ export default function Home() {
       if (error) throw error;
       localStorage.setItem("myName", me);
       const t = await supabase.from("trips").select("id").eq("invite_code", data).single();
+      if (local.length === 3) await supabase.rpc("set_local_currency", { p_trip: t.data!.id, p_currency: local });
       router.push(`/trip/${t.data!.id}`);
     } catch (err) {
       setError((err as Error).message);
@@ -121,6 +123,10 @@ export default function Home() {
         </label>
         <label className="block text-sm">Home currency (3 letters, e.g. SGD)
           <input className="w-full rounded border p-2 uppercase" required maxLength={3} minLength={3} value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} />
+        </label>
+        <label className="block text-sm">Destination currency (optional, e.g. VND)
+          <input className="w-full rounded border p-2 uppercase" maxLength={3} value={local} onChange={(e) => setLocal(e.target.value.toUpperCase())} />
+          <span className="text-xs opacity-60">New expenses start in this currency. Balances stay in your home currency.</span>
         </label>
         <button disabled={busy} className="w-full rounded bg-primary p-2 text-on-primary disabled:opacity-50">Create trip</button>
       </form>}

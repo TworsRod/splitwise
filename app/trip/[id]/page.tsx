@@ -84,7 +84,7 @@ export default function TripPage() {
       if (flushed.needsSignIn) setNotice("Some expenses are waiting on this phone. Sign in with your email below and they'll be sent.");
       if (flushed.rejected.length) setNotice(`Couldn't save: ${flushed.rejected.join("; ")}`);
       setPending(loadOutbox(localStorage, id));
-      const t = await supabase.from("trips").select("name,currency,invite_code,archived_at,budget_cents").eq("id", id).single();
+      const t = await supabase.from("trips").select("name,currency,invite_code,archived_at,budget_cents,local_currency").eq("id", id).single();
       if (t.error) throw new Error(t.error.message);
       if (!caught.current && !user.is_anonymous) { caught.current = true; await supabase.rpc("catch_up_recurring", { p_trip: id }); }
       const [m, e, st, c, r] = await Promise.all([
@@ -186,7 +186,7 @@ export default function TripPage() {
       )}
 
       {anon ? null : form ? (
-        <ExpenseForm key={form.editing?.id ?? "new"} tripId={id} tripCurrency={cur} members={members} meId={meId}
+        <ExpenseForm key={form.editing?.id ?? "new"} tripId={id} tripCurrency={cur} localCurrency={trip.local_currency} members={members} meId={meId}
           editing={form.editing} onDone={() => { setForm(null); load(); }} />
       ) : (
         <div className="fixed inset-x-0 bottom-0 z-10 border-t bg-surface/95 p-3 backdrop-blur">

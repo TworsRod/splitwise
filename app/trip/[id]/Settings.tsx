@@ -14,6 +14,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
   const router = useRouter();
   const [name, setName] = useState(trip.name);
   const [currency, setCurrency] = useState(trip.currency);
+  const [local, setLocal] = useState(trip.local_currency ?? "");
   const [budget, setBudget] = useState(trip.budget_cents ? String(trip.budget_cents / 10 ** digits(trip.currency)) : "");
   const me = allMembers.find((m) => m.id === meId);
   const [paynow, setPaynow] = useState(me?.paynow ?? "");
@@ -54,6 +55,13 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
     <details className="rounded border p-3 text-sm">
       <summary className="cursor-pointer font-semibold">Trip settings and people</summary>
       <div className="mt-3 space-y-5">
+        <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("set_local_currency", { p_trip: tripId, p_currency: local })); }}>
+          <h3 className="font-medium">Destination currency</h3>
+          <input className={`${input} uppercase`} maxLength={3} aria-label="Destination currency" placeholder="e.g. VND (optional)" value={local} onChange={(e) => setLocal(e.target.value.toUpperCase())} />
+          <p className="opacity-60">New expenses start in this currency. Balances and settling up stay in {trip.currency}.</p>
+          <button className={btn}>Save</button>
+        </form>
+
         <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("update_trip", { p_trip: tripId, p_name: name, p_currency: currency })); }}>
           <h3 className="font-medium">Trip</h3>
           <input className={input} required maxLength={80} aria-label="Trip name" value={name} onChange={(e) => setName(e.target.value)} />

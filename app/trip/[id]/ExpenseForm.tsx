@@ -24,15 +24,15 @@ const MODES = [
 type ItemRow = { name: string; amount: string; people: Record<string, boolean> };
 type Saved = { items: { name: string; cents: number; people: string[] }[]; tax: number; tip: number };
 
-export default function ExpenseForm({ tripId, tripCurrency, members, meId, editing, onDone }: {
-  tripId: string; tripCurrency: string; members: Member[]; meId: string;
+export default function ExpenseForm({ tripId, tripCurrency, localCurrency, members, meId, editing, onDone }: {
+  tripId: string; tripCurrency: string; localCurrency: string | null; members: Member[]; meId: string;
   editing: ExpenseRow | null; onDone: () => void;
 }) {
   const e = editing;
   const [desc, setDesc] = useState(e?.description ?? "");
   const [amount, setAmount] = useState(e ? String(e.amount_cents / 10 ** digits(e.currency)) : "");
-  const [currency, setCurrency] = useState(e?.currency ?? tripCurrency);
-  const [rate, setRate] = useState(e ? String(e.rate) : "1");
+  const [currency, setCurrency] = useState(e?.currency ?? localCurrency ?? tripCurrency);
+  const [rate, setRate] = useState(e ? String(e.rate) : (localCurrency ?? tripCurrency) === tripCurrency ? "1" : ""); // empty until the live rate arrives, so a foreign amount is never saved at 1:1
   const mem = useMemo(() => loadDefaults(tripId), [tripId]);
   const [spentOn, setSpentOn] = useState(e?.spent_on ?? new Date().toISOString().slice(0, 10));
   const [paidBy, setPaidBy] = useState(e?.paid_by ?? (members.some((m) => m.id === mem.paidBy) ? mem.paidBy! : meId));
@@ -78,6 +78,8 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
   useEffect(() => {
     if (currency.length !== 3 || (editing && currency === editing.currency && spentOn === editing.spent_on)) return;
     let live = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the rate while the new one loads
+    setRate(currency === tripCurrency ? "1" : "");
     fetchRate(currency, tripCurrency, spentOn).then((r) => live && r && setRate(String(r)));
     return () => { live = false; };
   }, [currency, tripCurrency, editing, spentOn]);
