@@ -6,6 +6,7 @@ import { convertMinor, digits, fetchRate, toMinor } from "@/lib/format";
 import { shrinkImage } from "@/lib/image";
 import { CATEGORIES } from "@/lib/categories";
 import type { ExpenseRow, Member } from "@/lib/types";
+import { parseReceipt } from "@/lib/receiptParse";
 import { addToOutbox, isNetworkError } from "@/lib/outbox";
 
 const loadDefaults = (tripId: string): { paidBy?: string; who?: string[] } => {
@@ -43,6 +44,22 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
       ? saved.items.map((i) => ({ name: i.name, amount: String(i.cents / 10 ** digits(e!.currency)), people: Object.fromEntries(members.map((m) => [m.id, i.people.includes(m.id)])) }))
       : [blank()],
   );
+  const [scanning, setScanning] = useState(false);
+  const [scanMsg, setScanMsg] = useState("");
+  // Reads a receipt photo on this phone (nothing is uploaded). The reader is loaded only when someone taps scan.
+  async function scan(f: File) {
+    setScanning(true); setScanMsg("Reading the receipt… the first time this downloads the reader (about 10 MB).");
+    try {
+      const { recognize } = await import("tesseract.js");
+      const { data } = await recognize(await shrinkImage(f), "eng");
+      const r = parseReceipt(data.text);
+      if (r.items.length === 0) { setScanMsg("Couldn't find any prices. Try a flatter, brighter photo, or type the items in."); return; }
+      setRows(r.items.map((i) => ({ ...blank(), name: i.name, amount: i.amount })));
+      if (r.tax) setTax(r.tax);
+      setScanMsg(`Found ${r.items.length} items. Check each one against the receipt before saving.`);
+    } catch { setScanMsg("Scanning didn't work (it needs a connection the first time). You can still type the items in."); }
+    finally { setScanning(false); }
+  }
   const [tax, setTax] = useState(saved && saved.tax ? String(saved.tax / 10 ** digits(e!.currency)) : "");
   const [tip, setTip] = useState(saved && saved.tip ? String(saved.tip / 10 ** digits(e!.currency)) : "");
   const [inc, setInc] = useState<Record<string, boolean>>(
@@ -193,6 +210,12 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
       </label>
       {mode === "itemised" && (
         <div className="space-y-2">
+          <label className="block rounded border border-dashed p-2 text-center text-sm">
+            {scanning ? "Reading…" : "📷 Scan a receipt (beta)"}
+            <input type="file" accept="image/*" capture="environment" className="sr-only" disabled={scanning}
+              onChange={(x) => { const f = x.target.files?.[0]; x.target.value = ""; if (f) scan(f); }} />
+          </label>
+          {scanMsg && <p role="status" className="text-xs opacity-70">{scanMsg}</p>}
           {rows.map((row, i) => (
             <div key={i} className="space-y-1 rounded border p-2">
               <div className="flex gap-2">
