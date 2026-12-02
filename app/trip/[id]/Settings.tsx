@@ -95,13 +95,13 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
           </form>
         )}
 
-        <div className={`${card} space-y-2`}>
-          <h3 className="font-semibold">People</h3>
-          <ul className="space-y-2">
+        <details className={card}>
+          <summary className="cursor-pointer font-semibold">People ({members.length})</summary>
+          <ul className="mt-2 space-y-2">
             {members.map((m) => <PersonRow key={m.id} m={m} isMe={m.id === meId} run={run} />)}
           </ul>
-          <p className="opacity-60">Removing someone hides them and, if they had joined, ends their access. They need a zero balance first.</p>
-        </div>
+          <p className="mt-2 opacity-60">Removing someone hides them and, if they had joined, ends their access. They need a zero balance first.</p>
+        </details>
 
         {recurring.filter((r) => !r.stopped_at).length > 0 && (
           <div className="space-y-2">

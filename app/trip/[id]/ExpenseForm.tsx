@@ -96,6 +96,10 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
   const optMinor = (t: string) => (t.trim() === "" ? 0 : toMinor(t, currency));
   const itemisedTotal = itemMinor + (optMinor(tax) ?? 0) + (optMinor(tip) ?? 0);
 
+  const [saved2, setSaved2] = useState(false);
+  // a green "Saved" moment on the button before the sheet closes
+  const finish = () => { setSaved2(true); setTimeout(onDone, 450); };
+
   async function submit(ev: React.FormEvent) {
     ev.preventDefault();
     setErr("");
@@ -149,7 +153,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
       addToOutbox(localStorage, { ref, tripId, queuedAt: new Date().toISOString(), args });
       saveDefaults(tripId, { paidBy, who: who.map((m) => m.id), mode: itemised ? undefined : mode });
       setBusy(false);
-      return onDone();
+      return finish();
     }
     let res: { data: string | null; error: { message: string } | null };
     try { res = await supabase.rpc("save_expense_v3", { ...args, p_ref: ref }); } catch (x) { res = { data: null, error: { message: (x as Error).message } }; }
@@ -160,7 +164,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
       addToOutbox(localStorage, { ref, tripId, queuedAt: new Date().toISOString(), args });
       saveDefaults(tripId, { paidBy, who: who.map((m) => m.id), mode: itemised ? undefined : mode });
       setBusy(false);
-      return onDone();
+      return finish();
     }
     if (error) { setBusy(false); return setErr(error.message); }
     try {
@@ -181,7 +185,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
     }
     saveDefaults(tripId, { paidBy, who: who.map((m) => m.id), mode: itemised ? undefined : mode });
     setBusy(false);
-    onDone();
+    finish();
   }
 
   const input = "w-full rounded-xl border bg-input-bg p-3";
@@ -226,6 +230,17 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
               : <input className="min-w-0 flex-1 rounded-xl border bg-input-bg p-3 text-3xl font-bold tabular-nums" inputMode="none" placeholder="0.00" aria-label="Amount" value={amount} onChange={(x) => setAmount(x.target.value)} />}
             <CurrencyPicker label="Currency" value={currency} onChange={setCurrency} pinned={[localCurrency ?? "", tripCurrency].filter(Boolean)} />
           </div>
+          {!itemised && Number(rate) > 0 && (
+            <div className="flex gap-2 overflow-x-auto" role="group" aria-label="Quick amounts">
+              {[5, 10, 20, 50].map((v) => {
+                const raw = currency === tripCurrency ? v : v / Number(rate);
+                const mag = 10 ** Math.floor(Math.log10(raw));
+                const n = Math.max(digits(currency) === 0 ? 1 : 0.01, Math.round(raw / mag) * mag); // one significant figure, e.g. 100000 dong
+                const txt = String(Number(n.toFixed(digits(currency))));
+                return <button type="button" key={v} onClick={() => setAmount(txt)} className="min-h-[40px] shrink-0 rounded-full border bg-input-bg px-4 text-sm font-medium tabular-nums">{txt}</button>;
+              })}
+            </div>
+          )}
           {!itemised && (
             <div className="grid grid-cols-3 gap-2" role="group" aria-label="Number pad">
               {["1", "2", "3", "4", "5", "6", "7", "8", "9", digits(currency) ? "." : "", "0", "⌫"].map((k, i) => k
@@ -351,7 +366,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
         {step > 0 && <button type="button" className="min-h-[48px] rounded-xl border px-5 font-medium" onClick={() => { setErr(""); setStep(step - 1); }}>Back</button>}
         {step < 2
           ? <button key="next" type="button" className="min-h-[48px] flex-1 rounded-xl bg-primary font-semibold text-on-primary" onClick={next}>Next</button>
-          : <button key="save" data-haptic="strong" disabled={busy} className="min-h-[48px] flex-1 rounded-xl bg-primary font-semibold text-on-primary disabled:opacity-50">{busy ? "Saving…" : e ? "Save changes" : "Save expense"}</button>}
+          : <button key="save" data-haptic="strong" disabled={busy || saved2} className={`min-h-[48px] flex-1 rounded-xl ${saved2 ? "bg-positive" : "bg-primary"} font-semibold text-on-primary ${saved2 ? "" : "disabled:opacity-50"}`}>{saved2 ? "Saved ✓" : busy ? "Saving…" : e ? "Save changes" : "Save expense"}</button>}
       </div>
     </form>
   );
