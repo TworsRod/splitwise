@@ -38,8 +38,8 @@ export function balances(members: string[], expenses: Expense[], settlements: Se
   return bal;
 }
 
-/** Few payments to clear everyone: repeatedly match the biggest debtor with the biggest creditor. */
-export function settleUp(bal: Record<string, number>): Settlement[] {
+/** Quick fallback: match the biggest debtor with the biggest creditor. Not always the fewest payments. */
+export function settleUpGreedy(bal: Record<string, number>): Settlement[] {
   const b = { ...bal };
   const out: Settlement[] = [];
   for (;;) {
@@ -52,6 +52,54 @@ export function settleUp(bal: Record<string, number>): Settlement[] {
     b[debtor] += cents;
     b[creditor] -= cents;
   }
+}
+
+/**
+ * The fewest payments that clear everyone. A group of k people whose balances add to zero among
+ * themselves can settle in k-1 payments, so the fewest payments means splitting everyone into as
+ * many such independent groups as possible. We find that split exactly (bitmask search), which is
+ * fast for the group sizes of a holiday (up to 16 people with a non-zero balance); bigger groups
+ * fall back to the quick greedy method.
+ */
+export function settleUp(bal: Record<string, number>): Settlement[] {
+  const ids = Object.keys(bal).filter((id) => bal[id] !== 0);
+  const n = ids.length;
+  if (n === 0) return [];
+  if (n > 16) return settleUpGreedy(bal);
+
+  const full = (1 << n) - 1;
+  const sum = new Array<number>(full + 1).fill(0); // sum[mask] = total balance of the people in mask
+  for (let m = 1; m <= full; m++) {
+    const low = 31 - Math.clz32(m & -m);
+    sum[m] = sum[m & (m - 1)] + bal[ids[low]];
+  }
+  // best[m] = most zero-sum groups the people in m can be split into (-1 = impossible, i.e. m doesn't sum to 0)
+  const best = new Array<number>(full + 1).fill(-1);
+  const pick = new Array<number>(full + 1).fill(0); // the group containing m's lowest person, in the best split
+  best[0] = 0;
+  for (let m = 1; m <= full; m++) {
+    if (sum[m] !== 0) continue;
+    const lowBit = m & -m;
+    const rest = m ^ lowBit;
+    // choose the group that contains the lowest person: lowBit plus any subset of the rest
+    for (let sub = rest; ; sub = (sub - 1) & rest) {
+      const group = sub | lowBit;
+      if (sum[group] === 0 && best[m ^ group] >= 0 && best[m ^ group] + 1 > best[m]) {
+        best[m] = best[m ^ group] + 1;
+        pick[m] = group;
+      }
+      if (sub === 0) break;
+    }
+  }
+
+  const out: Settlement[] = [];
+  for (let m = full; m > 0; m ^= pick[m]) {
+    const group = pick[m];
+    const part: Record<string, number> = {};
+    ids.forEach((id, i) => { if (group & (1 << i)) part[id] = bal[id]; });
+    out.push(...settleUpGreedy(part)); // within a group greedy always needs exactly (size - 1) payments
+  }
+  return out;
 }
 
 export type Item = { cents: number; people: string[] };

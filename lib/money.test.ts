@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { splitEqual, splitByWeights, convert, balances, settleUp, itemSubtotals, type Expense } from "./money.ts";
+import { splitEqual, splitByWeights, convert, balances, settleUp, settleUpGreedy, itemSubtotals, type Expense } from "./money.ts";
 
 test("10.00 three ways = 334/333/333", () => {
   assert.deepEqual(splitEqual(1000, 3), [334, 333, 333]);
@@ -49,4 +49,47 @@ test("itemised bill: shared items split, tax and tip follow each person's subtot
   const [a, b, c] = splitByWeights(5450, [sub.A, sub.B, sub.C]);
   assert.equal(a + b + c, 5450);
   assert.equal(c, 0);
+});
+
+// independent brute force: fewest payments = people with a balance minus the most zero-sum groups they can form
+function bruteMinPayments(vals: number[]): number {
+  const v = vals.filter((x) => x !== 0);
+  let best = 0;
+  const groups: number[] = [];
+  (function place(i: number) {
+    if (i === v.length) {
+      if (groups.every((g) => g === 0)) best = Math.max(best, groups.length);
+      return;
+    }
+    for (let g = 0; g < groups.length; g++) { groups[g] += v[i]; place(i + 1); groups[g] -= v[i]; }
+    groups.push(v[i]); place(i + 1); groups.pop();
+  })(0);
+  return v.length - best;
+}
+
+test("settle-up uses the fewest payments, beating the quick method", () => {
+  const bal = { p0: 600, p1: -500, p2: 100, p3: -400, p4: -600, p5: 800 };
+  const pay = settleUp(bal);
+  assert.equal(pay.length, 4);
+  assert.equal(settleUpGreedy(bal).length, 5);
+  const left: Record<string, number> = { ...bal };
+  for (const p of pay) { left[p.from] += p.cents; left[p.to] -= p.cents; }
+  assert.deepEqual(Object.values(left).filter((x) => x !== 0), []);
+});
+
+test("settle-up matches the brute-force minimum on random groups", () => {
+  let seed = 42;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  for (let t = 0; t < 300; t++) {
+    const n = 2 + Math.floor(rnd() * 6);
+    const v: number[] = [];
+    for (let i = 0; i < n - 1; i++) v.push(Math.round((rnd() - 0.5) * 20));
+    v.push(-v.reduce((a, b) => a + b, 0));
+    const bal = Object.fromEntries(v.map((x, i) => ["p" + i, x]));
+    const pay = settleUp(bal);
+    const left: Record<string, number> = { ...bal };
+    for (const p of pay) { assert.ok(p.cents > 0); left[p.from] += p.cents; left[p.to] -= p.cents; }
+    assert.ok(Object.values(left).every((x) => x === 0), "everyone ends at zero");
+    assert.equal(pay.length, bruteMinPayments(v), JSON.stringify(v));
+  }
 });
