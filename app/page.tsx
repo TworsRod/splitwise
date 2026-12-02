@@ -6,7 +6,8 @@ import { supabase, ensureSignedIn } from "@/lib/supabase";
 import { useAuth } from "./EmailSignIn";
 import PullToRefresh from "./PullToRefresh";
 import Account from "./Account";
-import Overview from "./Overview";
+import { useTripBalances } from "./useTripBalances";
+import { fmt } from "@/lib/format";
 import Sheet from "./Sheet";
 import { getLast, isLaunch, resumeTarget, setLast } from "@/lib/lastTrip";
 import CurrencyPicker from "./CurrencyPicker";
@@ -63,6 +64,7 @@ export default function Home() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const { ready } = useAuth();
+  const bal = useTripBalances();
 
   useEffect(() => {
     ensureSignedIn()
@@ -106,15 +108,18 @@ export default function Home() {
       <PullToRefresh onRefresh={() => location.reload()} />
       <h1 className="text-3xl font-bold">Trips</h1>
       <Account />
-      <Overview />
       {active.length > 0 && (
         <ul className="space-y-2">
           {active.map((t) => (
             <li key={t.id}>
               <Link className="flex min-h-[64px] items-center gap-3 rounded-2xl bg-surface p-4 shadow-sm" href={`/trip/${t.id}`}>
                 <span className="grid size-10 place-items-center rounded-full bg-primary text-lg font-bold text-on-primary" aria-hidden>{t.name.trim().charAt(0).toUpperCase()}</span>
-                <span className="flex-1 font-semibold">{t.name}</span>
-                <span className="text-sm opacity-60">{t.currency}</span>
+                <span className="min-w-0 flex-1 truncate font-semibold">{t.name}</span>
+                <span className="text-right text-sm tabular-nums">
+                  {bal[t.id] === undefined ? <span className="opacity-60">{t.currency}</span>
+                    : bal[t.id] === 0 ? <span className="opacity-60">Settled up</span>
+                    : <span className={bal[t.id] > 0 ? "text-positive" : "text-negative"}><span className="block text-xs">{bal[t.id] > 0 ? "you're owed" : "you owe"}</span>{fmt(Math.abs(bal[t.id]), t.currency)}</span>}
+                </span>
                 <span className="opacity-40" aria-hidden>›</span>
               </Link>
             </li>
