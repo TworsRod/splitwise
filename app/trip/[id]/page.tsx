@@ -71,7 +71,7 @@ export default function TripPage() {
   const [recurring, setRecurring] = useState<RecurringRow[]>([]);
   const [meId, setMeId] = useState("");
   const [myUid, setMyUid] = useState("");
-  const [form, setForm] = useState<{ editing: ExpenseRow | null } | null>(null);
+  const [form, setForm] = useState<{ editing: ExpenseRow | null; duplicate?: boolean } | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [showQr, setShowQr] = useState(false);
@@ -198,7 +198,12 @@ export default function TripPage() {
   const events: Ev[] = [
     ...allExpenses.flatMap((x): Ev[] => [
       { at: x.created_at, text: `${whoUid(x.created_by)} added "${x.description}"`, mine: x.created_by === myUid },
-      ...(x.deleted_at ? [{ at: x.deleted_at, text: `"${x.description}" was removed or edited`, mine: false }] : []),
+      ...(x.deleted_at ? [(() => {
+        // an edit leaves the old version deleted and a newer one in the same family; with no newer one it was deleted
+        const fam = x.root_id ?? x.id;
+        const next = allExpenses.filter((y) => y.id !== x.id && (y.root_id ?? y.id) === fam && y.created_at >= x.created_at).sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
+        return next ? { at: x.deleted_at, text: `${whoUid(next.created_by)} edited "${x.description}"`, mine: next.created_by === myUid } : { at: x.deleted_at, text: `"${x.description}" was removed`, mine: false };
+      })()] : []),
     ]),
     ...settlements.map((s): Ev => ({ at: s.created_at, text: `${nameOf(s.from_member)} paid ${nameOf(s.to_member)} ${fmt(s.cents, cur)}`, mine: s.from_member === meId })),
     ...comments.map((c): Ev => ({ at: c.created_at, text: `${nameOf(c.member_id)} commented: "${c.body}"`, mine: c.member_id === meId })),
@@ -285,7 +290,7 @@ export default function TripPage() {
 
       {tab === "expenses" && (
         <ExpenseList expenses={expenses} allRows={allExpenses} offline={offline || !!trip.locked_at} members={allMembers} comments={comments} meId={meId} cur={cur} tripId={id} settledBefore={cutoff}
-          onEdit={(x) => setForm({ editing: x })} onChange={load} />
+          onEdit={(x) => setForm({ editing: x })} onDuplicate={(x) => setForm({ editing: x, duplicate: true })} onChange={load} />
       )}
 
       {tab === "stats" && (
@@ -348,9 +353,9 @@ export default function TripPage() {
       </nav>
 
       {form && (
-        <Sheet title={form.editing ? "Edit expense" : "Add expense"} onClose={() => setForm(null)} tall>
-          <ExpenseForm key={form.editing?.id ?? "new"} tripId={id} tripCurrency={cur} localCurrency={trip.local_currency} members={members} meId={meId}
-            editing={form.editing} history={allExpenses} onDone={() => { setForm(null); load(); }} />
+        <Sheet title={form.duplicate ? "Duplicate expense" : form.editing ? "Edit expense" : "Add expense"} onClose={() => setForm(null)} tall>
+          <ExpenseForm key={`${form.duplicate ? "dup:" : ""}${form.editing?.id ?? "new"}`} tripId={id} tripCurrency={cur} localCurrency={trip.local_currency} members={members} meId={meId}
+            editing={form.editing} duplicate={form.duplicate} history={allExpenses} onDone={() => { setForm(null); load(); }} />
         </Sheet>
       )}
     </main>

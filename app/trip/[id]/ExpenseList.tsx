@@ -1,51 +1,70 @@
 "use client";
 import Hint from "../../Hint";
+import { changes } from "@/lib/changes";
 import { useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { haptic } from "@/lib/haptics";
 import { CATEGORIES, categoryLabel } from "@/lib/categories";
 import { fmt } from "@/lib/format";
+import { activeCount, filterExpenses, noFilters, type Filters } from "@/lib/filter";
 import { removeFromOutbox } from "@/lib/outbox";
 import { dayBlock, groupByMonth, myPosition } from "@/lib/expenseView";
 import type { CommentRow, ExpenseRow, Member } from "@/lib/types";
 
-export default function ExpenseList({ expenses, allRows, offline, members, comments, meId, cur, tripId, settledBefore, onEdit, onChange }: {
+export default function ExpenseList({ expenses, allRows, offline, members, comments, meId, cur, tripId, settledBefore, onEdit, onDuplicate, onChange }: {
   expenses: ExpenseRow[]; allRows: ExpenseRow[]; offline: boolean; members: Member[]; comments: CommentRow[]; meId: string; cur: string; tripId: string; settledBefore: string | null;
-  onEdit: (e: ExpenseRow) => void; onChange: () => void;
+  onEdit: (e: ExpenseRow) => void; onDuplicate: (e: ExpenseRow) => void; onChange: () => void;
 }) {
   const [showSettled, setShowSettled] = useState(false);
-  const [q, setQ] = useState("");
-  const [cat, setCat] = useState("");
-  const [who, setWho] = useState("");
+  const [f, setF] = useState<Filters>(noFilters);
+  const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setF((x) => ({ ...x, [k]: v }));
   const [limit, setLimit] = useState(30);
   const [undo, setUndo] = useState<ExpenseRow | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? "?";
 
-  const shown = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return expenses.filter((e) =>
-      (!cat || e.category === cat) &&
-      (!who || e.paid_by === who || e.expense_shares.some((x) => x.member_id === who)) &&
-      (!s || `${e.description} ${e.note ?? ""} ${name(e.paid_by)} ${e.currency}`.toLowerCase().includes(s)));
+  const shown = useMemo(
+    () => filterExpenses(expenses, f, { meId, cur, name }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- name() only reads members
-  }, [expenses, q, cat, who, members]);
+    [expenses, f, members, meId, cur]);
 
   return (
     <section>
-            {expenses.length > 3 && (
+      {expenses.length > 3 && (
         <div className="mb-3 space-y-2">
-          <input className="w-full rounded-xl border bg-input-bg p-3" type="search" placeholder="Search expenses" aria-label="Search expenses" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="w-full rounded-xl border bg-input-bg p-3" type="search" placeholder="Search expenses" aria-label="Search expenses" value={f.q} onChange={(e) => set("q", e.target.value)} />
           <div className="flex gap-2">
-            <select className="w-1/2 rounded-xl border p-2" aria-label="Category" value={cat} onChange={(e) => setCat(e.target.value)}>
+            <select className="w-1/2 rounded-xl border p-2" aria-label="Category" value={f.cat} onChange={(e) => set("cat", e.target.value)}>
               <option value="">All categories</option>
               {CATEGORIES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
-            <select className="w-1/2 rounded-xl border p-2" aria-label="Person" value={who} onChange={(e) => setWho(e.target.value)}>
+            <select className="w-1/2 rounded-xl border p-2" aria-label="Person" value={f.who} onChange={(e) => set("who", e.target.value)}>
               <option value="">Everyone</option>
               {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
             </select>
           </div>
+          <details className="rounded-xl border bg-surface px-3 text-sm">
+            <summary className="font-medium">More filters{activeCount({ ...f, q: "", cat: "", who: "" }) > 0 ? ` (${activeCount({ ...f, q: "", cat: "", who: "" })} on)` : ""}</summary>
+            <div className="space-y-3 pb-3 pt-1">
+              <div className="flex gap-2">
+                <label className="flex-1">From<input type="date" className="mt-1 w-full rounded-xl border bg-input-bg p-2" value={f.from} onChange={(e) => set("from", e.target.value)} /></label>
+                <label className="flex-1">To<input type="date" className="mt-1 w-full rounded-xl border bg-input-bg p-2" value={f.to} onChange={(e) => set("to", e.target.value)} /></label>
+              </div>
+              <div className="flex gap-2">
+                <label className="flex-1">Smallest ({cur})<input inputMode="decimal" className="mt-1 w-full rounded-xl border bg-input-bg p-2" value={f.min} onChange={(e) => set("min", e.target.value)} /></label>
+                <label className="flex-1">Biggest ({cur})<input inputMode="decimal" className="mt-1 w-full rounded-xl border bg-input-bg p-2" value={f.max} onChange={(e) => set("max", e.target.value)} /></label>
+              </div>
+              <div className="flex items-center gap-2">
+                <button type="button" aria-pressed={f.mine} className={`min-h-[44px] rounded-full border px-4 ${f.mine ? "border-primary bg-primary text-on-primary" : "bg-input-bg"}`} onClick={() => set("mine", !f.mine)}>Paid by me</button>
+                <label className="ml-auto flex items-center gap-2">Sort
+                  <select className="rounded-xl border p-2" aria-label="Sort" value={f.sort} onChange={(e) => set("sort", e.target.value as Filters["sort"])}>
+                    <option value="new">Newest first</option><option value="old">Oldest first</option><option value="big">Biggest first</option>
+                  </select>
+                </label>
+              </div>
+              {(activeCount(f) > 0 || f.sort !== "new") && <button type="button" className="underline" onClick={() => setF(noFilters)}>Clear all filters</button>}
+            </div>
+          </details>
         </div>
       )}
       {expenses.length > 0 && <Hint id="swipe">Tip: swipe an expense left to edit or delete it. Tap one to see details.</Hint>}
@@ -71,10 +90,10 @@ export default function ExpenseList({ expenses, allRows, offline, members, comme
         ) : (
           <ExpenseCard key={x.id} offline={offline} x={x} cur={cur} versions={allRows.filter((r) => (r.root_id ?? r.id) === (x.root_id ?? x.id))} tripId={tripId} meId={meId} members={members}
             comments={comments.filter((c) => c.root_id === (x.root_id ?? x.id) && !c.removed_at)}
-            paidBy={name(x.paid_by)} onEdit={() => onEdit(x)} onChange={onChange}
+            paidBy={name(x.paid_by)} onEdit={() => onEdit(x)} onDuplicate={() => onDuplicate(x)} onChange={onChange}
             onDeleted={() => { setUndo(x); clearTimeout(timer.current); timer.current = setTimeout(() => setUndo(null), 6000); }} />
         );
-        const groups = (rows: ExpenseRow[]) => groupByMonth(rows).map((g) => (
+        const groups = (rows: ExpenseRow[]) => f.sort !== "new" ? <ul className="mt-3 space-y-2">{rows.map(row)}</ul> : groupByMonth(rows).map((g) => (
           <div key={g.key}>
             <h3 className="mb-2 mt-4 px-1 text-sm font-semibold text-subtle">{g.label}</h3>
             <ul className="space-y-2">{g.items.map(row)}</ul>
@@ -136,9 +155,9 @@ function Trash({ rows, members, cur, onChange }: { rows: ExpenseRow[]; members: 
   );
 }
 
-function ExpenseCard({ offline, x, cur, versions, tripId, meId, members, comments, paidBy, onEdit, onChange, onDeleted }: {
+function ExpenseCard({ offline, x, cur, versions, tripId, meId, members, comments, paidBy, onEdit, onDuplicate, onChange, onDeleted }: {
   offline: boolean; x: ExpenseRow; versions: ExpenseRow[]; cur: string; tripId: string; meId: string; members: Member[]; comments: CommentRow[];
-  paidBy: string; onEdit: () => void; onChange: () => void; onDeleted: () => void;
+  paidBy: string; onEdit: () => void; onDuplicate: () => void; onChange: () => void; onDeleted: () => void;
 }) {
   const pos = myPosition(x, meId);
   const day = dayBlock(x.spent_on);
@@ -198,19 +217,25 @@ function ExpenseCard({ offline, x, cur, versions, tripId, meId, members, comment
           }}>Receipt</button>
         )}
         <button className={btn} disabled={offline} onClick={onEdit}>Edit</button>
+        <button className={btn} onClick={onDuplicate}>Duplicate</button>
         <button className={btn} disabled={offline} onClick={del}>Delete</button>
         <button className={btn} onClick={() => setOpen(!open)}>Comments{comments.length ? ` (${comments.length})` : ""}</button>
         {versions.length > 1 && <button className={btn} onClick={() => setShowHistory(!showHistory)}>History ({versions.length})</button>}
       </div>
       </>}
       {showHistory && (
-        <ul className="mt-2 space-y-1 border-t pt-2 text-sm text-subtle">
-          {[...versions].sort((a, b) => b.created_at.localeCompare(a.created_at)).map((v) => (
-            <li key={v.id}>
-              {new Date(v.created_at).toLocaleString()} · {v.description} · {fmt(v.amount_cents, v.currency)} · {name(v.paid_by)} paid
-              {v.id === x.id ? " (current)" : ""}
-            </li>
-          ))}
+        <ul className="mt-2 space-y-2 border-t pt-2 text-sm">
+          {(() => {
+            const asc = [...versions].sort((a, b) => a.created_at.localeCompare(b.created_at));
+            return asc.map((v, i) => ({ v, what: i === 0 ? ["Added"] : changes(asc[i - 1], v, name) })).reverse().map(({ v, what }) => (
+              <li key={v.id}>
+                <span className="text-subtle">{new Date(v.created_at).toLocaleString()}{v.id === x.id ? " (current)" : ""}</span>
+                <ul className="mt-0.5">
+                  {what.length === 0 ? <li className="text-subtle">Saved with no changes</li> : what.map((w) => <li key={w} className="font-medium">{w}</li>)}
+                </ul>
+              </li>
+            ));
+          })()}
         </ul>
       )}
       {open && (

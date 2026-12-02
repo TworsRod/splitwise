@@ -39,20 +39,21 @@ const MODES = [
 type ItemRow = { name: string; amount: string; people: Record<string, boolean> };
 type Saved = { items: { name: string; cents: number; people: string[] }[]; tax: number; tip: number };
 
-export default function ExpenseForm({ tripId, tripCurrency, localCurrency, members, meId, editing, history, onDone }: {
+export default function ExpenseForm({ tripId, tripCurrency, localCurrency, members, meId, editing, duplicate, history, onDone }: {
   tripId: string; tripCurrency: string; localCurrency: string | null; members: Member[]; meId: string;
-  editing: ExpenseRow | null; history: ExpenseRow[]; onDone: () => void;
+  editing: ExpenseRow | null; duplicate?: boolean; history: ExpenseRow[]; onDone: () => void;
 }) {
-  const e = editing;
-  const [desc, setDesc] = useState(e?.description ?? "");
-  const [amount, setAmount] = useState(e ? String(e.amount_cents / 10 ** digits(e.currency)) : "");
-  const [currency, setCurrency] = useState(e?.currency ?? localCurrency ?? tripCurrency);
-  const [rate, setRate] = useState(e ? String(e.rate) : (localCurrency ?? tripCurrency) === tripCurrency ? "1" : ""); // empty until the live rate arrives, so a foreign amount is never saved at 1:1
+  const src = editing; // what the form starts from
+  const e = duplicate ? null : editing; // what is being changed: a copy saves as a brand-new expense
+  const [desc, setDesc] = useState(src?.description ?? "");
+  const [amount, setAmount] = useState(src ? String(src.amount_cents / 10 ** digits(src.currency)) : "");
+  const [currency, setCurrency] = useState(src?.currency ?? localCurrency ?? tripCurrency);
+  const [rate, setRate] = useState(src ? String(src.rate) : (localCurrency ?? tripCurrency) === tripCurrency ? "1" : ""); // empty until the live rate arrives, so a foreign amount is never saved at 1:1
   const mem = useMemo(() => loadDefaults(tripId), [tripId]);
   const [spentOn, setSpentOn] = useState(e?.spent_on ?? dayIso());
-  const [paidBy, setPaidBy] = useState(e?.paid_by ?? (members.some((m) => m.id === mem.paidBy) ? mem.paidBy! : meId));
-  const saved = (e?.items ?? null) as Saved | null;
-  const [mode, setMode] = useState<(typeof MODES)[number][0]>(saved ? "itemised" : (e?.split_mode ?? (["equal", "exact", "percent", "shares"].includes(mem.mode ?? "") ? mem.mode : "equal") as "equal"));
+  const [paidBy, setPaidBy] = useState(src?.paid_by ?? (members.some((m) => m.id === mem.paidBy) ? mem.paidBy! : meId));
+  const saved = (src?.items ?? null) as Saved | null;
+  const [mode, setMode] = useState<(typeof MODES)[number][0]>(saved ? "itemised" : (src?.split_mode ?? (["equal", "exact", "percent", "shares"].includes(mem.mode ?? "") ? mem.mode : "equal") as "equal"));
   const blank = (): ItemRow => ({ name: "", amount: "", people: Object.fromEntries(members.map((m) => [m.id, true])) });
   const [rows, setRows] = useState<ItemRow[]>(
     saved
@@ -83,12 +84,12 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
   const [tax, setTax] = useState(saved && saved.tax ? String(saved.tax / 10 ** digits(e!.currency)) : "");
   const [tip, setTip] = useState(saved && saved.tip ? String(saved.tip / 10 ** digits(e!.currency)) : "");
   const [inc, setInc] = useState<Record<string, boolean>>(
-    Object.fromEntries(members.map((m) => [m.id, e ? e.expense_shares.some((s) => s.member_id === m.id) : (mem.who ? mem.who.includes(m.id) : true)])),
+    Object.fromEntries(members.map((m) => [m.id, src ? src.expense_shares.some((s) => s.member_id === m.id) : (mem.who ? mem.who.includes(m.id) : true)])),
   );
   // exact amounts / percentages / shares typed per person (a fresh edit starts blank)
   const [w, setW] = useState<Record<string, string>>({});
-  const [category, setCategory] = useState(e?.category ?? "food");
-  const [note, setNote] = useState(e?.note ?? "");
+  const [category, setCategory] = useState(src?.category ?? "food");
+  const [note, setNote] = useState(src?.note ?? "");
   const [repeat, setRepeat] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [err, setErrRaw] = useState("");
@@ -160,7 +161,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
     const cents = splitByWeights(totalTrip, weights);
     const shares = Object.fromEntries(who.map((m, i) => [m.id, cents[i]]));
     const sig = [tripId, minor, currency, description.toLowerCase(), paidBy].join("|");
-    if (!dupAsk && !e && recentSig(sig)) { setDupAsk(true); return setErr("You added exactly this less than 2 minutes ago. Tap Add anyway if it's a second one."); }
+    if (!dupAsk && !e && !duplicate && recentSig(sig)) { setDupAsk(true); return setErr("You added exactly this less than 2 minutes ago. Tap Add anyway if it's a second one."); }
     noteSig(sig); saveHist([{ description, category }]);
     setBusy(true);
     const ref = crypto.randomUUID(); // lets a retried save return the same expense instead of a duplicate
@@ -366,6 +367,21 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
                 <input className={input} inputMode="decimal" aria-label="Tip" placeholder="Tip" value={tip} onChange={(x) => setTip(x.target.value)} />
               </div>
               <p className="text-xs text-subtle">Tax and tip are shared in proportion to what each person ordered. Tap a name to add or remove them from an item.</p>
+            </div>
+          )}
+          {!itemised && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <button type="button" className={pill(members.every((m) => inc[m.id]))} onClick={() => setInc(Object.fromEntries(members.map((m) => [m.id, true])))}>Select all</button>
+              <button type="button" className={pill(members.every((m) => !inc[m.id]))} onClick={() => setInc(Object.fromEntries(members.map((m) => [m.id, false])))}>Select none</button>
+              {members.length > 2 && (
+                <>
+                  <span className="text-subtle">Everyone except</span>
+                  {members.map((m) => {
+                    const on = members.length > 1 && !inc[m.id] && members.every((o) => o.id === m.id || inc[o.id]);
+                    return <button type="button" key={m.id} aria-pressed={on} className={pill(on)} onClick={() => setInc(Object.fromEntries(members.map((o) => [o.id, on ? true : o.id !== m.id])))}>{m.name}</button>;
+                  })}
+                </>
+              )}
             </div>
           )}
           {!itemised && (

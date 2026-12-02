@@ -221,3 +221,54 @@ test("the theme picker overrides the phone, and a Home Screen shortcut opens the
   await expect(shortcut.getByLabel("What for?")).toBeVisible();
   await expect(shortcut).not.toHaveURL(/go=/);
 });
+
+test("duplicate an expense, filter the list, and see what an edit changed", async ({ browser }) => {
+  const fake = newFake();
+  const rod = await person(browser, fake, "u-rod");
+  await rod.goto("/");
+  await rod.getByRole("button", { name: "New trip" }).click();
+  await rod.getByLabel("Trip name").fill("Bali");
+  await rod.getByLabel("Your name").fill("Rod");
+  await rod.getByRole("button", { name: "Create trip" }).click();
+  for (const [what, amount] of [["Lunch", "15"], ["Taxi", "40"], ["Hotel", "300"], ["Snacks", "5"]]) {
+    await rod.getByRole("button", { name: "Add expense" }).click();
+    await rod.getByLabel("What for?").fill(what);
+    await rod.getByLabel("Amount", { exact: true }).fill(amount);
+    await rod.getByRole("button", { name: "Next" }).click();
+    await rod.getByRole("button", { name: "Next" }).click();
+    await rod.getByRole("button", { name: /^Save / }).click();
+    await expect.poll(() => fake.tables.expenses.length).toBeGreaterThan(["Lunch", "Taxi", "Hotel", "Snacks"].indexOf(what));
+  }
+  await rod.getByRole("button", { name: "Expenses", exact: true }).click();
+
+  // duplicate: opens a copy that saves as a new expense
+  await rod.getByText("Taxi").first().click();
+  await rod.getByRole("button", { name: "Duplicate" }).click();
+  await expect(rod.getByRole("heading", { name: "Duplicate expense" })).toBeVisible();
+  await expect(rod.getByLabel("What for?")).toHaveValue("Taxi");
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: /^Save / }).click();
+  await expect.poll(() => fake.tables.expenses.filter((x) => x.description === "Taxi").length).toBe(2);
+
+  // filters: an amount range, then sort by biggest
+  await rod.getByText("More filters").click();
+  await rod.getByLabel(/Smallest/).fill("20");
+  await expect(rod.getByText("Lunch", { exact: true })).toHaveCount(0);
+  await expect(rod.getByText("Hotel").first()).toBeVisible();
+  await rod.getByLabel("Sort").selectOption("big");
+  await expect(rod.getByText("Hotel").first()).toBeVisible();
+  await rod.getByRole("button", { name: "Clear all filters" }).click();
+  await expect(rod.getByText("Lunch", { exact: true })).toBeVisible();
+
+  // edit the lunch amount; History spells out the change
+  await rod.getByText("Lunch", { exact: true }).click();
+  await rod.getByRole("button", { name: "Edit" }).click();
+  await rod.getByLabel("Amount", { exact: true }).fill("18");
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: /^Save / }).click();
+  await rod.getByText("Lunch", { exact: true }).click();
+  await rod.getByRole("button", { name: /^History/ }).click();
+  await expect(rod.getByText(/Amount: 15\.00 SGD → 18\.00 SGD/)).toBeVisible();
+});

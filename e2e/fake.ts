@@ -72,9 +72,14 @@ export async function installFake(ctx: BrowserContext, fake: Fake, user: { id: s
           const old = T.expenses.find((e) => e.client_ref === a.p_ref);
           if (old) return json(old.id);
           const eid = id();
+          let root: string | null = null;
+          if (a.p_id) { // an edit retires the old version and starts a new one in the same family, like the real function
+            const prev = T.expenses.find((e) => e.id === a.p_id);
+            if (prev) { prev.deleted_at = new Date().toISOString(); root = prev.root_id ?? prev.id; }
+          }
           T.expenses.push({ id: eid, client_ref: a.p_ref, trip_id: a.p_trip, description: a.p_description, paid_by: a.p_paid_by, amount_cents: a.p_amount_cents, currency: a.p_currency,
             rate: a.p_rate, amount_trip_cents: a.p_amount_trip_cents, split_mode: a.p_mode, spent_on: a.p_date, created_at: new Date().toISOString(), category: a.p_category,
-            note: a.p_note, items: a.p_items, root_id: null, recurring_id: null, created_by: user.id, deleted_at: null, receipt_path: null,
+            note: a.p_note, items: a.p_items, root_id: root, recurring_id: null, created_by: user.id, deleted_at: null, receipt_path: null,
             expense_shares: Object.entries(a.p_shares as Record<string, number>).map(([member_id, cents]) => ({ member_id, cents })) });
           return json(eid);
         }
