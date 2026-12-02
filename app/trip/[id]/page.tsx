@@ -7,6 +7,8 @@ import { fmt } from "@/lib/format";
 import type { ExpenseRow, Member, SettlementRow } from "@/lib/types";
 import ExpenseForm from "./ExpenseForm";
 import Account from "../../Account";
+import Stats from "./Stats";
+import { categoryLabel } from "@/lib/categories";
 
 function AddPerson({ tripId, members, onAdded }: { tripId: string; members: Member[]; onAdded: () => void }) {
   const [name, setName] = useState("");
@@ -154,6 +156,8 @@ export default function TripPage() {
         </section>
       )}
 
+      <Stats expenses={expenses} members={members} cur={cur} />
+
       <section>
         <h2 className="mb-1 font-semibold">Expenses</h2>
         {expenses.length === 0 && <p className="text-sm opacity-60">Nothing yet. Add the first one!</p>}
@@ -161,13 +165,14 @@ export default function TripPage() {
           {expenses.map((x) => (
             <li key={x.id} className="rounded border p-2">
               <div className="flex justify-between">
-                <span className="font-medium">{x.description}</span>
+                <span className="font-medium">{categoryLabel(x.category).split(" ")[0]} {x.description}</span>
                 <span>{fmt(x.amount_cents, x.currency)}</span>
               </div>
               <p className="text-sm opacity-60">
                 {name(x.paid_by)} paid · {x.spent_on}
                 {x.currency !== cur && ` · ${fmt(x.amount_trip_cents, cur)}`}
               </p>
+              {x.note && <p className="mt-1 text-sm">{x.note}</p>}
               <div className="mt-2 flex gap-2 text-sm">
                 {x.receipt_path && (
                   <button className="rounded border px-3 py-1" onClick={async () => {

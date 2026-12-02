@@ -4,6 +4,7 @@ import { supabase } from "@/lib/supabase";
 import { splitByWeights } from "@/lib/money";
 import { convertMinor, digits, fetchRate, toMinor } from "@/lib/format";
 import { shrinkImage } from "@/lib/image";
+import { CATEGORIES } from "@/lib/categories";
 import type { ExpenseRow, Member } from "@/lib/types";
 
 const MODES = [
@@ -26,6 +27,8 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
   );
   // exact amounts / percentages / shares typed per person (a fresh edit starts blank)
   const [w, setW] = useState<Record<string, string>>({});
+  const [category, setCategory] = useState(e?.category ?? "food");
+  const [note, setNote] = useState(e?.note ?? "");
   const [file, setFile] = useState<File | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -60,10 +63,11 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
     const cents = splitByWeights(totalTrip, weights);
     const shares = Object.fromEntries(who.map((m, i) => [m.id, cents[i]]));
     setBusy(true);
-    const { data: newId, error } = await supabase.rpc("save_expense", {
+    const { data: newId, error } = await supabase.rpc("save_expense_v2", {
       p_id: e?.id ?? null, p_trip: tripId, p_description: desc, p_paid_by: paidBy, p_amount_cents: minor,
       p_currency: currency, p_rate: r, p_amount_trip_cents: totalTrip, p_mode: mode,
       p_date: e?.spent_on ?? null, p_shares: shares,
+      p_category: category, p_note: note, p_items: null,
     });
     if (error) { setBusy(false); return setErr(error.message); }
     try {
@@ -87,6 +91,12 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
     <form onSubmit={submit} className="space-y-3 rounded border p-3">
       <h2 className="font-semibold">{e ? "Edit expense" : "Add expense"}</h2>
       <input className={input} placeholder="What for? (e.g. Dinner)" required value={desc} onChange={(x) => setDesc(x.target.value)} />
+      <div className="grid grid-cols-4 gap-1">
+        {CATEGORIES.map(([k, l]) => (
+          <button type="button" key={k} onClick={() => setCategory(k)}
+            className={`rounded border px-1 py-1.5 text-xs ${category === k ? "bg-black text-white" : ""}`}>{l}</button>
+        ))}
+      </div>
       <div className="flex gap-2">
         <input className={input} inputMode="decimal" placeholder="Amount" required value={amount} onChange={(x) => setAmount(x.target.value)} />
         <input className={`${input} w-24 uppercase`} maxLength={3} minLength={3} required value={currency} onChange={(x) => setCurrency(x.target.value.toUpperCase())} />
@@ -117,6 +127,7 @@ export default function ExpenseForm({ tripId, tripCurrency, members, meId, editi
           </li>
         ))}
       </ul>
+      <textarea className={input} rows={2} maxLength={500} placeholder="Note (optional)" value={note} onChange={(x) => setNote(x.target.value)} />
       <label className="block text-sm">Receipt photo {e?.receipt_path && "(already has one)"}
         <input className="block w-full text-sm" type="file" accept="image/*" onChange={(x) => setFile(x.target.files?.[0] ?? null)} />
       </label>
