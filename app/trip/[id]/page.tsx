@@ -62,6 +62,17 @@ function AddPerson({ tripId, members, onAdded }: { tripId: string; members: Memb
   );
 }
 
+// The queries for each part of a trip, so a live change can refetch just the part that changed.
+const TRIP_COLS = "name,currency,invite_code,archived_at,budget_cents,local_currency,locked_at";
+const part = (id: string) => ({
+  members: () => supabase.from("members").select("id,name,user_id,is_placeholder,removed_at,paynow").eq("trip_id", id).order("created_at"),
+  expenses: () => supabase.from("expenses").select("*, expense_shares(member_id,cents)").eq("trip_id", id).order("spent_on", { ascending: false }).order("created_at", { ascending: false }),
+  settlements: () => supabase.from("settlements").select("id,from_member,to_member,cents,created_at,undone_at").eq("trip_id", id).order("created_at", { ascending: false }),
+  comments: () => supabase.from("expense_comments").select("id,root_id,member_id,body,created_at,removed_at").eq("trip_id", id).order("created_at"),
+  recurring: () => supabase.from("recurring_expenses").select("id,description,frequency,next_on,ends_on,stopped_at,amount_cents,currency").eq("trip_id", id),
+  trip: () => supabase.from("trips").select(TRIP_COLS).eq("id", id).single(),
+});
+
 export default function TripPage() {
   const { id } = useParams<{ id: string }>();
   const [trip, setTrip] = useState<Trip | null>(null);
@@ -114,17 +125,11 @@ export default function TripPage() {
       if (flushed.needsSignIn) setNotice("Some expenses are waiting on this phone. Sign in with your email below and they'll be sent.");
       if (flushed.rejected.length) setNotice(`Couldn't save: ${flushed.rejected.join("; ")}`);
       setPending(loadOutbox(localStorage, id));
-      const t = await supabase.from("trips").select("name,currency,invite_code,archived_at,budget_cents,local_currency,locked_at").eq("id", id).single();
+      const q = part(id);
+      const t = await q.trip();
       if (t.error) throw new Error(t.error.message);
       if (!caught.current && !user.is_anonymous && !t.data.locked_at) { caught.current = true; await supabase.rpc("catch_up_recurring", { p_trip: id }); }
-      const [m, e, st, c, r] = await Promise.all([
-        supabase.from("members").select("id,name,user_id,is_placeholder,removed_at,paynow").eq("trip_id", id).order("created_at"),
-        supabase.from("expenses").select("*, expense_shares(member_id,cents)").eq("trip_id", id)
-          .order("spent_on", { ascending: false }).order("created_at", { ascending: false }),
-        supabase.from("settlements").select("id,from_member,to_member,cents,created_at,undone_at").eq("trip_id", id).order("created_at", { ascending: false }),
-        supabase.from("expense_comments").select("id,root_id,member_id,body,created_at,removed_at").eq("trip_id", id).order("created_at"),
-        supabase.from("recurring_expenses").select("id,description,frequency,next_on,ends_on,stopped_at,amount_cents,currency").eq("trip_id", id),
-      ]);
+      const [m, e, st, c, r] = await Promise.all([q.members(), q.expenses(), q.settlements(), q.comments(), q.recurring()]);
       const failed = [m, e, st, c, r].find((x) => x.error);
       if (failed?.error) throw new Error(failed.error.message);
       const snap: Snap = { trip: t.data, members: m.data ?? [], expenses: (e.data as ExpenseRow[]) ?? [], settlements: st.data ?? [],
@@ -167,11 +172,28 @@ export default function TripPage() {
   // live updates: anyone changing anything refreshes everyone's screen
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
-    const refresh = () => { clearTimeout(timer); timer = setTimeout(load, 250); };
+    const changed = new Set<string>();
+    // refetch only what changed (not the whole trip), and keep the offline copy in step
+    const patch = (key: string, value: unknown) => {
+      try { const snap = JSON.parse(localStorage.getItem(`snap:${id}`) ?? "null"); if (snap) { snap[key] = value; localStorage.setItem(`snap:${id}`, JSON.stringify(snap)); } } catch { /* offline copy just won't update */ }
+    };
+    const run = async () => {
+      const parts = [...changed]; changed.clear();
+      const q = part(id);
+      try {
+        await Promise.all(parts.map(async (name) => {
+          if (name === "expenses") { const r = await q.expenses(); if (r.error) throw r.error; setAllExpenses(r.data as ExpenseRow[]); patch("expenses", r.data); }
+          else if (name === "settlements") { const r = await q.settlements(); if (r.error) throw r.error; setSettlements(r.data ?? []); patch("settlements", r.data); }
+          else if (name === "expense_comments") { const r = await q.comments(); if (r.error) throw r.error; setComments(r.data ?? []); patch("comments", r.data); }
+          else { throw new Error("whole trip"); } // people joined or left, or the trip itself changed (name, lock, archive): reload everything
+        }));
+      } catch { load(); }
+    };
+    const refresh = (name: string) => { changed.add(name); clearTimeout(timer); timer = setTimeout(run, 250); };
     const ch = supabase.channel(`trip-${id}`);
     for (const [table, filter] of [["expenses", `trip_id=eq.${id}`], ["settlements", `trip_id=eq.${id}`], ["members", `trip_id=eq.${id}`],
       ["expense_comments", `trip_id=eq.${id}`], ["trips", `id=eq.${id}`]] as const) {
-      ch.on("postgres_changes", { event: "*", schema: "public", table, filter }, refresh);
+      ch.on("postgres_changes", { event: "*", schema: "public", table, filter }, () => refresh(table));
     }
     ch.subscribe();
     return () => { clearTimeout(timer); supabase.removeChannel(ch); };

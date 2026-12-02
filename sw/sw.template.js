@@ -1,7 +1,16 @@
 // Keeps the app usable with no signal. Only this site's own files are stored; Supabase and rate lookups always go to the network.
 const CACHE = "trip-__BUILD__"; // stamped at build time, so every deploy starts with a fresh cache and drops the old one
 
-self.addEventListener("install", () => self.skipWaiting());
+const SHELL = ["/", "/icon.svg", "/apple-icon.png"];
+// the start page and icons are saved at install, so the app opens with no signal even before the first visit finishes
+self.addEventListener("install", (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.allSettled(SHELL.map((u) => c.add(u)))).then(() => self.skipWaiting()));
+});
+// the page tells us which files it loaded (scripts, styles, fonts) and which page it is, so a first visit works offline next time
+self.addEventListener("message", (e) => {
+  if (e.data?.type !== "warm") return;
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.allSettled((e.data.urls || []).filter((u) => new URL(u, self.location.origin).origin === self.location.origin).map((u) => c.add(u)))));
+});
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
@@ -14,7 +23,7 @@ self.addEventListener("fetch", (e) => {
   if (req.mode === "navigate") {
     // pages: fresh when online, last seen copy when not (trip pages all share one shell, so any cached trip page opens any trip)
     e.respondWith(fetch(req).then((res) => { const c = res.clone(); caches.open(CACHE).then((x) => x.put(req, c)); return res; })
-      .catch(async () => (await caches.match(req)) || (await caches.match("/")) || Response.error()));
+      .catch(async () => (await caches.match(req, { ignoreVary: true })) || (await caches.match("/", { ignoreVary: true })) || Response.error()));
     return;
   }
   // scripts, styles, fonts, images: serve the saved copy straight away, refresh it in the background
