@@ -1,4 +1,5 @@
 "use client";
+import CurrencyPicker from "../../CurrencyPicker";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -21,8 +22,9 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
   const [link, setLink] = useState("");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
-  const input = "w-full rounded border p-2";
-  const btn = "rounded border px-3 py-1.5";
+  const input = "w-full rounded-xl border p-2";
+  const btn = "rounded-xl border px-3 py-2";
+  const card = "rounded-2xl bg-surface p-4 shadow-sm";
 
   async function run(p: PromiseLike<{ error: { message: string } | null }>, ok = "Saved.") {
     const { error } = await p;
@@ -52,50 +54,49 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
   }
 
   return (
-    <details className="rounded border p-3 text-sm">
-      <summary className="cursor-pointer font-semibold">Trip settings and people</summary>
-      <div className="mt-3 space-y-5">
-        <div className="space-y-2">
-          <h3 className="font-medium">{trip.locked_at ? "🔒 Trip is locked" : "Lock this trip"}</h3>
+    <div className="space-y-3 text-sm">
+      <div className="space-y-3">
+        <div className={`${card} space-y-2`}>
+          <h3 className="font-semibold">{trip.locked_at ? "🔒 Trip is locked" : "Lock this trip"}</h3>
           <p className="opacity-60">{trip.locked_at ? "Nothing can be added or changed until it's unlocked." : "Once everyone is settled up, lock the trip so nobody can change it by accident."} Only the trip creator can do this.</p>
           <button className={btn} onClick={() => run(supabase.rpc("set_locked", { p_trip: tripId, p_locked: !trip.locked_at }))}>{trip.locked_at ? "Unlock trip" : "Lock trip"}</button>
         </div>
 
-        <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("set_local_currency", { p_trip: tripId, p_currency: local })); }}>
-          <h3 className="font-medium">Destination currency</h3>
-          <input className={`${input} uppercase`} maxLength={3} aria-label="Destination currency" placeholder="e.g. VND (optional)" value={local} onChange={(e) => setLocal(e.target.value.toUpperCase())} />
+        <form className={`${card} space-y-2`} onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("set_local_currency", { p_trip: tripId, p_currency: local })); }}>
+          <h3 className="font-semibold">Destination currency</h3>
+          <CurrencyPicker label="Destination currency" value={local} onChange={setLocal} pinned={[trip.currency]} allowNone="No destination currency" />
           <p className="opacity-60">New expenses start in this currency. Balances and settling up stay in {trip.currency}.</p>
           <button className={btn}>Save</button>
         </form>
 
-        <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("update_trip", { p_trip: tripId, p_name: name, p_currency: currency })); }}>
-          <h3 className="font-medium">Trip</h3>
+        <form className={`${card} space-y-2`} onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("update_trip", { p_trip: tripId, p_name: name, p_currency: currency })); }}>
+          <h3 className="font-semibold">Trip</h3>
           <input className={input} required maxLength={80} aria-label="Trip name" value={name} onChange={(e) => setName(e.target.value)} />
-          <input className={`${input} uppercase`} required minLength={3} maxLength={3} aria-label="Home currency" value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} />
+          <CurrencyPicker label="Home currency" value={currency} onChange={setCurrency} pinned={local ? [local] : []} />
           <p className="opacity-60">The home currency can only change before the first expense is added.</p>
           <button className={btn}>Save trip</button>
         </form>
 
-        <form className="space-y-2" onSubmit={(e) => {
+        <form className={`${card} space-y-2`} onSubmit={(e) => {
           e.preventDefault();
           run(supabase.rpc("set_budget", { p_trip: tripId, p_cents: budget.trim() ? toMinor(budget, trip.currency) ?? 0 : 0 }));
         }}>
-          <h3 className="font-medium">Budget (optional)</h3>
+          <h3 className="font-semibold">Budget (optional)</h3>
           <input className={input} inputMode="decimal" aria-label={`Trip budget in ${trip.currency}`} placeholder={`Total for the trip in ${trip.currency}`} value={budget} onChange={(e) => setBudget(e.target.value)} />
           <button className={btn}>Save budget</button>
         </form>
 
         {trip.currency === "SGD" && (
-          <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("set_my_paynow", { p_trip: tripId, p_value: paynow })); }}>
-            <h3 className="font-medium">My PayNow number (optional)</h3>
+          <form className={`${card} space-y-2`} onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("set_my_paynow", { p_trip: tripId, p_value: paynow })); }}>
+            <h3 className="font-semibold">My PayNow number (optional)</h3>
             <input className={input} inputMode="tel" aria-label="My PayNow mobile number" placeholder="9123 4567" value={paynow} onChange={(e) => setPaynow(e.target.value)} />
             <p className="opacity-60">Friends in this trip will see it so they can pay you with a PayNow QR. Leave empty to remove it.</p>
             <button className={btn}>Save number</button>
           </form>
         )}
 
-        <div className="space-y-2">
-          <h3 className="font-medium">People</h3>
+        <div className={`${card} space-y-2`}>
+          <h3 className="font-semibold">People</h3>
           <ul className="space-y-2">
             {members.map((m) => <PersonRow key={m.id} m={m} isMe={m.id === meId} run={run} />)}
           </ul>
@@ -104,7 +105,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
 
         {recurring.filter((r) => !r.stopped_at).length > 0 && (
           <div className="space-y-2">
-            <h3 className="font-medium">Repeating expenses</h3>
+            <h3 className="font-semibold">Repeating expenses</h3>
             <ul className="space-y-1">
               {recurring.filter((r) => !r.stopped_at).map((r) => (
                 <li key={r.id} className="flex items-center justify-between gap-2">
@@ -116,7 +117,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
           </div>
         )}
 
-        <div className="space-y-2">
+        <div className={`${card} space-y-2`}>
           <button className={btn} onClick={async () => {
             if (!confirm("Make a new invite link? The old link will stop working for new people (everyone already in stays in).")) return;
             const { data, error } = await supabase.rpc("regenerate_invite", { p_trip: tripId });
@@ -137,7 +138,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
         {msg && <p className="text-positive">{msg}</p>}
         {err && <p className="text-negative">{err}</p>}
       </div>
-    </details>
+    </div>
   );
 }
 
@@ -145,11 +146,11 @@ function PersonRow({ m, isMe, run }: { m: Member; isMe: boolean; run: (p: Promis
   const [name, setName] = useState(m.name);
   return (
     <li className="flex items-center gap-2">
-      <input className="min-w-0 flex-1 rounded border p-2" maxLength={40} aria-label={`Name for ${m.name}`} value={name} onChange={(e) => setName(e.target.value)} />
+      <input className="min-w-0 flex-1 rounded-xl border p-2" maxLength={40} aria-label={`Name for ${m.name}`} value={name} onChange={(e) => setName(e.target.value)} />
       {name.trim() !== m.name && name.trim() && (
-        <button className="rounded border px-3 py-1.5" onClick={() => run(supabase.rpc("rename_member", { p_member: m.id, p_name: name }))}>Rename</button>
+        <button className="rounded-xl border px-3 py-1.5" onClick={() => run(supabase.rpc("rename_member", { p_member: m.id, p_name: name }))}>Rename</button>
       )}
-      <button className="rounded border px-3 py-1.5" onClick={() => {
+      <button className="rounded-xl border px-3 py-1.5" onClick={() => {
         if (confirm(isMe ? "Leave this trip? You can rejoin from the invite link." : `Remove ${m.name} from the trip?`)) run(supabase.rpc("remove_member", { p_member: m.id }), "Removed.");
       }}>{isMe ? "Leave" : "Remove"}</button>
     </li>

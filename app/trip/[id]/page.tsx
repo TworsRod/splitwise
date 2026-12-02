@@ -17,6 +17,15 @@ import ExpenseList from "./ExpenseList";
 import SettleUp from "./SettleUp";
 import Settings from "./Settings";
 import Stats from "./Stats";
+import Sheet from "../../Sheet";
+
+type Tab = "balances" | "expenses" | "stats" | "more";
+const TABS: { id: Tab; label: string; icon: string }[] = [
+  { id: "balances", label: "Balances", icon: "M3 7h18v12H3zM3 7l3-3h12l3 3M16 13h2" },
+  { id: "expenses", label: "Expenses", icon: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" },
+  { id: "stats", label: "Insights", icon: "M5 20V10M12 20V4M19 20v-7" },
+  { id: "more", label: "More", icon: "M5 12h.01M12 12h.01M19 12h.01" },
+];
 
 function AddPerson({ tripId, members, onAdded }: { tripId: string; members: Member[]; onAdded: () => void }) {
   const [name, setName] = useState("");
@@ -24,12 +33,12 @@ function AddPerson({ tripId, members, onAdded }: { tripId: string; members: Memb
   const [err, setErr] = useState("");
   const waiting = members.filter((m) => m.is_placeholder);
   if (!open) return (
-    <button className="w-full rounded border p-2 text-sm" onClick={() => setOpen(true)}>
+    <button className="w-full rounded-2xl bg-surface p-4 text-left text-sm shadow-sm" onClick={() => setOpen(true)}>
       Add someone who hasn&apos;t joined yet{waiting.length ? ` (${waiting.map((m) => m.name).join(", ")} waiting)` : ""}
     </button>
   );
   return (
-    <form className="space-y-2 rounded border p-3 text-sm" onSubmit={async (e) => {
+    <form className="space-y-2 rounded-2xl bg-surface p-4 text-sm shadow-sm" onSubmit={async (e) => {
       e.preventDefault();
       const { error } = await supabase.rpc("add_placeholder", { p_trip: tripId, p_name: name });
       if (error) return setErr(error.message);
@@ -37,9 +46,9 @@ function AddPerson({ tripId, members, onAdded }: { tripId: string; members: Memb
     }}>
       <p>Add them by name so you can split costs with them now. When they open the invite link they pick their name and take over.</p>
       <div className="flex gap-2">
-        <input className="flex-1 rounded border p-2" required placeholder="Friend's name" value={name} onChange={(e) => setName(e.target.value)} />
-        <button className="rounded bg-primary px-3 text-on-primary">Add</button>
-        <button type="button" className="rounded border px-3" onClick={() => setOpen(false)}>Done</button>
+        <input className="flex-1 rounded-xl border p-2" required placeholder="Friend's name" value={name} onChange={(e) => setName(e.target.value)} />
+        <button className="rounded-xl bg-primary px-3 text-on-primary">Add</button>
+        <button type="button" className="rounded-xl border px-3" onClick={() => setOpen(false)}>Done</button>
       </div>
       {err && <p className="text-negative">{err}</p>}
     </form>
@@ -65,6 +74,7 @@ export default function TripPage() {
   const [pending, setPending] = useState<Pending[]>([]);
   const [offline, setOffline] = useState(false);
   const [anon, setAnon] = useState(false);
+  const [tab, setTab] = useState<Tab>("balances");
   const [notice, setNotice] = useState("");
 
   type Snap = { trip: Trip; members: Member[]; expenses: ExpenseRow[]; settlements: SettlementRow[]; comments: CommentRow[]; recurring: RecurringRow[]; uid: string };
@@ -165,85 +175,145 @@ export default function TripPage() {
   ].sort((a, b) => b.at.localeCompare(a.at));
   const fresh = seenAt ? events.filter((e) => !e.mine && e.at > seenAt) : [];
 
+  const myBal = meId ? bal[meId] ?? 0 : 0;
+  const total = expenses.reduce((a, e) => a + e.amount_trip_cents, 0);
+  const people = members.filter((m) => !m.is_placeholder).length;
+  const card = "rounded-2xl bg-surface p-4 shadow-sm";
+  const openAdd = () => { setForm({ editing: null }); };
+  const addButton = !anon && !trip.locked_at && (
+    <button onClick={openAdd} className="fixed bottom-[4.75rem] left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-primary px-6 py-3.5 text-base font-semibold text-on-primary shadow-lg">
+      <span className="text-2xl leading-none" aria-hidden>+</span> Add expense
+    </button>
+  );
+
   return (
-    <main className="mx-auto max-w-md space-y-5 p-4 pb-24">
+    <main className="mx-auto max-w-md space-y-4 px-4 pb-40 pt-4">
       <PullToRefresh onRefresh={load} />
-      <div>
-        <Link className="text-sm underline opacity-70" href="/">← My trips</Link>
-        <h1 className="text-2xl font-bold">{trip.name} <span className="text-base opacity-60">({cur})</span></h1>
-        {trip.archived_at && <p className="text-sm opacity-70">This trip is archived. Open settings to restore it.</p>}
-      </div>
+      <header className="flex items-center gap-3">
+        <Link aria-label="Back to my trips" href="/" className="grid size-10 shrink-0 place-items-center rounded-full bg-surface text-xl shadow-sm">‹</Link>
+        <div className="min-w-0">
+          <h1 className="truncate text-xl font-bold leading-tight">{trip.name}</h1>
+          <p className="text-sm opacity-60">{people} {people === 1 ? "person" : "people"} · balances in {cur}{trip.local_currency && trip.local_currency !== cur ? ` · spending in ${trip.local_currency}` : ""}</p>
+        </div>
+      </header>
 
-      {offline && <p role="status" className="rounded bg-notice p-3 text-sm text-notice-fg">You&apos;re offline. You can still look around and add expenses; they&apos;ll be sent when you&apos;re back online. Editing, deleting and settling need a connection.</p>}
-      {notice && <p role="alert" className="rounded bg-notice p-3 text-sm text-notice-fg">{notice} <button className="underline" onClick={() => setNotice("")}>Dismiss</button></p>}
-
-      {trip.locked_at && <p role="status" className="rounded bg-muted p-3 text-sm">🔒 This trip is locked because everyone is settled up. Nothing can be changed until the trip creator unlocks it (Trip settings).</p>}
+      {trip.archived_at && <p className={`${card} text-sm`}>This trip is archived. Restore it under More.</p>}
+      {offline && <p role="status" className="rounded-2xl bg-notice p-3 text-sm text-notice-fg">You&apos;re offline. You can still look around and add expenses; they&apos;ll be sent when you&apos;re back online. Editing, deleting and settling need a connection.</p>}
+      {notice && <p role="alert" className="rounded-2xl bg-notice p-3 text-sm text-notice-fg">{notice} <button className="underline" onClick={() => setNotice("")}>Dismiss</button></p>}
+      {trip.locked_at && <p role="status" className="rounded-2xl bg-muted-strong p-3 text-sm">🔒 This trip is locked because everyone is settled up. Nothing can be changed until the trip creator unlocks it (More, Lock this trip).</p>}
       {anon && <EmailSignIn reason="Sign in with your email to add or change anything" />}
 
       {fresh.length > 0 && (
-        <div className="rounded bg-notice p-3 text-sm text-notice-fg">
+        <div className="rounded-2xl bg-notice p-3 text-sm text-notice-fg">
           <p className="font-medium">{fresh.length} new since you last looked</p>
           <ul className="mt-1 space-y-0.5">{fresh.slice(0, 5).map((e, i) => <li key={i}>{e.text}</li>)}</ul>
           <button className="mt-2 underline" onClick={() => { const now = new Date().toISOString(); localStorage.setItem(`seen:${id}`, now); setSeenAt(now); }}>Got it</button>
         </div>
       )}
 
-      {anon || trip.locked_at ? null : form ? (
-        <ExpenseForm key={form.editing?.id ?? "new"} tripId={id} tripCurrency={cur} localCurrency={trip.local_currency} members={members} meId={meId}
-          editing={form.editing} onDone={() => { setForm(null); load(); }} />
-      ) : (
-        <div className="fixed inset-x-0 bottom-0 z-10 border-t bg-surface/95 p-3 backdrop-blur">
-          <button className="mx-auto block w-full max-w-md rounded bg-primary p-3 font-medium text-on-primary" onClick={() => { setForm({ editing: null }); window.scrollTo({ top: 0, behavior: "smooth" }); }}>+ Add expense</button>
-        </div>
+      {tab === "balances" && (
+        <>
+          <section className="rounded-3xl bg-primary p-5 text-on-primary" aria-label="Your balance">
+            <p className="text-sm opacity-85">{!meId ? "Trip total" : myBal > 0 ? "You're owed" : myBal < 0 ? "You owe" : "You're all settled up"}</p>
+            <p className="mt-1 text-4xl font-bold tabular-nums">{fmt(meId ? Math.abs(myBal) : total, cur)}</p>
+            <p className="mt-2 text-sm opacity-85">{expenses.length === 0 ? "No spending yet" : `${fmt(total, cur)} spent across ${expenses.length} expense${expenses.length === 1 ? "" : "s"}`}</p>
+          </section>
+
+          {expenses.length === 0 ? (
+            <section className={`${card} text-center`}>
+              <p className="font-semibold">Nothing spent yet</p>
+              <p className="mt-1 text-sm opacity-70">Add the first expense and everyone&apos;s balance will show up here.</p>
+            </section>
+          ) : (
+            <SettleUp plan={plan} settlements={liveSettlements} members={allMembers} meId={meId} cur={cur} tripId={id} onChange={load} />
+          )}
+
+          {expenses.length > 0 && (
+            <section className={card}>
+              <h2 className="mb-2 font-semibold">Who owes what</h2>
+              <ul className="divide-y divide-line">
+                {members.map((m, i) => (
+                  <li key={m.id} className="flex items-center gap-3 py-2.5">
+                    <span className={`grid size-9 shrink-0 place-items-center rounded-full text-sm font-semibold ${["bg-primary/15", "bg-positive/15", "bg-negative/15", "bg-muted-strong"][i % 4]}`} aria-hidden>{m.name.slice(0, 1).toUpperCase()}</span>
+                    <span className="flex-1">{m.name}{m.id === meId && <span className="opacity-60"> (you)</span>}{m.is_placeholder && <span className="text-xs opacity-60"> · not joined yet</span>}</span>
+                    <span className={`tabular-nums ${bal[m.id] < 0 ? "text-negative" : bal[m.id] > 0 ? "text-positive" : "opacity-60"}`}>
+                      {bal[m.id] === 0 ? "settled" : bal[m.id] > 0 ? `is owed ${fmt(bal[m.id], cur)}` : `owes ${fmt(-bal[m.id], cur)}`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
       )}
 
-      <SettleUp plan={plan} settlements={liveSettlements} members={allMembers} meId={meId} cur={cur} tripId={id} onChange={load} />
+      {tab === "expenses" && (
+        <ExpenseList expenses={expenses} allRows={allExpenses} offline={offline || !!trip.locked_at} members={allMembers} comments={comments} meId={meId} cur={cur} tripId={id}
+          onEdit={(x) => setForm({ editing: x })} onChange={load} />
+      )}
 
-      <section>
-        <h2 className="mb-1 font-semibold">Who owes what</h2>
-        <ul className="space-y-1">
-          {members.map((m) => (
-            <li key={m.id} className="flex justify-between">
-              <span>{m.name}{m.is_placeholder && <span className="text-xs opacity-60"> (not joined yet)</span>}</span>
-              <span className={bal[m.id] < 0 ? "text-negative" : "text-positive"}>
-                {bal[m.id] === 0 ? "settled" : bal[m.id] > 0 ? `is owed ${fmt(bal[m.id], cur)}` : `owes ${fmt(-bal[m.id], cur)}`}
-              </span>
+      {tab === "stats" && (
+        <>
+          <Stats expenses={expenses} members={allMembers} cur={cur} budget={trip.budget_cents} />
+          {expenses.length === 0 && <section className={`${card} text-center text-sm opacity-70`}>Charts show up once there are expenses.</section>}
+          {events.length > 0 && (
+            <section className={card}>
+              <h2 className="mb-2 font-semibold">Activity</h2>
+              <ul className="space-y-1.5 text-sm">
+                {events.slice(0, 15).map((h, i) => <li key={i}><span className="opacity-60">{new Date(h.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span><br />{h.text}</li>)}
+              </ul>
+            </section>
+          )}
+        </>
+      )}
+
+      {tab === "more" && (
+        <>
+          <section className={`${card} space-y-3`}>
+            <h2 className="font-semibold">Invite friends</h2>
+            <p className="text-sm opacity-70">{people} joined. Send them this link; they sign in with their email and pick their name.</p>
+            <button className="w-full rounded-xl bg-primary p-3 font-semibold text-on-primary" onClick={async () => {
+              if (navigator.share) await navigator.share({ title: trip.name, url: link }).catch(() => {});
+              else { await navigator.clipboard.writeText(link); setCopied(true); }
+            }}>{copied ? "Link copied!" : "Share invite link"}</button>
+            <button className="w-full rounded-xl border p-3 text-sm" onClick={() => setShowQr(!showQr)}>{showQr ? "Hide QR code" : "Show QR code to join"}</button>
+            {showQr && (
+              <div className="flex flex-col items-center gap-1">
+                <Qr text={link} label={`QR code to join ${trip.name}`} size={240} />
+                <p className="text-sm opacity-70">Friends scan this with their camera to join.</p>
+              </div>
+            )}
+          </section>
+          {!anon && !trip.locked_at && <AddPerson tripId={id} onAdded={load} members={members} />}
+          {!anon && <Notifications />}
+          {!anon && <Settings tripId={id} trip={trip} members={members} allMembers={allMembers} expenses={expenses} settlements={liveSettlements}
+            recurring={recurring} meId={meId} onChange={load} />}
+          {!anon && <Account />}
+        </>
+      )}
+
+      {tab !== "more" && tab !== "stats" && addButton}
+
+      <nav aria-label="Trip sections" className="fixed inset-x-0 bottom-0 z-30 border-t bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
+        <ul className="mx-auto grid max-w-md grid-cols-4">
+          {TABS.map((t) => (
+            <li key={t.id}>
+              <button onClick={() => { setTab(t.id); window.scrollTo({ top: 0 }); }} aria-current={tab === t.id ? "page" : undefined}
+                className={`flex w-full flex-col items-center gap-0.5 py-2 text-xs font-medium ${tab === t.id ? "text-primary" : "opacity-60"}`}>
+                <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={t.icon} /></svg>
+                {t.label}
+              </button>
             </li>
           ))}
         </ul>
-      </section>
+      </nav>
 
-      <button className="w-full rounded border p-2" onClick={async () => {
-        if (navigator.share) await navigator.share({ title: trip.name, url: link }).catch(() => {});
-        else { await navigator.clipboard.writeText(link); setCopied(true); }
-      }}>{copied ? "Link copied!" : `Invite friends (${members.filter((m) => !m.is_placeholder).length} joined)`}</button>
-      <button className="w-full rounded border p-2 text-sm" onClick={() => setShowQr(!showQr)}>{showQr ? "Hide QR code" : "Show QR code to join"}</button>
-      {showQr && (
-        <div className="flex flex-col items-center gap-1">
-          <Qr text={link} label={`QR code to join ${trip.name}`} size={240} />
-          <p className="text-sm opacity-70">Friends scan this with their camera to join.</p>
-        </div>
+      {form && (
+        <Sheet title={form.editing ? "Edit expense" : "Add expense"} onClose={() => setForm(null)} tall>
+          <ExpenseForm key={form.editing?.id ?? "new"} tripId={id} tripCurrency={cur} localCurrency={trip.local_currency} members={members} meId={meId}
+            editing={form.editing} onDone={() => { setForm(null); load(); }} />
+        </Sheet>
       )}
-      {!anon && !trip.locked_at && <AddPerson tripId={id} onAdded={load} members={members} />}
-
-      <Stats expenses={expenses} members={allMembers} cur={cur} budget={trip.budget_cents} />
-
-      <ExpenseList expenses={expenses} allRows={allExpenses} offline={offline || !!trip.locked_at} members={allMembers} comments={comments} meId={meId} cur={cur} tripId={id}
-        onEdit={(x) => { setForm({ editing: x }); window.scrollTo({ top: 0, behavior: "smooth" }); }} onChange={load} />
-
-      {events.length > 0 && (
-        <section>
-          <h2 className="mb-1 font-semibold">Activity</h2>
-          <ul className="space-y-1 text-sm opacity-70">
-            {events.slice(0, 15).map((h, i) => <li key={i}>{new Date(h.at).toLocaleString()} · {h.text}</li>)}
-          </ul>
-        </section>
-      )}
-
-      {!anon && <Settings tripId={id} trip={trip} members={members} allMembers={allMembers} expenses={expenses} settlements={liveSettlements}
-        recurring={recurring} meId={meId} onChange={load} />}
-      <Notifications />
-      {!anon && <Account />}
     </main>
   );
 }

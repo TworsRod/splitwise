@@ -11,5 +11,5 @@ export default function Qr({ text, label, size = 220 }: { text: string; label: s
     return () => { live = false; };
   }, [text, size]);
   // eslint-disable-next-line @next/next/no-img-element -- a generated data URL, nothing to optimise
-  return src ? <img src={src} alt={label} width={size} height={size} className="rounded bg-white" /> : <div style={{ width: size, height: size }} />;
+  return src ? <img src={src} alt={label} width={size} height={size} className="rounded-xl bg-white" /> : <div style={{ width: size, height: size }} />;
 }

@@ -52,19 +52,19 @@ export default function Join() {
           <fieldset className="space-y-1">
             <legend className="mb-1">Which one are you?</legend>
             {preview.unclaimed.map((u) => (
-              <label key={u.id} className="flex items-center gap-2 rounded border p-2">
+              <label key={u.id} className="flex items-center gap-2 rounded-xl border p-2">
                 <input type="radio" name="who" checked={claim === u.id} onChange={() => setClaim(u.id)} /> {u.name}
               </label>
             ))}
-            <label className="flex items-center gap-2 rounded border p-2">
+            <label className="flex items-center gap-2 rounded-xl border p-2">
               <input type="radio" name="who" checked={claim === ""} onChange={() => setClaim("")} /> None of these, I&apos;m new
             </label>
           </fieldset>
         )}
         {claim === "" && (
-          <input className="w-full rounded border p-2" placeholder="Your name" required value={name} onChange={(e) => setName(e.target.value)} />
+          <input className="w-full rounded-xl border p-2" placeholder="Your name" required value={name} onChange={(e) => setName(e.target.value)} />
         )}
-        <button disabled={busy || !preview} className="w-full rounded bg-primary p-2 text-on-primary disabled:opacity-50">Join trip</button>
+        <button disabled={busy || !preview} className="w-full rounded-xl bg-primary p-2 text-on-primary disabled:opacity-50">Join trip</button>
       </form>}
       {error && <p className="text-sm text-negative">{error}</p>}
     </main>

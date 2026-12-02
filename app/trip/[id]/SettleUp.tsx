@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Qr from "../../Qr";
+import CurrencyPicker from "../../CurrencyPicker";
 import { supabase } from "@/lib/supabase";
 import { digits, fetchRate, fmt, toMinor } from "@/lib/format";
 import { normaliseMobile, paynowPayload } from "@/lib/paynow";
@@ -38,9 +39,9 @@ export default function SettleUp({ plan, settlements, members, meId, cur, tripId
   const mine = plan.filter((p) => p.from === meId || p.to === meId);
 
   return (
-    <section className="space-y-3 rounded-lg border-2 border-primary p-3">
+    <section className="space-y-3 rounded-2xl bg-surface p-4 shadow-sm">
       <div>
-        <h2 className="text-lg font-bold">Settle up</h2>
+        <h2 className="text-xl font-bold">Settle up</h2>
         {plan.length === 0 ? (
           <p className="text-sm text-positive">Everyone is all square. 🎉</p>
         ) : (
@@ -53,11 +54,11 @@ export default function SettleUp({ plan, settlements, members, meId, cur, tripId
       {mine.length > 0 && (
         <ul className="space-y-1">
           {mine.map((p, i) => (
-            <li key={i} className="rounded bg-muted p-2 font-medium">
+            <li key={i} className="rounded-xl bg-muted p-3 text-base font-semibold">
               {p.from === meId ? `You pay ${name(p.to)} ${fmt(p.cents, cur)}` : `${name(p.from)} pays you ${fmt(p.cents, cur)}`}{approx(p.cents)}
               {p.from === meId && mobileOf(p.to) && (
                 <div className="mt-2 font-normal">
-                  <button className="rounded border px-3 py-1.5" onClick={() => setQrFor(qrFor === i ? null : i)}>{qrFor === i ? "Hide PayNow QR" : "Pay with PayNow"}</button>
+                  <button className="rounded-xl border px-3 py-1.5" onClick={() => setQrFor(qrFor === i ? null : i)}>{qrFor === i ? "Hide PayNow QR" : "Pay with PayNow"}</button>
                   {qrFor === i && (
                     <div className="mt-2 space-y-1">
                       <Qr text={paynowPayload(mobileOf(p.to)!, p.cents, "Trip")} label={`PayNow QR to pay ${name(p.to)} ${fmt(p.cents, cur)}`} />
@@ -86,7 +87,7 @@ export default function SettleUp({ plan, settlements, members, meId, cur, tripId
       )}
       {plan.length > 0 && (
         <label className="block text-sm">Show amounts in another currency too (optional)
-          <input className="mt-1 w-28 rounded border p-1 uppercase" maxLength={3} placeholder="e.g. USD" value={alt} onChange={(e) => setAlt(e.target.value.toUpperCase())} />
+          <span className="mt-1 block"><CurrencyPicker label="Other currency" value={alt} onChange={setAlt} allowNone="None" pinned={[cur]} /></span>
           {alt.length === 3 && alt !== cur && !altRate && <span className="ml-2 opacity-60">looking up the rate…</span>}
         </label>
       )}
@@ -111,15 +112,15 @@ export default function SettleUp({ plan, settlements, members, meId, cur, tripId
 function MarkPaid({ p, cur, onPay }: { p: Settlement; cur: string; onPay: (cents: number) => void }) {
   const [open, setOpen] = useState(false);
   const [amt, setAmt] = useState(String(p.cents / 10 ** digits(cur)));
-  if (!open) return <button className="shrink-0 rounded border px-3 py-1.5" onClick={() => setOpen(true)}>Mark paid</button>;
+  if (!open) return <button className="shrink-0 rounded-xl border px-3 py-1.5" onClick={() => setOpen(true)}>Mark paid</button>;
   return (
     <form className="flex shrink-0 items-center gap-1" onSubmit={(e) => {
       e.preventDefault();
       const c = toMinor(amt, cur);
       if (c) { onPay(c); setOpen(false); }
     }}>
-      <input className="w-20 rounded border p-1" inputMode="decimal" aria-label="Amount paid" value={amt} onChange={(e) => setAmt(e.target.value)} />
-      <button className="rounded bg-primary px-2 py-1 text-on-primary">OK</button>
+      <input className="w-20 rounded-xl border p-1" inputMode="decimal" aria-label="Amount paid" value={amt} onChange={(e) => setAmt(e.target.value)} />
+      <button className="rounded-xl bg-primary px-2 py-1 text-on-primary">OK</button>
       <button type="button" className="px-1" aria-label="Cancel" onClick={() => setOpen(false)}>✕</button>
     </form>
   );
@@ -139,8 +140,8 @@ function PaymentRow({ s, cur, text, onSave, onUndo }: {
           const c = toMinor(amt, cur);
           if (c) { onSave(c); setEdit(false); }
         }}>
-          <input className="w-20 rounded border p-1" inputMode="decimal" aria-label="Amount" value={amt} onChange={(e) => setAmt(e.target.value)} />
-          <button className="rounded bg-primary px-2 py-1 text-on-primary">Save</button>
+          <input className="w-20 rounded-xl border p-1" inputMode="decimal" aria-label="Amount" value={amt} onChange={(e) => setAmt(e.target.value)} />
+          <button className="rounded-xl bg-primary px-2 py-1 text-on-primary">Save</button>
         </form>
       </li>
     );

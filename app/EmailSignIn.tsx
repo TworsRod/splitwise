@@ -78,19 +78,19 @@ export default function EmailSignIn({ reason }: { reason?: string }) {
   }
 
   return (
-    <form onSubmit={send} className="space-y-2 rounded border p-3 text-sm">
+    <form onSubmit={send} className="space-y-2 rounded-xl border p-3 text-sm">
       <p className="font-medium">{reason ?? "Sign in with your email"}</p>
-      <button type="button" onClick={google} className="w-full rounded border p-2 font-medium">Continue with Google</button>
+      <button type="button" onClick={google} className="w-full rounded-xl border p-2 font-medium">Continue with Google</button>
       <p className="text-center opacity-60">or</p>
       <p className="opacity-70">No password. We email you a link, and the same email works on every phone you use.</p>
-      <input className="w-full rounded border p-2" type="email" required autoComplete="email" placeholder="you@example.com" value={email} onChange={(x) => setEmail(x.target.value)} />
-      <button disabled={busy} className="w-full rounded bg-primary p-2 text-on-primary disabled:opacity-50">Email me a sign-in link</button>
+      <input className="w-full rounded-xl border p-2" type="email" required autoComplete="email" placeholder="you@example.com" value={email} onChange={(x) => setEmail(x.target.value)} />
+      <button disabled={busy} className="w-full rounded-xl bg-primary p-2 text-on-primary disabled:opacity-50">Email me a sign-in link</button>
       {typeof location !== "undefined" && location.search.includes("error_code=email_exists") && <p role="status" className="opacity-80">That email already has an account. Tap Continue with Google again to sign in to it.</p>}
       {msg && <p role="status" className="text-positive">{msg}</p>}
       {(sent || email.includes("@")) && (
         <div className="space-y-2">
-          <input className="w-full rounded border p-2 tracking-widest" inputMode="numeric" autoComplete="one-time-code" aria-label="Code from your email" placeholder="Code from the email (if you have one)" value={code} onChange={(x) => setCode(x.target.value)} />
-          <button type="button" disabled={busy || code.trim().length < 6} onClick={verify} className="w-full rounded bg-primary p-2 text-on-primary disabled:opacity-50">Sign in with code</button>
+          <input className="w-full rounded-xl border p-2 tracking-widest" inputMode="numeric" autoComplete="one-time-code" aria-label="Code from your email" placeholder="Code from the email (if you have one)" value={code} onChange={(x) => setCode(x.target.value)} />
+          <button type="button" disabled={busy || code.trim().length < 6} onClick={verify} className="w-full rounded-xl bg-primary p-2 text-on-primary disabled:opacity-50">Sign in with code</button>
         </div>
       )}
       {err && <p role="alert" className="text-negative">{err}</p>}

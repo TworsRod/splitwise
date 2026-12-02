@@ -40,7 +40,7 @@ export default function Notifications() {
 
   return (
     <div className="space-y-1 text-sm">
-      <button className="w-full rounded border p-2" onClick={state === "on" ? turnOff : turnOn}>
+      <button className="w-full rounded-xl border p-2" onClick={state === "on" ? turnOff : turnOn}>
         {state === "on" ? "Notifications on (tap to turn off)" : "Notify me when friends add expenses"}
       </button>
       {msg && <p role="alert" className="text-negative">{msg}</p>}

@@ -30,7 +30,7 @@ export default function Overview() {
     <section className="space-y-3">
       <h2 className="font-semibold">Overall balance</h2>
       {currencies.map((c) => (
-        <div key={c} className="rounded border p-3 text-sm space-y-2">
+        <div key={c} className="rounded-xl border p-3 text-sm space-y-2">
           <div className="flex justify-between font-medium">
             <span className="text-positive">You&apos;re owed {fmt(ov![c].owedToMe, c)}</span>
             <span className="text-negative">You owe {fmt(ov![c].iOwe, c)}</span>

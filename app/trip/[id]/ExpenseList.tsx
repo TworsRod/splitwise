@@ -27,33 +27,32 @@ export default function ExpenseList({ expenses, allRows, offline, members, comme
 
   return (
     <section>
-      <h2 className="mb-2 font-semibold">Expenses</h2>
-      {expenses.length > 3 && (
+            {expenses.length > 3 && (
         <div className="mb-3 space-y-2">
-          <input className="w-full rounded border p-2" type="search" placeholder="Search expenses" aria-label="Search expenses" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="w-full rounded-xl border bg-input-bg p-3" type="search" placeholder="Search expenses" aria-label="Search expenses" value={q} onChange={(e) => setQ(e.target.value)} />
           <div className="flex gap-2">
-            <select className="w-1/2 rounded border p-2" aria-label="Category" value={cat} onChange={(e) => setCat(e.target.value)}>
+            <select className="w-1/2 rounded-xl border p-2" aria-label="Category" value={cat} onChange={(e) => setCat(e.target.value)}>
               <option value="">All categories</option>
               {CATEGORIES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
-            <select className="w-1/2 rounded border p-2" aria-label="Person" value={who} onChange={(e) => setWho(e.target.value)}>
+            <select className="w-1/2 rounded-xl border p-2" aria-label="Person" value={who} onChange={(e) => setWho(e.target.value)}>
               <option value="">Everyone</option>
               {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
             </select>
           </div>
         </div>
       )}
-      {expenses.length === 0 && <p className="text-sm opacity-60">Nothing yet. Tap &quot;Add expense&quot; to log the first one.</p>}
+      {expenses.length === 0 && <div className="rounded-2xl bg-surface p-6 text-center shadow-sm"><p className="font-semibold">No expenses yet</p><p className="mt-1 text-sm opacity-70">Tap Add expense to log the first one.</p></div>}
       {expenses.length > 0 && shown.length === 0 && <p className="text-sm opacity-60">No expenses match.</p>}
       <ul className="space-y-2">
         {shown.slice(0, limit).map((x) => x.id.startsWith("pending:") ? (
-          <li key={x.id} className="rounded border border-dashed p-3">
+          <li key={x.id} className="rounded-xl border border-dashed p-3">
             <div className="flex justify-between gap-2">
               <span className="font-medium">{categoryLabel(x.category).split(" ")[0]} {x.description}</span>
               <span className="shrink-0">{fmt(x.amount_cents, x.currency)}</span>
             </div>
             <p className="text-sm opacity-60">{name(x.paid_by)} paid · {x.spent_on} · waiting to sync</p>
-            <button className="mt-2 rounded border px-3 py-1.5 text-sm" onClick={() => {
+            <button className="mt-2 rounded-xl border px-3 py-1.5 text-sm" onClick={() => {
               if (!confirm(`Discard "${x.description}"? It hasn't been saved yet.`)) return;
               removeFromOutbox(localStorage, tripId, x.id.slice("pending:".length));
               onChange();
@@ -66,7 +65,7 @@ export default function ExpenseList({ expenses, allRows, offline, members, comme
         ))}
       </ul>
       {shown.length > limit && (
-        <button className="mt-3 w-full rounded border p-2" onClick={() => setLimit(limit + 30)}>Show more ({shown.length - limit} left)</button>
+        <button className="mt-3 w-full rounded-xl border p-2" onClick={() => setLimit(limit + 30)}>Show more ({shown.length - limit} left)</button>
       )}
       <Trash rows={allRows} members={members} cur={cur} onChange={onChange} />
     </section>
@@ -88,9 +87,9 @@ function Trash({ rows, members, cur, onChange }: { rows: ExpenseRow[]; members: 
       <summary className="cursor-pointer opacity-70">Recently deleted ({trashed.length})</summary>
       <ul className="mt-2 space-y-2">
         {trashed.map((x) => (
-          <li key={x.id} className="flex items-center justify-between gap-2 rounded border p-2">
+          <li key={x.id} className="flex items-center justify-between gap-2 rounded-xl border p-2">
             <span>{x.description} · {fmt(x.amount_trip_cents, cur)} · {members.find((m) => m.id === x.paid_by)?.name}</span>
-            <button className="rounded border px-3 py-1.5" onClick={async () => {
+            <button className="rounded-xl border px-3 py-1.5" onClick={async () => {
               const { error } = await supabase.rpc("restore_expense", { p_id: x.id });
               if (error) setErr(error.message); else { setErr(""); onChange(); }
             }}>Restore</button>
@@ -111,13 +110,13 @@ function ExpenseCard({ offline, x, cur, versions, tripId, meId, members, comment
   const [text, setText] = useState("");
   const [err, setErr] = useState("");
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? "?";
-  const btn = "rounded border px-3 py-1.5";
+  const btn = "rounded-xl border px-3 py-1.5";
 
   return (
-    <li className="rounded border p-3">
+    <li className="rounded-2xl bg-surface p-4 shadow-sm">
       <div className="flex justify-between gap-2">
         <span className="font-medium">{categoryLabel(x.category).split(" ")[0]} {x.description}</span>
-        <span className="shrink-0">{fmt(x.amount_cents, x.currency)}</span>
+        <span className="shrink-0 font-semibold tabular-nums">{fmt(x.amount_cents, x.currency)}</span>
       </div>
       <p className="text-sm opacity-60">
         {paidBy} paid · {x.spent_on}
@@ -168,8 +167,8 @@ function ExpenseCard({ offline, x, cur, versions, tripId, meId, members, comment
             if (error) return setErr(error.message);
             setText(""); setErr(""); onChange();
           }}>
-            <input className="flex-1 rounded border p-2" maxLength={500} placeholder="Add a comment" aria-label="Add a comment" value={text} onChange={(e) => setText(e.target.value)} />
-            <button className="rounded bg-primary px-3 text-on-primary">Send</button>
+            <input className="flex-1 rounded-xl border p-2" maxLength={500} placeholder="Add a comment" aria-label="Add a comment" value={text} onChange={(e) => setText(e.target.value)} />
+            <button className="rounded-xl bg-primary px-3 text-on-primary">Send</button>
           </form>
           {err && <p className="text-negative">{err}</p>}
         </div>

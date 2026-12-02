@@ -7,6 +7,8 @@ import { useAuth } from "./EmailSignIn";
 import PullToRefresh from "./PullToRefresh";
 import Account from "./Account";
 import Overview from "./Overview";
+import Sheet from "./Sheet";
+import CurrencyPicker from "./CurrencyPicker";
 
 function QuickSplit() {
   const router = useRouter();
@@ -17,31 +19,34 @@ function QuickSplit() {
   const [err, setErr] = useState("");
   // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
   useEffect(() => { setMe(localStorage.getItem("myName") ?? ""); }, []);
-  if (!open) return <button className="w-full rounded border p-3" onClick={() => setOpen(true)}>Quick split with one friend</button>;
   return (
-    <form className="space-y-3 rounded border p-3" onSubmit={async (e) => {
-      e.preventDefault();
-      try {
-        await ensureSignedIn();
-        const { data: code, error } = await supabase.rpc("create_trip", { trip_name: `${me} & ${friend}`, trip_currency: currency, my_name: me });
-        if (error) throw error;
-        const t = await supabase.from("trips").select("id").eq("invite_code", code).single();
-        const p = await supabase.rpc("add_placeholder", { p_trip: t.data!.id, p_name: friend });
-        if (p.error) throw p.error;
-        localStorage.setItem("myName", me);
-        router.push(`/trip/${t.data!.id}`);
-      } catch (x) { setErr((x as Error).message); }
-    }}>
-      <p className="text-sm opacity-70">A two-person tab you can keep adding to over time, outside any trip.</p>
-      <label className="block text-sm">Your name<input className="w-full rounded border p-2" required value={me} onChange={(e) => setMe(e.target.value)} /></label>
-      <label className="block text-sm">Friend&apos;s name<input className="w-full rounded border p-2" required value={friend} onChange={(e) => setFriend(e.target.value)} /></label>
-      <label className="block text-sm">Currency<input className="w-full rounded border p-2 uppercase" required minLength={3} maxLength={3} value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} /></label>
-      <div className="flex gap-2">
-        <button className="flex-1 rounded bg-primary p-2 text-on-primary">Start tab</button>
-        <button type="button" className="rounded border px-3" onClick={() => setOpen(false)}>Cancel</button>
-      </div>
-      {err && <p role="alert" className="text-sm text-negative">{err}</p>}
-    </form>
+    <>
+      <button className="w-full rounded-xl border bg-surface p-3 font-medium" onClick={() => setOpen(true)}>Quick split with one friend</button>
+      {open && (
+        <Sheet title="Quick split" onClose={() => setOpen(false)}>
+          <form className="space-y-4" onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              await ensureSignedIn();
+              const { data: code, error } = await supabase.rpc("create_trip", { trip_name: `${me} & ${friend}`, trip_currency: currency, my_name: me });
+              if (error) throw error;
+              const t = await supabase.from("trips").select("id").eq("invite_code", code).single();
+              const p = await supabase.rpc("add_placeholder", { p_trip: t.data!.id, p_name: friend });
+              if (p.error) throw p.error;
+              localStorage.setItem("myName", me);
+              router.push(`/trip/${t.data!.id}`);
+            } catch (x) { setErr((x as Error).message); }
+          }}>
+            <p className="text-sm opacity-70">A two-person tab you can keep adding to over time, outside any trip.</p>
+            <label className="block text-sm font-medium">Your name<input className="mt-1 w-full rounded-xl border bg-input-bg p-3" required value={me} onChange={(e) => setMe(e.target.value)} /></label>
+            <label className="block text-sm font-medium">Friend&apos;s name<input className="mt-1 w-full rounded-xl border bg-input-bg p-3" required value={friend} onChange={(e) => setFriend(e.target.value)} /></label>
+            <div className="space-y-1 text-sm font-medium"><span>Currency</span><div><CurrencyPicker label="Currency" value={currency} onChange={setCurrency} /></div></div>
+            {err && <p role="alert" className="text-sm text-negative">{err}</p>}
+            <button className="min-h-[48px] w-full rounded-xl bg-primary font-semibold text-on-primary">Start tab</button>
+          </form>
+        </Sheet>
+      )}
+    </>
   );
 }
 
@@ -87,52 +92,71 @@ export default function Home() {
     }
   }
 
+  const active = trips.filter((t) => !t.archived_at);
+  const [creating, setCreating] = useState(false);
+  const field = "mt-1 w-full rounded-xl border bg-input-bg p-3";
   return (
-    <main className="mx-auto max-w-md p-4 space-y-6">
+    <main className="mx-auto max-w-md space-y-5 p-4 pb-24">
       <PullToRefresh onRefresh={() => location.reload()} />
-      <h1 className="text-2xl font-bold">Trip expenses</h1>
+      <h1 className="text-3xl font-bold">Trips</h1>
       <Account />
       <Overview />
-      {trips.filter((t) => !t.archived_at).length > 0 && (
+      {active.length > 0 && (
         <ul className="space-y-2">
-          {trips.filter((t) => !t.archived_at).map((t) => (
+          {active.map((t) => (
             <li key={t.id}>
-              <Link className="block rounded border p-3" href={`/trip/${t.id}`}>
-                {t.name} <span className="text-sm opacity-60">({t.currency})</span>
+              <Link className="flex min-h-[64px] items-center gap-3 rounded-2xl bg-surface p-4 shadow-sm" href={`/trip/${t.id}`}>
+                <span className="grid size-10 place-items-center rounded-full bg-primary text-lg font-bold text-on-primary" aria-hidden>{t.name.trim().charAt(0).toUpperCase()}</span>
+                <span className="flex-1 font-semibold">{t.name}</span>
+                <span className="text-sm opacity-60">{t.currency}</span>
+                <span className="opacity-40" aria-hidden>›</span>
               </Link>
             </li>
           ))}
         </ul>
+      )}
+      {ready && active.length === 0 && trips.length === 0 && (
+        <div className="rounded-2xl bg-surface p-6 text-center shadow-sm">
+          <p className="text-lg font-semibold">No trips yet</p>
+          <p className="mt-1 text-sm opacity-70">Start one, then share the invite link with your friends. Or open a link a friend sent you.</p>
+        </div>
       )}
       {trips.some((t) => t.archived_at) && (
         <details className="text-sm">
           <summary className="cursor-pointer opacity-70">Archived trips</summary>
           <ul className="mt-2 space-y-2">
             {trips.filter((t) => t.archived_at).map((t) => (
-              <li key={t.id}><Link className="block rounded border p-3 opacity-70" href={`/trip/${t.id}`}>{t.name}</Link></li>
+              <li key={t.id}><Link className="block rounded-xl bg-surface p-3 opacity-70 shadow-sm" href={`/trip/${t.id}`}>{t.name}</Link></li>
             ))}
           </ul>
         </details>
       )}
-      {ready ? <QuickSplit /> : <p className="rounded bg-notice p-3 text-sm text-notice-fg">Sign in with your email above to start a trip or log expenses. Joining a friend&apos;s trip works the same way.</p>}
-      {ready && <form onSubmit={create} className="space-y-3">
-        <h2 className="font-semibold">Start a new trip</h2>
-        <label className="block text-sm">Trip name
-          <input className="w-full rounded border p-2" placeholder="e.g. Bali 2027" required value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
-        <label className="block text-sm">Your name
-          <input className="w-full rounded border p-2" required value={me} onChange={(e) => setMe(e.target.value)} />
-        </label>
-        <label className="block text-sm">Home currency (3 letters, e.g. SGD)
-          <input className="w-full rounded border p-2 uppercase" required maxLength={3} minLength={3} value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} />
-        </label>
-        <label className="block text-sm">Destination currency (optional, e.g. VND)
-          <input className="w-full rounded border p-2 uppercase" maxLength={3} value={local} onChange={(e) => setLocal(e.target.value.toUpperCase())} />
-          <span className="text-xs opacity-60">New expenses start in this currency. Balances stay in your home currency.</span>
-        </label>
-        <button disabled={busy} className="w-full rounded bg-primary p-2 text-on-primary disabled:opacity-50">Create trip</button>
-      </form>}
-      {error && <p className="text-negative text-sm">{error}</p>}
+      {ready ? <QuickSplit /> : <p className="rounded-xl bg-notice p-3 text-sm text-notice-fg">Sign in with your email above to start a trip or log expenses. Joining a friend&apos;s trip works the same way.</p>}
+      {error && <p role="alert" className="text-sm text-negative">{error}</p>}
+      {ready && (
+        <>
+          <button onClick={() => setCreating(true)} className="fixed inset-x-0 bottom-5 mx-auto flex min-h-[52px] w-fit items-center rounded-full bg-primary px-6 font-semibold text-on-primary shadow-lg">New trip</button>
+          {creating && (
+            <Sheet title="Start a new trip" onClose={() => setCreating(false)} tall>
+              <form onSubmit={create} className="space-y-4">
+                <label className="block text-sm font-medium">Trip name
+                  <input className={field} placeholder="e.g. Bali 2027" required value={name} onChange={(e) => setName(e.target.value)} />
+                </label>
+                <label className="block text-sm font-medium">Your name
+                  <input className={field} required value={me} onChange={(e) => setMe(e.target.value)} />
+                </label>
+                <div className="space-y-1 text-sm font-medium"><span>Home currency</span>
+                  <div><CurrencyPicker label="Home currency" value={currency} onChange={setCurrency} pinned={local ? [local] : []} /></div>
+                  <p className="text-xs font-normal opacity-60">Balances and settling up use this.</p></div>
+                <div className="space-y-1 text-sm font-medium"><span>Destination currency (optional)</span>
+                  <div><CurrencyPicker label="Destination currency" value={local} onChange={setLocal} pinned={[currency]} allowNone="No destination currency" /></div>
+                  <p className="text-xs font-normal opacity-60">New expenses start in this currency.</p></div>
+                <button disabled={busy} className="min-h-[48px] w-full rounded-xl bg-primary font-semibold text-on-primary disabled:opacity-50">Create trip</button>
+              </form>
+            </Sheet>
+          )}
+        </>
+      )}
     </main>
   );
 }

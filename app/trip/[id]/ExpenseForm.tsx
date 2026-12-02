@@ -5,6 +5,7 @@ import { itemSubtotals, splitByWeights } from "@/lib/money";
 import { convertMinor, digits, fetchRate, toMinor } from "@/lib/format";
 import { shrinkImage } from "@/lib/image";
 import { CATEGORIES } from "@/lib/categories";
+import CurrencyPicker from "../../CurrencyPicker";
 import type { ExpenseRow, Member } from "@/lib/types";
 import { parseReceipt } from "@/lib/receiptParse";
 import { addToOutbox, isNetworkError } from "@/lib/outbox";
@@ -175,109 +176,156 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, membe
     onDone();
   }
 
-  const input = "w-full rounded border p-2";
+  const input = "w-full rounded-xl border bg-input-bg p-3";
+  const lbl = "block text-sm font-medium";
+  const pill = (on: boolean) => `min-h-[44px] rounded-full border px-4 py-2 text-sm font-medium ${on ? "border-primary bg-primary text-on-primary" : "bg-input-bg"}`;
+  const [step, setStep] = useState(0);
+  const itemised = mode === "itemised";
+  const STEPS = ["Amount", "Who paid", "Split"];
+
+  function next() {
+    setErr("");
+    if (!desc.trim()) return setErr("Say what it was for, e.g. Dinner.");
+    if (!itemised && !toMinor(amount, currency)) return setErr("Enter an amount above zero.");
+    if (!(Number(rate) > 0)) return setErr("Enter a valid exchange rate.");
+    setStep(step + 1);
+  }
+
   return (
-    <form onSubmit={submit} className="space-y-3 rounded border p-3">
-      <h2 className="font-semibold">{e ? "Edit expense" : "Add expense"}</h2>
-      <label className="block text-sm">What for?
-        <input className={input} placeholder="e.g. Dinner" required value={desc} onChange={(x) => setDesc(x.target.value)} />
-      </label>
-      <div className="grid grid-cols-4 gap-1">
-        {CATEGORIES.map(([k, l]) => (
-          <button type="button" key={k} onClick={() => setCategory(k)}
-            className={`rounded border px-1 py-1.5 text-xs ${category === k ? "bg-primary text-on-primary" : ""}`}>{l}</button>
+    <form onSubmit={(ev) => { if (step < 2) { ev.preventDefault(); next(); } else submit(ev); }} className="space-y-4">
+      <ol className="flex gap-1" aria-label="Steps">
+        {STEPS.map((s, i) => (
+          <li key={s} aria-current={i === step ? "step" : undefined} className={`flex-1 rounded-full py-1 text-center text-xs font-medium ${i === step ? "bg-primary text-on-primary" : i < step ? "bg-muted-strong" : "bg-muted opacity-60"}`}>{i + 1}. {s}</li>
         ))}
-      </div>
-      <div className="flex items-end gap-2">
-        {mode === "itemised"
-          ? <div className={`${input} bg-muted`}>Total {itemisedTotal ? (itemisedTotal / 10 ** digits(currency)).toFixed(digits(currency)) : "0"}</div>
-          : <label className="block flex-1 text-sm">Amount
-            <input className={input} inputMode="decimal" placeholder="0.00" required value={amount} onChange={(x) => setAmount(x.target.value)} />
-          </label>}
-        <label className="block w-24 text-sm">Currency
-          <input className={`${input} uppercase`} maxLength={3} minLength={3} required value={currency} onChange={(x) => setCurrency(x.target.value.toUpperCase())} />
-        </label>
-      </div>
-      {currency !== tripCurrency && (
-        <label className="block text-sm">1 {currency} = <input className="w-28 rounded border p-1" inputMode="decimal" value={rate} onChange={(x) => setRate(x.target.value)} /> {tripCurrency}
-          <span className="opacity-60"> (filled in automatically, change if your card rate differed)</span>
-          {rateNote && <span role="status" className="mt-1 block text-notice-fg rounded bg-notice p-2">{rateNote}</span>}</label>
-      )}
-      <label className="block text-sm">Date
-        <input className={input} type="date" required value={spentOn} onChange={(x) => setSpentOn(x.target.value)} />
-      </label>
-      <label className="block text-sm">Paid by
-        <select className={input} value={paidBy} onChange={(x) => setPaidBy(x.target.value)}>
-          {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-        </select>
-      </label>
-      <label className="block text-sm">Split
-        <select className={input} value={mode} onChange={(x) => setMode(x.target.value as typeof mode)}>
-          {MODES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-        </select>
-      </label>
-      {mode === "itemised" && (
-        <div className="space-y-2">
-          <label className="block rounded border border-dashed p-2 text-center text-sm">
-            {scanning ? "Reading…" : "📷 Scan a receipt (beta)"}
-            <input type="file" accept="image/*" capture="environment" className="sr-only" disabled={scanning}
-              onChange={(x) => { const f = x.target.files?.[0]; x.target.value = ""; if (f) scan(f); }} />
-          </label>
-          {scanMsg && <p role="status" className="text-xs opacity-70">{scanMsg}</p>}
-          {rows.map((row, i) => (
-            <div key={i} className="space-y-1 rounded border p-2">
-              <div className="flex gap-2">
-                <input className={input} placeholder="Item (e.g. Pizza)" value={row.name} onChange={(x) => setRows(rows.map((r, j) => (j === i ? { ...r, name: x.target.value } : r)))} />
-                <input className={`${input} w-28`} inputMode="decimal" placeholder="Price" value={row.amount} onChange={(x) => setRows(rows.map((r, j) => (j === i ? { ...r, amount: x.target.value } : r)))} />
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {members.map((m) => (
-                  <button type="button" key={m.id}
-                    onClick={() => setRows(rows.map((r, j) => (j === i ? { ...r, people: { ...r.people, [m.id]: !r.people[m.id] } } : r)))}
-                    className={`rounded-full border px-2 py-0.5 text-xs ${row.people[m.id] ? "bg-primary text-on-primary" : ""}`}>{m.name}</button>
-                ))}
-                {rows.length > 1 && <button type="button" className="ml-auto text-xs underline" onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</button>}
-              </div>
-            </div>
-          ))}
-          <button type="button" className="w-full rounded border p-1.5 text-sm" onClick={() => setRows([...rows, blank()])}>+ Add item</button>
-          <div className="flex gap-2">
-            <input className={input} inputMode="decimal" placeholder="Tax / service charge" value={tax} onChange={(x) => setTax(x.target.value)} />
-            <input className={input} inputMode="decimal" placeholder="Tip" value={tip} onChange={(x) => setTip(x.target.value)} />
+      </ol>
+
+      {step === 0 && (
+        <div className="space-y-4">
+          <div className="flex items-center gap-2">
+            {itemised
+              ? <div className="flex-1 rounded-xl bg-muted p-3 text-2xl font-bold tabular-nums">{(itemisedTotal / 10 ** digits(currency)).toFixed(digits(currency))}</div>
+              : <input className="min-w-0 flex-1 rounded-xl border bg-input-bg p-3 text-3xl font-bold tabular-nums" inputMode="decimal" placeholder="0.00" aria-label="Amount" autoFocus value={amount} onChange={(x) => setAmount(x.target.value)} />}
+            <CurrencyPicker label="Currency" value={currency} onChange={setCurrency} pinned={[localCurrency ?? "", tripCurrency].filter(Boolean)} />
           </div>
-          <p className="text-xs opacity-60">Tax and tip are shared in proportion to what each person ordered. Tap a name to add or remove them from an item.</p>
+          {currency !== tripCurrency && (
+            <div className="space-y-1 rounded-xl bg-muted p-3 text-sm">
+              <label className="flex flex-wrap items-center gap-2">1 {currency} =
+                <input className="w-28 rounded-xl border bg-input-bg p-2" inputMode="decimal" aria-label="Exchange rate" value={rate} onChange={(x) => setRate(x.target.value)} /> {tripCurrency}
+              </label>
+              {rateNote
+                ? <p role="status" className="rounded-xl bg-notice p-2 text-notice-fg">{rateNote}</p>
+                : <p className="opacity-60">Rate filled in automatically. Change it if your card rate was different.</p>}
+            </div>
+          )}
+          <label className={lbl}>What for?
+            <input className={`${input} mt-1`} placeholder="e.g. Dinner" value={desc} onChange={(x) => setDesc(x.target.value)} />
+          </label>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Category">
+            {CATEGORIES.map(([k, l]) => (
+              <button type="button" key={k} aria-pressed={category === k} onClick={() => setCategory(k)} className={pill(category === k)}>{l}</button>
+            ))}
+          </div>
         </div>
       )}
-      <ul className={mode === "itemised" ? "hidden" : "space-y-1"}>
-        {members.map((m) => (
-          <li key={m.id} className="flex items-center gap-2">
-            <input type="checkbox" checked={inc[m.id]} onChange={(x) => setInc({ ...inc, [m.id]: x.target.checked })} />
-            <span className="flex-1">{m.name}</span>
-            {mode !== "equal" && inc[m.id] && (
-              <input className="w-24 rounded border p-1" inputMode="decimal" placeholder={mode === "percent" ? "%" : mode === "shares" ? "shares" : currency}
-                value={w[m.id] ?? ""} onChange={(x) => setW({ ...w, [m.id]: x.target.value })} />
-            )}
-          </li>
-        ))}
-      </ul>
-      <textarea className={input} rows={2} maxLength={500} placeholder="Note (optional)" value={note} onChange={(x) => setNote(x.target.value)} />
-      <label className="block text-sm">Receipt photo {e?.receipt_path && "(already has one)"}
-        <input className="block w-full text-sm" type="file" accept="image/*" onChange={(x) => setFile(x.target.files?.[0] ?? null)} />
-      </label>
-      {!e && (
-        <label className="block text-sm">Repeat
-          <select className={input} value={repeat} onChange={(x) => setRepeat(x.target.value)}>
-            <option value="">Doesn&apos;t repeat</option>
-            <option value="daily">Every day</option>
-            <option value="weekly">Every week</option>
-            <option value="monthly">Every month</option>
-          </select>
-        </label>
+
+      {step === 1 && (
+        <div className="space-y-4">
+          <div>
+            <p className={lbl}>Who paid?</p>
+            <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Paid by">
+              {members.map((m) => (
+                <button type="button" key={m.id} aria-pressed={paidBy === m.id} onClick={() => setPaidBy(m.id)} className={pill(paidBy === m.id)}>{m.id === meId ? `${m.name} (you)` : m.name}</button>
+              ))}
+            </div>
+          </div>
+          <label className={lbl}>Date
+            <input className={`${input} mt-1`} type="date" required value={spentOn} onChange={(x) => setSpentOn(x.target.value)} />
+          </label>
+        </div>
       )}
-      {err && <p className="text-sm text-negative">{err}</p>}
+
+      {step === 2 && (
+        <div className="space-y-4">
+          <div>
+            <p className={lbl}>How to split</p>
+            <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Split">
+              {MODES.map(([v, l]) => <button type="button" key={v} aria-pressed={mode === v} onClick={() => setMode(v)} className={pill(mode === v)}>{l}</button>)}
+            </div>
+          </div>
+          {itemised && (
+            <div className="space-y-2">
+              <label className="block rounded-xl border border-dashed p-3 text-center text-sm">
+                {scanning ? "Reading…" : "📷 Scan a receipt (beta)"}
+                <input type="file" accept="image/*" capture="environment" className="sr-only" disabled={scanning}
+                  onChange={(x) => { const f = x.target.files?.[0]; x.target.value = ""; if (f) scan(f); }} />
+              </label>
+              {scanMsg && <p role="status" className="text-xs opacity-70">{scanMsg}</p>}
+              {rows.map((row, i) => (
+                <div key={i} className="space-y-2 rounded-xl border p-2">
+                  <div className="flex gap-2">
+                    <input className={input} aria-label="Item name" placeholder="Item (e.g. Pizza)" value={row.name} onChange={(x) => setRows(rows.map((r, j) => (j === i ? { ...r, name: x.target.value } : r)))} />
+                    <input className={`${input} w-28`} inputMode="decimal" aria-label="Item price" placeholder="Price" value={row.amount} onChange={(x) => setRows(rows.map((r, j) => (j === i ? { ...r, amount: x.target.value } : r)))} />
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {members.map((m) => (
+                      <button type="button" key={m.id} aria-pressed={!!row.people[m.id]}
+                        onClick={() => setRows(rows.map((r, j) => (j === i ? { ...r, people: { ...r.people, [m.id]: !r.people[m.id] } } : r)))}
+                        className={`rounded-full border px-3 py-1 text-xs ${row.people[m.id] ? "border-primary bg-primary text-on-primary" : "bg-input-bg"}`}>{m.name}</button>
+                    ))}
+                    {rows.length > 1 && <button type="button" className="ml-auto text-xs underline" onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</button>}
+                  </div>
+                </div>
+              ))}
+              <button type="button" className="w-full rounded-xl border p-2 text-sm" onClick={() => setRows([...rows, blank()])}>Add item</button>
+              <div className="flex gap-2">
+                <input className={input} inputMode="decimal" aria-label="Tax or service charge" placeholder="Tax / service charge" value={tax} onChange={(x) => setTax(x.target.value)} />
+                <input className={input} inputMode="decimal" aria-label="Tip" placeholder="Tip" value={tip} onChange={(x) => setTip(x.target.value)} />
+              </div>
+              <p className="text-xs opacity-60">Tax and tip are shared in proportion to what each person ordered. Tap a name to add or remove them from an item.</p>
+            </div>
+          )}
+          {!itemised && (
+            <ul className="divide-y rounded-xl border">
+              {members.map((m) => (
+                <li key={m.id} className="flex min-h-[48px] items-center gap-3 px-3">
+                  <input id={`inc-${m.id}`} type="checkbox" className="size-5" checked={inc[m.id]} onChange={(x) => setInc({ ...inc, [m.id]: x.target.checked })} />
+                  <label htmlFor={`inc-${m.id}`} className="flex-1 py-2">{m.name}</label>
+                  {mode !== "equal" && inc[m.id] && (
+                    <input className="w-24 rounded-xl border bg-input-bg p-2" inputMode="decimal" aria-label={`${m.name} ${mode === "percent" ? "percent" : mode === "shares" ? "shares" : "amount"}`} placeholder={mode === "percent" ? "%" : mode === "shares" ? "shares" : currency}
+                      value={w[m.id] ?? ""} onChange={(x) => setW({ ...w, [m.id]: x.target.value })} />
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          <details className="rounded-xl border p-3 text-sm">
+            <summary className="cursor-pointer font-medium">Note, receipt photo, repeat</summary>
+            <div className="mt-3 space-y-3">
+              <textarea className={input} rows={2} maxLength={500} aria-label="Note" placeholder="Note (optional)" value={note} onChange={(x) => setNote(x.target.value)} />
+              <label className="block">Receipt photo {e?.receipt_path && "(already has one)"}
+                <input className="mt-1 block w-full" type="file" accept="image/*" onChange={(x) => setFile(x.target.files?.[0] ?? null)} />
+              </label>
+              {!e && (
+                <label className="block">Repeat
+                  <select className={`${input} mt-1`} value={repeat} onChange={(x) => setRepeat(x.target.value)}>
+                    <option value="">Doesn&apos;t repeat</option>
+                    <option value="daily">Every day</option>
+                    <option value="weekly">Every week</option>
+                    <option value="monthly">Every month</option>
+                  </select>
+                </label>
+              )}
+            </div>
+          </details>
+        </div>
+      )}
+
+      {err && <p role="alert" className="text-sm text-negative">{err}</p>}
       <div className="flex gap-2">
-        <button disabled={busy} className="flex-1 rounded bg-primary p-2 text-on-primary disabled:opacity-50">Save</button>
-        <button type="button" className="rounded border p-2" onClick={onDone}>Cancel</button>
+        {step > 0 && <button type="button" className="min-h-[48px] rounded-xl border px-5 font-medium" onClick={() => { setErr(""); setStep(step - 1); }}>Back</button>}
+        {step < 2
+          ? <button key="next" type="button" className="min-h-[48px] flex-1 rounded-xl bg-primary font-semibold text-on-primary" onClick={next}>Next</button>
+          : <button key="save" disabled={busy} className="min-h-[48px] flex-1 rounded-xl bg-primary font-semibold text-on-primary disabled:opacity-50">{busy ? "Saving…" : e ? "Save changes" : "Save expense"}</button>}
       </div>
     </form>
   );

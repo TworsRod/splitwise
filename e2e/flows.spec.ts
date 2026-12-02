@@ -13,20 +13,26 @@ test("create a trip, add a foreign-currency expense, a friend joins and everythi
   // Rod starts a trip with a destination currency
   const rod = await person(browser, fake, "u-rod");
   await rod.goto("/");
+  await rod.getByRole("button", { name: "New trip" }).click();
   await rod.getByLabel("Trip name").fill("Hanoi");
   await rod.getByLabel("Your name").fill("Rod");
-  await rod.getByLabel(/Destination currency/).fill("VND");
+  await rod.getByRole("button", { name: /^Destination currency/ }).click();
+  await rod.getByLabel("Search currencies").fill("dong");
+  await rod.getByRole("button", { name: /VND/ }).first().click();
   await rod.getByRole("button", { name: "Create trip" }).click();
   await expect(rod.getByRole("heading", { name: /Hanoi/ })).toBeVisible();
   expect(fake.tables.trips[0].local_currency).toBe("VND");
 
   // the form opens in VND, with the rate filled in automatically
-  await rod.getByRole("button", { name: "+ Add expense" }).click();
-  await expect(rod.getByLabel("Currency", { exact: true })).toHaveValue("VND");
+  await rod.getByRole("button", { name: "Add expense" }).click();
+  await expect(rod.getByRole("button", { name: /^Currency: VND/ })).toBeVisible();
   await rod.getByLabel("What for?").fill("Pho dinner");
   await rod.getByLabel("Amount", { exact: true }).fill("500000");
-  await expect(rod.getByLabel(/^1 VND =/)).toHaveValue("0.00005");
-  await rod.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(rod.getByLabel("Exchange rate")).toHaveValue("0.00005");
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: "Save expense" }).click();
+  await rod.getByRole("button", { name: "Expenses", exact: true }).click();
   await expect(rod.getByText("Pho dinner").first()).toBeVisible();
   expect(fake.tables.expenses[0]).toMatchObject({ currency: "VND", amount_cents: 500000, amount_trip_cents: 2500 }); // S$25.00 at the test rate
 
@@ -37,19 +43,25 @@ test("create a trip, add a foreign-currency expense, a friend joins and everythi
   await ana.getByPlaceholder("Your name").fill("Ana");
   await ana.getByRole("button", { name: "Join trip" }).click();
   await expect(ana.getByRole("heading", { name: /Hanoi/ })).toBeVisible();
+  await ana.getByRole("button", { name: "Expenses", exact: true }).click();
   await expect(ana.getByText("Pho dinner").first()).toBeVisible();
 
   // Rod's expense is not yet split with Ana (she joined later), so add one she pays for both
-  await ana.getByRole("button", { name: "+ Add expense" }).click();
+  await ana.getByRole("button", { name: "Add expense" }).click();
   await ana.getByLabel("What for?").fill("Taxi");
   await ana.getByLabel("Amount", { exact: true }).fill("200000");
-  await ana.getByRole("button", { name: "Save", exact: true }).click();
+  await ana.getByRole("button", { name: "Next" }).click();
+  await ana.getByRole("button", { name: "Next" }).click();
+  await ana.getByRole("button", { name: "Save expense" }).click();
+  await ana.getByRole("button", { name: "Expenses", exact: true }).click();
   await expect(ana.getByText("Taxi").first()).toBeVisible();
   expect(fake.tables.expenses).toHaveLength(2);
 
   // Rod reloads: he owes Ana S$5.00 (half of her S$10.00 taxi), and marks it paid
   await rod.reload();
+  await rod.getByRole("button", { name: "Expenses", exact: true }).click();
   await expect(rod.getByText("Taxi").first()).toBeVisible();
+  await rod.getByRole("button", { name: "Balances", exact: true }).click();
   await rod.getByText(/Everyone.s payments/).click();
   await rod.getByRole("button", { name: "Mark paid" }).click();
   await rod.getByRole("button", { name: "OK" }).click();
@@ -60,6 +72,7 @@ test("a visitor with only a temporary account can look but must sign in to add e
   const fake = newFake();
   const rod = await person(browser, fake, "u-rod");
   await rod.goto("/");
+  await rod.getByRole("button", { name: "New trip" }).click();
   await rod.getByLabel("Trip name").fill("Bali");
   await rod.getByLabel("Your name").fill("Rod");
   await rod.getByRole("button", { name: "Create trip" }).click();
@@ -85,6 +98,7 @@ test("pulling down from the top shows the refresh hint and then reloads the trip
   const fake = newFake();
   const rod = await person(browser, fake, "u-rod");
   await rod.goto("/");
+  await rod.getByRole("button", { name: "New trip" }).click();
   await rod.getByLabel("Trip name").fill("Bali");
   await rod.getByLabel("Your name").fill("Rod");
   await rod.getByRole("button", { name: "Create trip" }).click();
@@ -99,5 +113,6 @@ test("pulling down from the top shows the refresh hint and then reloads the trip
   await touch("touchmove", 260);
   await expect(rod.getByText("Release to refresh")).toBeVisible();
   await touch("touchend", 260);
+  await rod.getByRole("button", { name: "Expenses", exact: true }).click();
   await expect(rod.getByText("Surprise lunch").first()).toBeVisible();
 });
