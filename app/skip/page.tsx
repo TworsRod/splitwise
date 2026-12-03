@@ -12,8 +12,8 @@ type Lane = { kind: "safe" | "comet" | "river"; dir: 1 | -1; speed: number; loop
 type Spark = { x: number; y: number; vx: number; vy: number; life: number; c: string; r: number };
 const bestKey = "skyskip:best";
 const loadBest = () => { try { return Number(localStorage.getItem(bestKey)) || 0; } catch { return 0; } };
-// Gets harder up to row 60, then holds: faster comets, closer comets, narrower ribbons, more rivers, a quicker chaser.
-const ramp = (row: number) => Math.min(row, 60) / 60;
+// Gets harder (gently) up to row 80, then holds: faster comets, closer comets, narrower ribbons, more rivers, a quicker chaser.
+const ramp = (row: number) => Math.min(row, 80) / 80;
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 function makeLane(i: number, prev: Lane[]): Lane {
@@ -22,18 +22,20 @@ function makeLane(i: number, prev: Lane[]): Lane {
   const rivers = recent.filter((l) => l.kind === "river").length;
   let kind: Lane["kind"] = "safe";
   if (i >= SAFE_ROWS && !(recent.length === 3 && recent.every((l) => l.kind !== "safe"))) {
-    const x = Math.random(), pRiver = rivers >= 2 ? 0 : 0.14 + 0.14 * r;
-    kind = x < pRiver ? "river" : x < pRiver + 0.5 ? "comet" : "safe";
+    const x = Math.random(), pRiver = rivers >= 2 ? 0 : 0.12 + 0.1 * r;
+    kind = x < pRiver ? "river" : x < pRiver + 0.45 ? "comet" : "safe";
   }
   const lane: Lane = { kind, dir, speed: 0, loop: 0, items: [], tufts: Array.from({ length: 3 }, () => Math.random() * W) };
   if (kind === "safe") return lane;
-  const w = kind === "comet" ? 52 : 120 - 45 * r; // ribbons never get narrower than 75
-  lane.speed = kind === "comet" ? (55 + 75 * r) * rnd(0.8, 1.3) : (34 + 40 * r) * rnd(0.8, 1.2);
+  const w = kind === "comet" ? 52 : 135 - 35 * r; // ribbons never get narrower than 100
+  lane.speed = kind === "comet" ? (45 + 45 * r) * rnd(0.8, 1.2) : (30 + 25 * r) * rnd(0.8, 1.2);
   let x = 0;
-  while (x < W + 140) { lane.items.push({ x0: x, w }); x += w + (kind === "comet" ? rnd(110 - 20 * r, 190 - 30 * r) : rnd(80, 125)); } // comets always leave a 90px+ hole
+  while (x < W + 140) { lane.items.push({ x0: x, w }); x += w + (kind === "comet" ? rnd(140 - 20 * r, 220 - 30 * r) : rnd(80, 115)); } // comets always leave a 120px+ hole
   lane.loop = x;
   return lane;
 }
+// where a comet's glowing head is: the front end of its box. Only the head can hurt you, never the tail.
+const headX = (l: Lane, it: Item, x: number) => (l.dir > 0 ? x + it.w - 12 : x + 12);
 const itemX = (l: Lane, it: Item, clock: number) => ((((it.x0 + l.dir * l.speed * clock) % l.loop) + l.loop) % l.loop) - 70;
 
 export default function Skip() {
@@ -92,48 +94,51 @@ export default function Skip() {
     const draw = (t: number) => {
       g.save();
       if (shake > 0) g.translate((Math.random() - 0.5) * shake * 20, (Math.random() - 0.5) * shake * 20);
-      const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, "#2a1f6b"); sky.addColorStop(1, "#4a2f8f");
+      const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, "#ffd9ec"); sky.addColorStop(1, "#d8cbff");
       g.fillStyle = sky; g.fillRect(-20, -20, W + 40, H + 40);
       for (let r = Math.floor(cam) - 1; r < cam + H / TILE + 2; r++) {
-        if (r < 0) { g.fillStyle = "#3b2c80"; g.fillRect(0, sy(r), W, TILE); continue; }
+        if (r < 0) { g.fillStyle = "#c9b8f5"; g.fillRect(0, sy(r), W, TILE); continue; }
         const l = laneAt(r), y = sy(r);
         if (l.kind === "safe") {
-          g.fillStyle = r % 2 ? "#5b3fb0" : "#5436a6"; g.fillRect(0, y, W, TILE);
-          g.fillStyle = "rgba(255,255,255,.55)"; for (const tx of l.tufts) { g.beginPath(); g.arc(tx, y + TILE - 8, 7, 0, 7); g.arc(tx + 9, y + TILE - 6, 5, 0, 7); g.fill(); }
+          g.fillStyle = r % 2 ? "#c4f0d6" : "#b8e8f0"; g.fillRect(0, y, W, TILE);
+          g.fillStyle = "rgba(255,255,255,.9)"; for (const tx of l.tufts) { g.beginPath(); g.arc(tx, y + TILE - 8, 7, 0, 7); g.arc(tx + 9, y + TILE - 6, 5, 0, 7); g.fill(); }
         } else if (l.kind === "comet") {
-          g.fillStyle = "#1c1450"; g.fillRect(0, y, W, TILE);
-          g.fillStyle = "rgba(255,255,255,.1)"; for (let k = 0; k < W; k += 28) g.fillRect(k, y + TILE / 2 - 1, 14, 2);
+          g.fillStyle = "#c8c8ff"; g.fillRect(0, y, W, TILE);
+          g.fillStyle = "rgba(255,255,255,.75)"; for (let k = 0; k < W; k += 28) g.fillRect(k, y + TILE / 2 - 1, 14, 2);
           for (const it of l.items) {
             const x = itemX(l, it, clock); if (x < -100 || x > W + 50) continue;
-            const hx = l.dir > 0 ? x + it.w : x, tl = l.dir > 0 ? -90 : 90; // tail trails behind the head
-            const tail = g.createLinearGradient(hx, 0, hx + tl, 0); tail.addColorStop(0, "rgba(255,226,140,.9)"); tail.addColorStop(1, "rgba(255,226,140,0)");
-            g.fillStyle = tail; g.beginPath(); g.moveTo(hx, y + 9); g.lineTo(hx + tl, y + TILE / 2); g.lineTo(hx, y + TILE - 9); g.fill();
-            g.fillStyle = "#fff"; g.beginPath(); g.arc(hx - l.dir * 12, y + TILE / 2, 11, 0, 7); g.fill();
-            g.fillStyle = "#ffd166"; sparkle(hx - l.dir * 12, y + TILE / 2, 8);
+            const hc = headX(l, it, x), tl = l.dir > 0 ? -100 : 100; // the tail trails behind the head and is only for show
+            const tail = g.createLinearGradient(hc, 0, hc + tl, 0); tail.addColorStop(0, "rgba(255,130,170,.85)"); tail.addColorStop(1, "rgba(255,130,170,0)");
+            g.fillStyle = tail; g.beginPath(); g.moveTo(hc, y + 9); g.lineTo(hc + tl, y + TILE / 2); g.lineTo(hc, y + TILE - 9); g.fill();
+            g.fillStyle = "#ff5c9a"; g.beginPath(); g.arc(hc, y + TILE / 2, 12, 0, 7); g.fill();
+            g.fillStyle = "#fff"; g.beginPath(); g.arc(hc, y + TILE / 2, 8, 0, 7); g.fill();
+            g.fillStyle = "#ffd166"; sparkle(hc, y + TILE / 2, 7);
           }
         } else {
-          const rg = g.createLinearGradient(0, y, 0, y + TILE); rg.addColorStop(0, "#142c6e"); rg.addColorStop(1, "#1a1f5c");
+          const rg = g.createLinearGradient(0, y, 0, y + TILE); rg.addColorStop(0, "#3ec6f0"); rg.addColorStop(1, "#1fa6e0");
           g.fillStyle = rg; g.fillRect(0, y, W, TILE);
-          g.strokeStyle = "rgba(140,200,255,.18)"; g.lineWidth = 2;
-          for (let k = 0; k < W; k += 40) { g.beginPath(); g.moveTo(k + ((clock * 8 * l.dir) % 40), y + 12); g.quadraticCurveTo(k + 10 + ((clock * 8 * l.dir) % 40), y + 6, k + 20 + ((clock * 8 * l.dir) % 40), y + 12); g.stroke(); }
+          g.fillStyle = "rgba(255,255,255,.9)"; g.fillRect(0, y, W, 3); g.fillRect(0, y + TILE - 3, W, 3); // foam along both banks
+          const wv = (clock * 14 * l.dir) % 40;
+          g.strokeStyle = "rgba(255,255,255,.65)"; g.lineWidth = 2.5;
+          for (let k = -40; k < W + 40; k += 40) { g.beginPath(); g.moveTo(k + wv, y + 14); g.quadraticCurveTo(k + 10 + wv, y + 7, k + 20 + wv, y + 14); g.quadraticCurveTo(k + 30 + wv, y + 21, k + 40 + wv, y + 14); g.stroke(); }
           for (const it of l.items) {
-            const x = itemX(l, it, clock); if (x < -140 || x > W + 20) continue;
-            ["#ff5d73", "#ffb04a", "#ffe066", "#6be08f", "#5ab0ff", "#a67cff"].forEach((col, k) => { g.fillStyle = col; g.beginPath(); g.roundRect(x, y + 6 + k * 4.7, it.w, 5, 2.5); g.fill(); });
-            g.fillStyle = "rgba(255,255,255,.7)"; g.beginPath(); g.arc(x + 2, y + TILE / 2, 6, 0, 7); g.arc(x + it.w - 2, y + TILE / 2, 6, 0, 7); g.fill();
+            const x = itemX(l, it, clock); if (x < -150 || x > W + 20) continue;
+            g.fillStyle = "rgba(10,60,120,.25)"; g.beginPath(); g.roundRect(x + 2, y + 9, it.w, TILE - 12, 8); g.fill();
+            ["#ff8fb1", "#ffb88a", "#ffe08a", "#9fe6b0", "#8fd0ff", "#c3a8ff"].forEach((col, k) => { g.fillStyle = col; g.beginPath(); g.roundRect(x, y + 5 + k * 5, it.w, 6, 3); g.fill(); });
+            g.strokeStyle = "#fff"; g.lineWidth = 2.5; g.beginPath(); g.roundRect(x, y + 5, it.w, 30, 8); g.stroke();
           }
         }
       }
-      g.fillStyle = "#fff";
-      for (const s of stars) { g.globalAlpha = calm ? 0.5 : 0.25 + 0.3 * Math.sin(t / 420 + s.ph); sparkle(s.x, s.y, s.r * 2); }
+      for (const s of stars) { g.fillStyle = ["#ffb3d1", "#ffe08a", "#b9a8ff", "#8fe0c8"][s.ph % 4]; g.globalAlpha = calm ? 0.6 : 0.35 + 0.3 * Math.sin(t / 420 + s.ph); sparkle(s.x, s.y, s.r * 2.2); }
       g.globalAlpha = 1;
       // the unicorn hops: a little lift in the middle of each hop
       const lift = Math.sin(Math.min(hop, 1) * Math.PI) * 10;
       g.save(); g.translate(px, sy(row) + TILE / 2 - lift); g.scale(facing, 1);
-      g.fillStyle = "rgba(0,0,0,.25)"; g.beginPath(); g.ellipse(0, lift + 12, 11, 4, 0, 0, 7); g.fill();
+      g.fillStyle = "rgba(60,40,120,.25)"; g.beginPath(); g.ellipse(0, lift + 12, 11, 4, 0, 0, 7); g.fill();
       g.scale(0.095, 0.095); g.translate(-290, -330);
       g.fillStyle = "#ffd166"; g.beginPath(); g.moveTo(214, 214); g.lineTo(322, 52); g.lineTo(308, 226); g.fill();
       g.fillStyle = "#ff7eb6"; g.beginPath(); g.moveTo(226, 218); g.bezierCurveTo(170, 250, 130, 320, 130, 450); g.lineTo(60, 450); g.bezierCurveTo(56, 330, 130, 250, 196, 206); g.fill();
-      g.fillStyle = "#fff"; g.fill(HEAD);
+      g.fillStyle = "#fff"; g.fill(HEAD); g.strokeStyle = "#8a6bd1"; g.lineWidth = 16; g.lineJoin = "round"; g.stroke(HEAD); // outline so it stands out on pale lanes
       g.fillStyle = "#2b2140"; g.beginPath(); g.arc(340, 286, 16, 0, 7); g.fill();
       g.restore();
       for (const p of sparks) { g.globalAlpha = Math.max(0, p.life); g.fillStyle = p.c; sparkle(p.x, p.y, p.r * 1.6); }
@@ -146,13 +151,13 @@ export default function Skip() {
       if (state === "play") {
         clock += dt; if (hop < 1) hop = Math.min(1, hop + dt / 0.12);
         const target = row - 4; if (cam < target) cam += (target - cam) * Math.min(1, dt * 5);
-        if (started) cam += (0.3 + 0.25 * ramp(maxRow)) * dt; // the sky slowly scrolls, so you can't stand still
+        if (started) cam += (0.22 + 0.12 * ramp(maxRow)) * dt; // the sky slowly scrolls, so you can't stand still
         const l = row >= 0 ? laneAt(row) : null;
         if (l && hop >= 1) {
           const cy = px;
-          if (l.kind === "comet" && l.items.some((it) => { const x = itemX(l, it, clock); return cy + 10 > x && cy - 10 < x + it.w; })) lose("Zap!");
+          if (l.kind === "comet" && l.items.some((it) => Math.abs(cy - headX(l, it, itemX(l, it, clock))) < 17)) lose("Zap!");
           else if (l.kind === "river") {
-            const on = l.items.find((it) => { const x = itemX(l, it, clock); return cy > x && cy < x + it.w; });
+            const on = l.items.find((it) => { const x = itemX(l, it, clock); return cy > x - 4 && cy < x + it.w + 4; });
             if (!on) lose("Splash!"); else { px += l.dir * l.speed * dt; if (px < 6 || px > W - 6) lose("Carried away!"); }
           }
         }
@@ -191,9 +196,9 @@ export default function Skip() {
             else if (Math.abs(dx) > Math.abs(dy)) act.current(dx > 0 ? 1 : -1, 0);
             else act.current(0, dy < 0 ? 1 : -1);
           }} />
-        <p className="pointer-events-none absolute left-0 right-0 top-4 text-center text-5xl font-bold text-white drop-shadow tabular-nums" aria-live="off">{score}</p>
+        <p className="pointer-events-none absolute left-0 right-0 top-4 text-center text-5xl font-bold text-[#3b2a7a] tabular-nums" aria-live="off">{score}</p>
         {phase !== "play" && (
-          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 px-6 text-center text-white drop-shadow">
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 px-6 text-center text-[#3b2a7a]">
             <p className="text-2xl font-bold">{phase === "over" ? (fresh ? "New best!" : why) : "Tap to hop"}</p>
             <p className="text-sm">{phase === "over" ? `You reached ${score}. Tap to go again.` : "Tap to go forward, swipe to go sideways. Dodge comets and ride the rainbows."}</p>
           </div>
