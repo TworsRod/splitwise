@@ -85,6 +85,20 @@ select t.eq(:'s1'::uuid, :'s2'::uuid, 'a payment sent twice is recorded once');
 select t.eq((select count(*)::int from settlements where trip_id = :'trip'), 1, 'one payment row');
 select t.eq(t.bal(:'trip'), -300::bigint, 'Bob owes 500 less after paying');
 select t.throws(format($$select record_settlement(%L, %L, %L, 100)$$, :'trip', :'mb', :'mb'), 'two different people');
+select t.throws(format($$select record_settlement(%L, %L, %L, 100)$$, :'trip', :'ma', :'mc'), 'your own payments');
+select t.throws(format($$select record_settlement(%L, %L, %L, 100)$$, :'trip', :'mc', :'ma'), 'your own payments');
+select record_settlement(:'trip', :'mc', :'mb', 100) as s3 \gset
+select t.eq((select count(*)::int from settlements where id = :'s3'), 1, 'you can record a payment you are part of (placeholder paying you)');
+reset role; select t.as_user(:alice::uuid);
+select t.throws(format($$select undo_settlement(%L)$$, :'s3'), 'your own payments');
+select t.throws(format($$select edit_settlement(%L, 50)$$, :'s3'), 'your own payments');
+select edit_settlement(:'s1', 400);
+select t.eq((select cents::int from settlements where id = :'s1'), 400, 'the receiver can change the payment');
+select edit_settlement(:'s1', 500);
+reset role; select t.as_user(:bob::uuid);
+select undo_settlement(:'s3');
+select t.eq((select undone_at is not null from settlements where id = :'s3'), true, 'a party can undo');
+
 select t.throws(format($$select record_settlement(%L, %L, %L, 0)$$, :'trip', :'mb', :'ma'), 'more than zero');
 
 -- ===================== strangers

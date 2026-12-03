@@ -31,6 +31,8 @@ export default function SettleUp({ direct, onDirect, plan, settlements, members,
   }, [alt, cur]);
   const showAlt = alt.length === 3 && alt !== cur && altRate;
   const approx = (cents: number) => showAlt ? ` (≈ ${fmt(Math.round((cents / 10 ** digits(cur)) * altRate * 10 ** digits(alt)), alt)})` : "";
+  // you can only act on payments you are part of (or between people who have no account yet), matching the database rule
+  const canAct = (from: string, to: string) => from === meId || to === meId || [from, to].every((id) => members.find((m) => m.id === id)?.is_placeholder);
   const mobileOf = (id: string) => (cur === "SGD" ? normaliseMobile(members.find((m) => m.id === id)?.paynow ?? "") : null);
 
   async function run(p: PromiseLike<{ error: { message: string } | null }>) {
@@ -106,7 +108,7 @@ export default function SettleUp({ direct, onDirect, plan, settlements, members,
             {plan.map((p, i) => (
               <li key={i} className="flex items-center justify-between gap-2">
                 <span>{name(p.from)} → {name(p.to)} <b>{fmt(p.cents, cur)}</b>{approx(p.cents)}</span>
-                <MarkPaid p={p} cur={cur} onPay={(cents) => pay(p.from, p.to, cents)} />
+                {canAct(p.from, p.to) && <MarkPaid p={p} cur={cur} onPay={(cents) => pay(p.from, p.to, cents)} />}
               </li>
             ))}
           </ul>
@@ -130,7 +132,7 @@ export default function SettleUp({ direct, onDirect, plan, settlements, members,
                 <button className="underline" onClick={() => { removeFromOutbox(localStorage, tripId, s.id.slice("pending:".length)); onChange(); }}>Discard</button>
               </li>
             ) : (
-              <PaymentRow key={s.id} s={s} cur={cur} text={`${name(s.from_member)} paid ${name(s.to_member)}`}
+              <PaymentRow key={s.id} s={s} cur={cur} canEdit={canAct(s.from_member, s.to_member)} text={`${name(s.from_member)} paid ${name(s.to_member)}`}
                 onSave={(cents) => run(supabase.rpc("edit_settlement", { p_id: s.id, p_cents: cents }))}
                 onUndo={() => run(supabase.rpc("undo_settlement", { p_id: s.id }))} />
             ))}
@@ -158,8 +160,8 @@ function MarkPaid({ p, cur, onPay }: { p: Settlement; cur: string; onPay: (cents
   );
 }
 
-function PaymentRow({ s, cur, text, onSave, onUndo }: {
-  s: SettlementRow; cur: string; text: string; onSave: (cents: number) => void; onUndo: () => void;
+function PaymentRow({ s, cur, text, canEdit, onSave, onUndo }: {
+  s: SettlementRow; cur: string; text: string; canEdit: boolean; onSave: (cents: number) => void; onUndo: () => void;
 }) {
   const [edit, setEdit] = useState(false);
   const [amt, setAmt] = useState(String(s.cents / 10 ** digits(cur)));
@@ -181,10 +183,12 @@ function PaymentRow({ s, cur, text, onSave, onUndo }: {
   return (
     <li className="flex items-center justify-between gap-2">
       <span>{text} {fmt(s.cents, cur)}</span>
-      <span className="flex gap-2">
-        <button className="underline" onClick={() => setEdit(true)}>Edit</button>
-        <button className="underline" onClick={onUndo}>Undo</button>
-      </span>
+      {canEdit && (
+        <span className="flex gap-2">
+          <button className="underline" onClick={() => setEdit(true)}>Edit</button>
+          <button className="underline" onClick={onUndo}>Undo</button>
+        </span>
+      )}
     </li>
   );
 }
