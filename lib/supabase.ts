@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { captchaOptions } from "./captcha";
 
 export const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -10,7 +11,7 @@ export const supabase = createClient(
 export async function ensureSignedIn() {
   const { data } = await supabase.auth.getSession();
   if (data.session) return data.session.user;
-  const { data: res, error } = await supabase.auth.signInAnonymously();
+  const { data: res, error } = await supabase.auth.signInAnonymously({ options: await captchaOptions() });
   if (error) throw error;
   return res.user!;
 }

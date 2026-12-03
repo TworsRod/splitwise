@@ -1,4 +1,5 @@
 "use client";
+import { captchaOptions } from "@/lib/captcha";
 import { useEffect, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
@@ -54,9 +55,9 @@ export default function EmailSignIn({ reason }: { reason?: string }) {
       ({ error } = await supabase.auth.updateUser({ email }, { emailRedirectTo: redirect }));
       // that email already has an account (e.g. from another phone): just sign in to it instead
       if (error && /already|registered|exists/i.test(error.message))
-        { kind = "email"; ({ error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: redirect, shouldCreateUser: true } })); }
+        { kind = "email"; ({ error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: redirect, shouldCreateUser: true, ...(await captchaOptions()) } })); }
     } else {
-      ({ error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: redirect, shouldCreateUser: true } }));
+      ({ error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: redirect, shouldCreateUser: true, ...(await captchaOptions()) } }));
     }
     setBusy(false);
     if (error) return setErr(/rate limit|too many|over_email|only request this after/i.test(error.message) ? "Too many sign-in emails were sent just now. Wait a minute and try again, or type the code from the latest email you already got, or use Continue with Google." : error.message);
