@@ -1,12 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs>
-<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b2a6b"/><stop offset="1" stop-color="#14123a"/></linearGradient>
-<radialGradient id="ball" cx=".36" cy=".3" r=".85"><stop offset="0" stop-color="#ffb35c"/><stop offset=".55" stop-color="#ff7a1a"/><stop offset="1" stop-color="#d94a0a"/></radialGradient>
-<clipPath id="c"><circle cx="256" cy="244" r="170"/></clipPath></defs>
-<rect width="512" height="512" rx="96" fill="url(#bg)"/>
-<circle cx="256" cy="256" r="236" fill="none" stroke="#ffffff" stroke-opacity=".07" stroke-width="6"/>
-<ellipse cx="256" cy="438" rx="120" ry="16" fill="#000" fill-opacity=".35"/>
-<circle cx="256" cy="244" r="170" fill="url(#ball)"/>
-<g clip-path="url(#c)" fill="none" stroke="#2a1306" stroke-width="12" stroke-linecap="round">
-<path d="M256 60V430M80 244H432"/><circle cx="26" cy="244" r="196"/><circle cx="486" cy="244" r="196"/></g>
-<ellipse cx="196" cy="160" rx="46" ry="26" transform="rotate(-35 196 160)" fill="#fff" fill-opacity=".28"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><filter id="g" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="14"/></filter><clipPath id="c"><circle cx="256" cy="256" r="170"/></clipPath></defs><rect width="512" height="512" rx="96" fill="#0c0c0f"/><g transform="rotate(-18 256 256)"><g fill="none" stroke="#ff5a1f" stroke-width="16" stroke-linecap="round"><g filter="url(#g)" opacity=".7"><circle cx="256" cy="256" r="170"/><g clip-path="url(#c)"><path d="M256 86V426M86 256H426"/><circle cx="26" cy="256" r="200"/><circle cx="486" cy="256" r="200"/></g></g><circle cx="256" cy="256" r="170"/><g clip-path="url(#c)"><path d="M256 86V426M86 256H426"/><circle cx="26" cy="256" r="200"/><circle cx="486" cy="256" r="200"/></g></g></g></svg>
