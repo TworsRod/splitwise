@@ -6,7 +6,6 @@ import { supabase, ensureSignedIn } from "@/lib/supabase";
 import { useAuth } from "./EmailSignIn";
 import PullToRefresh from "./PullToRefresh";
 import Account from "./Account";
-import PlayCard from "./PlayCard";
 import { useTripBalances } from "./useTripBalances";
 import Money from "./Money";
 import { coverColour } from "@/lib/tripLook";
@@ -189,7 +188,6 @@ export default function Home() {
           )}
         </>
       )}
-      {ready && <PlayCard />}
     </main>
   );
 }
