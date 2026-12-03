@@ -175,6 +175,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
         {msg && <p className="text-positive">{msg}</p>}
         {err && <p className="text-negative">{err}</p>}
       </div>
+      <Link href="/play" className="block py-2 text-center text-sm text-subtle underline">Horn Hop, a little game for when you&apos;re waiting</Link>
     </div>
   );
 }

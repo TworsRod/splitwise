@@ -484,3 +484,16 @@ test("exact split shows what is left and Rest fills it in", async ({ browser }) 
   await expect(rod.getByLabel("Ana amount")).toHaveValue("18");
   await expect(rod.getByText("Adds up ✓")).toBeVisible();
 });
+
+test("Horn Hop opens from More, starts on tap and ends with a score", async ({ browser }) => {
+  const fake = newFake();
+  const rod = await person(browser, fake, "u-rod");
+  await rod.goto("/play");
+  await expect(rod.getByRole("heading", { name: "Horn Hop" })).toBeVisible();
+  await expect(rod.getByText("Tap to hop")).toBeVisible();
+  await rod.getByRole("img", { name: "Horn Hop game" }).click();
+  await expect(rod.getByText("Tap to hop")).toBeHidden();
+  await expect(rod.getByText("Splat!")).toBeVisible({ timeout: 8000 }); // never flapping again, the unicorn falls
+  await rod.getByRole("img", { name: "Horn Hop game" }).click();
+  await expect(rod.getByText("Tap to hop")).toBeVisible();
+});
