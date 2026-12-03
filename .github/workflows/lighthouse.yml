@@ -1,4 +1,4 @@
-# Weekly speed / accessibility / best-practice score of the live site. Free, and it never blocks a deploy.
+# Weekly speed / accessibility / best-practice score of the live site. Free. It never blocks a deploy; a drop below target turns this run red so GitHub tells you.
 name: Lighthouse
 on:
   schedule:
@@ -15,5 +15,8 @@ jobs:
       - run: npx --yes lighthouse@12 https://splitwise-ten-psi.vercel.app --chrome-flags="--headless --no-sandbox" --only-categories=performance,accessibility,best-practices --output=html --output=json --output-path=./lighthouse
       - run: |
           node -e 'const r=require("./lighthouse.report.json");for(const[k,v]of Object.entries(r.categories))console.log(k,Math.round(v.score*100))' | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - name: Fail if a score drops (performance 80, accessibility 95, best practices 90)
+        run: node -e 'const c=require("./lighthouse.report.json").categories,min={performance:.8,accessibility:.95,"best-practices":.9};const bad=Object.entries(min).filter(([k,m])=>c[k].score<m);if(bad.length){console.error("Below target:",bad.map(([k])=>k+" "+Math.round(c[k].score*100)).join(", "));process.exit(1)}'
+      - if: always()
+        uses: actions/upload-artifact@v4
         with: { name: lighthouse, path: lighthouse.report.html }

@@ -235,6 +235,7 @@ function ExpenseCard({ readOnly, x, cur, versions, tripId, meId, members, commen
       </div>
       {moreOpen && <>
       {x.note && <p className="mt-1 text-sm">{x.note}</p>}
+      {x.currency !== cur && <p className="mt-1 text-sm text-subtle">Rate used: 1 {x.currency} = {Number(x.rate)} {cur}, looked up for {x.spent_on} unless it was typed in. Edit the expense to change it.</p>}
       <div className="mt-2 flex flex-wrap gap-2 text-sm">
         {(x.receipt_paths?.length ? x.receipt_paths : x.receipt_path ? [x.receipt_path] : []).map((path, i, all) => (
           <button key={path} className={btn} onClick={async () => {

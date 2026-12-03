@@ -12,8 +12,8 @@ import { paidLabel } from "@/lib/expenseView";
 import { coverColour } from "@/lib/tripLook";
 import type { ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
 
-export default function Settings({ tripId, trip, members, allMembers, expenses, settlements, recurring, meId, onChange }: {
-  tripId: string; trip: Trip; members: Member[]; allMembers: Member[]; expenses: ExpenseRow[];
+export default function Settings({ tripId, trip, members, allMembers, expenses, allRows, settlements, recurring, meId, onChange }: {
+  tripId: string; trip: Trip; members: Member[]; allMembers: Member[]; expenses: ExpenseRow[]; allRows: ExpenseRow[];
   settlements: SettlementRow[]; recurring: RecurringRow[]; meId: string; onChange: () => void;
 }) {
   const router = useRouter();
@@ -124,6 +124,8 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
           </form>
         )}
 
+        <ReceiptSpace tripId={tripId} allRows={allRows} card={card} btn={btn} />
+
         <details className={card}>
           <summary className="cursor-pointer font-semibold">People ({members.length})</summary>
           <ul className="mt-2 space-y-2">
@@ -184,5 +186,37 @@ function PersonRow({ m, isMe, run }: { m: Member; isMe: boolean; run: (p: Promis
         if (confirm(isMe ? "Leave this trip? You can rejoin from the invite link." : `Remove ${m.name} from the trip?`)) run(supabase.rpc("remove_member", { p_member: m.id }), "Removed.");
       }}>{isMe ? "Leave" : "Remove"}</button>
     </li>
+  );
+}
+
+const mb = (bytes: number) => `${(bytes / 1048576).toFixed(1)} MB`;
+// How much room this trip's receipt photos use (the free storage is 1 GB for everything), and a way to clear photos no expense uses.
+function ReceiptSpace({ tripId, allRows, card, btn }: { tripId: string; allRows: ExpenseRow[]; card: string; btn: string }) {
+  const [info, setInfo] = useState<{ total: number; count: number; unused: { path: string; size: number }[] } | null>(null);
+  const [msg, setMsg] = useState("");
+  async function check() {
+    setMsg("");
+    const r = await supabase.storage.from("receipts").list(tripId, { limit: 1000 });
+    if (r.error) return setMsg(r.error.message);
+    const used = new Set(allRows.flatMap((x) => [...(x.receipt_paths ?? []), ...(x.receipt_path ? [x.receipt_path] : [])]));
+    const files = (r.data ?? []).filter((f) => f.id).map((f) => ({ path: `${tripId}/${f.name}`, size: Number(f.metadata?.size ?? 0), at: f.created_at ?? "" }));
+    const hourAgo = new Date(Date.now() - 36e5).toISOString(); // a photo just uploaded may not be linked yet
+    setInfo({ total: files.reduce((a, f) => a + f.size, 0), count: files.length, unused: files.filter((f) => !used.has(f.path) && f.at < hourAgo) });
+  }
+  async function clear() {
+    const want = info!.unused.map((u) => u.path);
+    const r = await supabase.storage.from("receipts").remove(want);
+    if (r.error) return setMsg(r.error.message);
+    setMsg(r.data.length === want.length ? `Deleted ${want.length} unused photo${want.length === 1 ? "" : "s"}.` : "Some photos couldn't be deleted. The database update for this (0022) may not be applied yet.");
+    check();
+  }
+  return (
+    <div className={`${card} space-y-2`}>
+      <h3 className="font-semibold">Receipt photos</h3>
+      <button className={btn} onClick={check}>Check space used</button>
+      {info && <p>{info.count} photo{info.count === 1 ? "" : "s"}, {mb(info.total)} in this trip. {info.unused.length ? `${info.unused.length} not used by any expense (${mb(info.unused.reduce((a, u) => a + u.size, 0))}).` : "None are unused."} The free allowance is 1 GB for every trip together.</p>}
+      {info && info.unused.length > 0 && <button className={btn} onClick={clear}>Delete unused photos</button>}
+      {msg && <p role="status" className="text-subtle">{msg}</p>}
+    </div>
   );
 }

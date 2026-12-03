@@ -23,6 +23,7 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      - run: node scripts/bundle-budget.mjs # the app's JavaScript must stay under its size budget
       - run: npx tsc --noEmit
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e -- --trace off

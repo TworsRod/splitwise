@@ -384,3 +384,33 @@ test("two people pay one bill, with a tag and trip dates", async ({ browser }) =
   await rod.getByRole("button", { name: "Expenses", exact: true }).click();
   await expect(rod.getByText("Day trip").first()).toBeVisible();
 });
+
+test("a backup file restores as a new trip with its expenses and payments", async ({ browser }) => {
+  const fake = newFake();
+  const rod = await person(browser, fake, "u-rod");
+  await rod.goto("/");
+  await rod.getByRole("button", { name: "New trip" }).click();
+  await rod.getByLabel("Trip name").fill("Temp");
+  await rod.getByLabel("Your name").fill("Rod");
+  await rod.getByRole("button", { name: "Create trip" }).click();
+  await expect(rod.getByRole("heading", { name: /Temp/ })).toBeVisible();
+  await rod.getByRole("button", { name: "More", exact: true }).click();
+  const backup = {
+    trips: [{ id: "t-old", name: "Hanoi", currency: "SGD", local_currency: null }],
+    members: [{ id: "m-rod", trip_id: "t-old", name: "Rod" }, { id: "m-ana", trip_id: "t-old", name: "Ana" }],
+    expenses: [{ trip_id: "t-old", description: "Pho", paid_by: "m-ana", amount_cents: 3000, currency: "SGD", rate: 1, amount_trip_cents: 3000, split_mode: "equal", spent_on: "2026-12-01", category: "food", note: null, items: null, tags: ["Day 1"], deleted_at: null,
+      expense_shares: [{ member_id: "m-rod", cents: 1500 }, { member_id: "m-ana", cents: 1500 }] }],
+    settlements: [{ trip_id: "t-old", from_member: "m-rod", to_member: "m-ana", cents: 500, undone_at: null }],
+  };
+  await rod.getByText("Restore a trip from a backup file").click();
+  await rod.getByLabel("Backup file").setInputFiles({ name: "backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)) });
+  await rod.getByLabel("Which of these is you?").selectOption({ label: "Rod" });
+  await rod.getByRole("button", { name: "Restore as a new trip" }).click();
+  await expect.poll(() => fake.tables.expenses.length).toBe(1);
+  const t = fake.tables.trips.find((x) => x.name === "Hanoi (restored)")!;
+  expect(t).toBeTruthy();
+  expect(fake.tables.expenses[0]).toMatchObject({ trip_id: t.id, description: "Pho", amount_cents: 3000, tags: ["Day 1"] });
+  expect(fake.tables.settlements).toHaveLength(1);
+  const names = fake.tables.members.filter((m) => m.trip_id === t.id).map((m) => m.name);
+  expect(names.sort()).toEqual(["Ana", "Rod"]);
+});

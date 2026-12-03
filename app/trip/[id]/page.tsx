@@ -154,6 +154,16 @@ export default function TripPage() {
     }
   }, [id, apply]);
 
+  // coming back to the app (iPhone Home Screen apps are paused in the background): refresh if it's been a while
+  useEffect(() => {
+    let hiddenAt = 0;
+    const on = () => {
+      if (document.hidden) { hiddenAt = Date.now(); return; }
+      if (hiddenAt && Date.now() - hiddenAt > 15000) load();
+    };
+    document.addEventListener("visibilitychange", on);
+    return () => document.removeEventListener("visibilitychange", on);
+  }, [load]);
   // coming back online: send anything that was waiting and refresh
   useEffect(() => {
     window.addEventListener("online", load);
@@ -393,7 +403,7 @@ export default function TripPage() {
           </section>
           {!anon && !trip.locked_at && <AddPerson tripId={id} onAdded={load} members={members} />}
           {!anon && <Notifications />}
-          {!anon && <Settings tripId={id} trip={trip} members={members} allMembers={allMembers} expenses={expenses} settlements={liveSettlements}
+          {!anon && <Settings tripId={id} trip={trip} members={members} allMembers={allMembers} expenses={expenses} allRows={allExpenses} settlements={liveSettlements}
             recurring={recurring} meId={meId} onChange={load} />}
           {!anon && <Account />}
         </>
