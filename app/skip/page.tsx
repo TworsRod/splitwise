@@ -8,7 +8,9 @@ import { loadMute, makeSound, muteKey } from "../play/sound";
 
 const W = 360, H = 560, TILE = 40, SAFE_ROWS = 3, HEAD_PATH = "M130 450 C128 350 160 270 226 216 L300 216 C334 226 384 268 426 302 C448 322 446 350 424 360 C398 368 362 352 338 346 C326 384 306 416 296 450 Z";
 type Item = { x0: number; w: number };
-type Lane = { kind: "safe" | "comet" | "river"; dir: 1 | -1; speed: number; loop: number; items: Item[]; tufts: number[] };
+type Lane = { kind: "safe" | "comet" | "river"; dir: 1 | -1; speed: number; loop: number; items: Item[]; tufts: number[]; blocks: number[] };
+const COLS = W / TILE;
+const cellOf = (x: number) => Math.max(0, Math.min(COLS - 1, Math.floor(x / TILE)));
 type Spark = { x: number; y: number; vx: number; vy: number; life: number; c: string; r: number };
 const bestKey = "skyskip:best";
 const loadBest = () => { try { return Number(localStorage.getItem(bestKey)) || 0; } catch { return 0; } };
@@ -25,8 +27,16 @@ function makeLane(i: number, prev: Lane[]): Lane {
     const x = Math.random(), pRiver = rivers >= 2 ? 0 : 0.12 + 0.1 * r;
     kind = x < pRiver ? "river" : x < pRiver + 0.45 ? "comet" : "safe";
   }
-  const lane: Lane = { kind, dir, speed: 0, loop: 0, items: [], tufts: Array.from({ length: 3 }, () => Math.random() * W) };
-  if (kind === "safe") return lane;
+  const lane: Lane = { kind, dir, speed: 0, loop: 0, items: [], tufts: Array.from({ length: 3 }, () => Math.random() * W), blocks: [] };
+  if (kind === "safe") {
+    // crystals that block the way ahead. Never two blocked lanes in a row and never more than 5 of 9 cells, so there's always a way through.
+    if (i >= SAFE_ROWS && prev[prev.length - 1]?.blocks.length === 0 && Math.random() < 0.55 + 0.2 * r) {
+      const n = 3 + Math.floor(Math.random() * 3), cells = new Set<number>();
+      while (cells.size < n) cells.add(Math.floor(Math.random() * COLS));
+      lane.blocks = [...cells];
+    }
+    return lane;
+  }
   const w = kind === "comet" ? 52 : 135 - 35 * r; // ribbons never get narrower than 100
   lane.speed = kind === "comet" ? (45 + 45 * r) * rnd(0.8, 1.2) : (30 + 25 * r) * rnd(0.8, 1.2);
   let x = 0;
@@ -78,14 +88,19 @@ export default function Skip() {
       }
     };
     act.current = (dx, dy) => {
-      snd.start(); snd.music(true); // the first tap is what lets iOS play sound
+      snd.start(); snd.music(true, "dreamy"); // the first tap is what lets iOS play sound
       if (state === "over") { reset(); state = "ready"; setPhase("ready"); return; }
       if (state === "ready") { state = "play"; setPhase("play"); }
       if (hop < 1) return; // still mid-hop
       if (dy < 0 && row <= Math.floor(cam) + 1) return; // can't hop back off the bottom
-      const nx = Math.max(TILE / 2, Math.min(W - TILE / 2, px + dx * TILE));
       if (dx === 0 && dy === 0) return;
-      px = nx; row += dy; hop = 0; started = true; if (dx) facing = dx; haptic(); snd.hop();
+      const nx = Math.max(TILE / 2, Math.min(W - TILE / 2, px + dx * TILE)), nl = row + dy >= 0 ? laneAt(row + dy) : null;
+      if (nl && nl.kind === "safe") { // safe lanes are a grid: snap to the tile, and crystals block it
+        const cell = cellOf(nx);
+        if (nl.blocks.includes(cell)) { burst(px + dx * TILE * 0.5, sy(row + dy) + TILE / 2, 4, ["#e7c6ff", "#fff"], 50); return; }
+        px = cell * TILE + TILE / 2;
+      } else px = nx;
+      row += dy; hop = 0; started = true; if (dx) facing = dx; haptic(); snd.hop();
       if (row > maxRow) { maxRow = row; setScore(row); if (row % 10 === 0) snd.point(); burst(px, sy(row) + TILE, 3, ["#ffd166", "#fff"], 60); }
     };
     const sparkle = (x: number, y: number, r: number) => {
@@ -94,42 +109,49 @@ export default function Skip() {
     const draw = (t: number) => {
       g.save();
       if (shake > 0) g.translate((Math.random() - 0.5) * shake * 20, (Math.random() - 0.5) * shake * 20);
-      const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, "#ffd9ec"); sky.addColorStop(1, "#d8cbff");
+      const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, "#efdde6"); sky.addColorStop(1, "#d9d3ea");
       g.fillStyle = sky; g.fillRect(-20, -20, W + 40, H + 40);
       for (let r = Math.floor(cam) - 1; r < cam + H / TILE + 2; r++) {
-        if (r < 0) { g.fillStyle = "#c9b8f5"; g.fillRect(0, sy(r), W, TILE); continue; }
+        if (r < 0) { g.fillStyle = "#cfc5e6"; g.fillRect(0, sy(r), W, TILE); continue; }
         const l = laneAt(r), y = sy(r);
         if (l.kind === "safe") {
-          g.fillStyle = r % 2 ? "#c4f0d6" : "#b8e8f0"; g.fillRect(0, y, W, TILE);
-          g.fillStyle = "rgba(255,255,255,.9)"; for (const tx of l.tufts) { g.beginPath(); g.arc(tx, y + TILE - 8, 7, 0, 7); g.arc(tx + 9, y + TILE - 6, 5, 0, 7); g.fill(); }
+          g.fillStyle = r % 2 ? "#d3e6dc" : "#d0e1e8"; g.fillRect(0, y, W, TILE);
+          g.fillStyle = "rgba(255,255,255,.8)"; for (const tx of l.tufts) { g.beginPath(); g.arc(tx, y + TILE - 8, 7, 0, 7); g.arc(tx + 9, y + TILE - 6, 5, 0, 7); g.fill(); }
+          l.blocks.forEach((cell, k) => { // a crystal sitting on the lane
+            const cx = cell * TILE + TILE / 2, cy = y + TILE / 2, pal = [["#f3c6dc", "#e3a8c8"], ["#cfc3f3", "#b6a6e6"], ["#bfe3ee", "#9fd0e2"]][k % 3];
+            g.fillStyle = "rgba(90,70,140,.18)"; g.beginPath(); g.ellipse(cx, cy + 15, 14, 4, 0, 0, 7); g.fill();
+            g.fillStyle = pal[1]; g.beginPath(); g.moveTo(cx, cy - 17); g.lineTo(cx + 14, cy - 4); g.lineTo(cx + 8, cy + 14); g.lineTo(cx - 8, cy + 14); g.lineTo(cx - 14, cy - 4); g.closePath(); g.fill();
+            g.fillStyle = pal[0]; g.beginPath(); g.moveTo(cx, cy - 17); g.lineTo(cx - 14, cy - 4); g.lineTo(cx - 8, cy + 14); g.lineTo(cx, cy + 4); g.closePath(); g.fill();
+            g.fillStyle = "rgba(255,255,255,.8)"; g.beginPath(); g.moveTo(cx - 5, cy - 6); g.lineTo(cx - 1, cy - 11); g.lineTo(cx - 2, cy - 2); g.fill();
+          });
         } else if (l.kind === "comet") {
-          g.fillStyle = "#c8c8ff"; g.fillRect(0, y, W, TILE);
+          g.fillStyle = "#d4d2ec"; g.fillRect(0, y, W, TILE);
           g.fillStyle = "rgba(255,255,255,.75)"; for (let k = 0; k < W; k += 28) g.fillRect(k, y + TILE / 2 - 1, 14, 2);
           for (const it of l.items) {
             const x = itemX(l, it, clock); if (x < -100 || x > W + 50) continue;
             const hc = headX(l, it, x), tl = l.dir > 0 ? -100 : 100; // the tail trails behind the head and is only for show
-            const tail = g.createLinearGradient(hc, 0, hc + tl, 0); tail.addColorStop(0, "rgba(255,130,170,.85)"); tail.addColorStop(1, "rgba(255,130,170,0)");
+            const tail = g.createLinearGradient(hc, 0, hc + tl, 0); tail.addColorStop(0, "rgba(226,140,170,.75)"); tail.addColorStop(1, "rgba(226,140,170,0)");
             g.fillStyle = tail; g.beginPath(); g.moveTo(hc, y + 9); g.lineTo(hc + tl, y + TILE / 2); g.lineTo(hc, y + TILE - 9); g.fill();
-            g.fillStyle = "#ff5c9a"; g.beginPath(); g.arc(hc, y + TILE / 2, 12, 0, 7); g.fill();
+            g.fillStyle = "#e486a8"; g.beginPath(); g.arc(hc, y + TILE / 2, 12, 0, 7); g.fill();
             g.fillStyle = "#fff"; g.beginPath(); g.arc(hc, y + TILE / 2, 8, 0, 7); g.fill();
             g.fillStyle = "#ffd166"; sparkle(hc, y + TILE / 2, 7);
           }
         } else {
-          const rg = g.createLinearGradient(0, y, 0, y + TILE); rg.addColorStop(0, "#3ec6f0"); rg.addColorStop(1, "#1fa6e0");
+          const rg = g.createLinearGradient(0, y, 0, y + TILE); rg.addColorStop(0, "#8ccde0"); rg.addColorStop(1, "#74b8d4");
           g.fillStyle = rg; g.fillRect(0, y, W, TILE);
-          g.fillStyle = "rgba(255,255,255,.9)"; g.fillRect(0, y, W, 3); g.fillRect(0, y + TILE - 3, W, 3); // foam along both banks
+          g.fillStyle = "rgba(255,255,255,.8)"; g.fillRect(0, y, W, 3); g.fillRect(0, y + TILE - 3, W, 3); // foam along both banks
           const wv = (clock * 14 * l.dir) % 40;
           g.strokeStyle = "rgba(255,255,255,.65)"; g.lineWidth = 2.5;
           for (let k = -40; k < W + 40; k += 40) { g.beginPath(); g.moveTo(k + wv, y + 14); g.quadraticCurveTo(k + 10 + wv, y + 7, k + 20 + wv, y + 14); g.quadraticCurveTo(k + 30 + wv, y + 21, k + 40 + wv, y + 14); g.stroke(); }
           for (const it of l.items) {
             const x = itemX(l, it, clock); if (x < -150 || x > W + 20) continue;
             g.fillStyle = "rgba(10,60,120,.25)"; g.beginPath(); g.roundRect(x + 2, y + 9, it.w, TILE - 12, 8); g.fill();
-            ["#ff8fb1", "#ffb88a", "#ffe08a", "#9fe6b0", "#8fd0ff", "#c3a8ff"].forEach((col, k) => { g.fillStyle = col; g.beginPath(); g.roundRect(x, y + 5 + k * 5, it.w, 6, 3); g.fill(); });
+            ["#f0aec3", "#f2c9a8", "#f1e0a6", "#b4dcbd", "#acd1ea", "#c9bcea"].forEach((col, k) => { g.fillStyle = col; g.beginPath(); g.roundRect(x, y + 5 + k * 5, it.w, 6, 3); g.fill(); });
             g.strokeStyle = "#fff"; g.lineWidth = 2.5; g.beginPath(); g.roundRect(x, y + 5, it.w, 30, 8); g.stroke();
           }
         }
       }
-      for (const s of stars) { g.fillStyle = ["#ffb3d1", "#ffe08a", "#b9a8ff", "#8fe0c8"][s.ph % 4]; g.globalAlpha = calm ? 0.6 : 0.35 + 0.3 * Math.sin(t / 420 + s.ph); sparkle(s.x, s.y, s.r * 2.2); }
+      for (const s of stars) { g.fillStyle = ["#e8bfd0", "#efdfa8", "#cbbfe8", "#b3dccd"][s.ph % 4]; g.globalAlpha = calm ? 0.6 : 0.35 + 0.3 * Math.sin(t / 420 + s.ph); sparkle(s.x, s.y, s.r * 2.2); }
       g.globalAlpha = 1;
       // the unicorn hops: a little lift in the middle of each hop
       const lift = Math.sin(Math.min(hop, 1) * Math.PI) * 10;
@@ -138,7 +160,7 @@ export default function Skip() {
       g.scale(0.095, 0.095); g.translate(-290, -330);
       g.fillStyle = "#ffd166"; g.beginPath(); g.moveTo(214, 214); g.lineTo(322, 52); g.lineTo(308, 226); g.fill();
       g.fillStyle = "#ff7eb6"; g.beginPath(); g.moveTo(226, 218); g.bezierCurveTo(170, 250, 130, 320, 130, 450); g.lineTo(60, 450); g.bezierCurveTo(56, 330, 130, 250, 196, 206); g.fill();
-      g.fillStyle = "#fff"; g.fill(HEAD); g.strokeStyle = "#8a6bd1"; g.lineWidth = 16; g.lineJoin = "round"; g.stroke(HEAD); // outline so it stands out on pale lanes
+      g.fillStyle = "#fff"; g.fill(HEAD); g.strokeStyle = "#8f78c4"; g.lineWidth = 16; g.lineJoin = "round"; g.stroke(HEAD); // outline so it stands out on pale lanes
       g.fillStyle = "#2b2140"; g.beginPath(); g.arc(340, 286, 16, 0, 7); g.fill();
       g.restore();
       for (const p of sparks) { g.globalAlpha = Math.max(0, p.life); g.fillStyle = p.c; sparkle(p.x, p.y, p.r * 1.6); }
