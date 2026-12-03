@@ -6,7 +6,10 @@ import { useEffect, useRef, useState } from "react";
 import { haptic } from "@/lib/haptics";
 
 const W = 360, H = 560, GRAV = 1500, FLAP = -440, SPEED = 150, GAP = 170, EVERY = 215, R = 17, COL = 64;
-type Col = { x: number; gapY: number; scored: boolean };
+type Col = { x: number; gapY: number; gap: number; scored: boolean };
+// Gets harder with every point up to 30, then stays there: faster, slightly tighter gaps, closer stacks, bigger height jumps.
+const ramp = (pts: number) => Math.min(pts, 30) / 30;
+const speedAt = (t: number) => SPEED + 70 * t, gapAt = (t: number) => GAP - 40 * t, everyAt = (t: number) => EVERY - 35 * t;
 type Spark = { x: number; y: number; vx: number; vy: number; life: number; c: string; r: number };
 const HEAD_PATH = ("M130 450 C128 350 160 270 226 216 L300 216 C334 226 384 268 426 302 C448 322 446 350 424 360 C398 368 362 352 338 346 C326 384 306 416 296 450 Z");
 const bestKey = "hornhop:best";
@@ -72,7 +75,7 @@ export default function Play() {
       g.globalAlpha = 0.16;
       for (const d of drifters) { for (const [dx, dy, r] of [[0, 0, 16], [18, -7, 20], [38, 0, 15]]) { g.beginPath(); g.arc(d.x + dx * d.s, d.y + dy * d.s, r * d.s, 0, 7); g.fill(); } }
       g.globalAlpha = 1;
-      for (const o of cols) { stack(o.x, o.gapY - GAP / 2, true); stack(o.x, o.gapY + GAP / 2, false); }
+      for (const o of cols) { stack(o.x, o.gapY - o.gap / 2, true); stack(o.x, o.gapY + o.gap / 2, false); }
       // rainbow ribbon behind the unicorn
       if (!calm && trail.length > 1) {
         ["#ff5d73", "#ffb04a", "#ffe066", "#6be08f", "#5ab0ff", "#a67cff"].forEach((col, k) => {
@@ -99,7 +102,7 @@ export default function Play() {
       if (state === "ready") y = H / 2 + Math.sin(t / 250) * 8;
       if (!calm) {
         for (const d of drifters) { d.x -= d.v * dt * (state === "over" ? 0 : 1); if (d.x < -80) d.x = W + 40; }
-        trail.forEach((p) => (p.x -= SPEED * dt));
+        trail.forEach((p) => (p.x -= speedAt(ramp(pts)) * dt));
         trail = trail.filter((p) => p.x > 20);
         if (state !== "over") trail.push({ x: 52, y: y + 6 });
         if (trail.length > 28) trail.shift();
@@ -107,13 +110,19 @@ export default function Play() {
       sparks = sparks.filter((p) => { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 300 * dt; p.life -= dt * 1.1; return p.life > 0; });
       shake = Math.max(0, shake - dt);
       if (state === "play") {
-        vy += GRAV * dt; y += vy * dt; dist += SPEED * dt;
-        if (dist >= EVERY) { dist = 0; cols.push({ x: W + 10, gapY: 150 + Math.random() * (H - 300), scored: false }); }
+        vy += GRAV * dt; y += vy * dt; dist += speedAt(ramp(pts)) * dt;
+        const t = ramp(pts), gap = gapAt(t);
+        if (dist >= everyAt(t)) {
+          // the next gap can only sit so far from the last one, so every stack stays reachable
+          const prev = cols.length ? cols[cols.length - 1].gapY : H / 2, reach = 110 + 120 * t;
+          const lo = Math.max(100 + gap / 2, prev - reach), hi = Math.min(H - 100 - gap / 2, prev + reach);
+          dist = 0; cols.push({ x: W + 10, gapY: lo + Math.random() * (hi - lo), gap, scored: false });
+        }
         for (const o of cols) {
-          o.x -= SPEED * dt;
+          o.x -= speedAt(t) * dt;
           if (!o.scored && o.x + COL < 70 - R) { o.scored = true; pts++; setScore(pts); burst(70, y, 8, ["#ffd166", "#fff"], 120); }
           const hitX = 70 + R > o.x + 6 && 70 - R < o.x + COL - 6;
-          if (hitX && (y - R < o.gapY - GAP / 2 || y + R > o.gapY + GAP / 2)) lose();
+          if (hitX && (y - R < o.gapY - o.gap / 2 || y + R > o.gapY + o.gap / 2)) lose();
         }
         cols = cols.filter((o) => o.x > -COL - 20);
         if (y + R > H || y - R < -60) lose();
