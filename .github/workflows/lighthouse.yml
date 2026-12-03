@@ -18,5 +18,5 @@ jobs:
       - name: Fail if a score drops (performance 80, accessibility 95, best practices 90)
         run: node -e 'const c=require("./lighthouse.report.json").categories,min={performance:.8,accessibility:.95,"best-practices":.9};const bad=Object.entries(min).filter(([k,m])=>c[k].score<m);if(bad.length){console.error("Below target:",bad.map(([k])=>k+" "+Math.round(c[k].score*100)).join(", "));process.exit(1)}'
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with: { name: lighthouse, path: lighthouse.report.html }
