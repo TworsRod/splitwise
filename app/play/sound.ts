@@ -1,0 +1,49 @@
+// Horn Hop's sounds, all made on the spot with the Web Audio API (no audio files).
+// iOS only allows sound after a tap, so nothing is created until start() is called from one.
+// The iPhone silent switch also mutes web audio; that can't be changed from a web page.
+type Ctx = AudioContext;
+const NOTES = [523.25, 587.33, 659.25, 783.99, 880, 783.99, 659.25, 587.33]; // C pentatonic, rises and falls
+
+export function makeSound(isMuted: () => boolean) {
+  let ctx: Ctx | null = null, master: GainNode | null = null, timer = 0, step = 0, next = 0;
+  const tone = (f: number, at: number, len: number, type: OscillatorType, vol: number, slideTo?: number) => {
+    if (!ctx || !master) return;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, at);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, at + len);
+    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(vol, at + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+    o.connect(g); g.connect(master); o.start(at); o.stop(at + len + 0.02);
+  };
+  const now = () => ctx!.currentTime;
+  const play = (fn: () => void) => { if (ctx && !isMuted()) fn(); };
+  return {
+    // call from a tap: creates the audio context the first time, wakes it up after that
+    start() {
+      try {
+        if (!ctx) {
+          const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+          ctx = new AC(); master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination);
+        }
+        if (ctx.state === "suspended") void ctx.resume();
+      } catch { ctx = null; /* no Web Audio here: stay silent */ }
+    },
+    hop: () => play(() => tone(520, now(), 0.12, "sine", 0.18, 900)),
+    point: () => play(() => { const t = now(); tone(880, t, 0.1, "triangle", 0.2); tone(1318, t + 0.08, 0.16, "triangle", 0.2); }),
+    crash: () => play(() => { const t = now(); tone(220, t, 0.35, "sawtooth", 0.2, 60); tone(110, t, 0.35, "square", 0.12, 40); }),
+    best: () => play(() => { const t = now(); [523, 659, 784, 1047].forEach((f, i) => tone(f, t + i * 0.1, 0.25, "triangle", 0.22)); }),
+    // soft looping tune: schedules a little ahead so it never stutters
+    music(on: boolean) {
+      clearInterval(timer); timer = 0;
+      if (!on || !ctx) return;
+      next = now() + 0.05;
+      timer = window.setInterval(() => {
+        if (!ctx) return;
+        while (next < now() + 0.4) {
+          if (!isMuted()) { tone(NOTES[step % NOTES.length], next, 0.38, "sine", 0.05); if (step % 4 === 0) tone(NOTES[step % NOTES.length] / 4, next, 0.7, "triangle", 0.06); }
+          step++; next += 0.32;
+        }
+      }, 120);
+    },
+    close() { clearInterval(timer); void ctx?.close(); ctx = null; },
+  };
+}

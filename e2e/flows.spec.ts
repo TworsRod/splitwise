@@ -491,6 +491,9 @@ test("Horn Hop opens from More, starts on tap and ends with a score", async ({ b
   await rod.goto("/play");
   await expect(rod.getByRole("heading", { name: "Horn Hop" })).toBeVisible();
   await expect(rod.getByText("Tap to hop")).toBeVisible();
+  await rod.getByRole("button", { name: "Sound on" }).click();
+  await rod.reload();
+  await expect(rod.getByRole("button", { name: "Sound off" })).toBeVisible(); // the mute choice is remembered
   await rod.getByRole("img", { name: "Horn Hop game" }).click();
   await expect(rod.getByText("Tap to hop")).toBeHidden();
   await expect(rod.getByText("Splat!")).toBeVisible({ timeout: 8000 }); // never flapping again, the unicorn falls

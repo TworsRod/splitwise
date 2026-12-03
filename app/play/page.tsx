@@ -4,6 +4,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { haptic } from "@/lib/haptics";
+import { makeSound } from "./sound";
 
 const W = 360, H = 560, GRAV = 1500, FLAP = -440, SPEED = 150, GAP = 170, EVERY = 215, R = 17, COL = 64;
 type Col = { x: number; gapY: number; gap: number; scored: boolean };
@@ -13,6 +14,8 @@ const speedAt = (t: number) => SPEED + 70 * t, gapAt = (t: number) => GAP - 40 *
 type Spark = { x: number; y: number; vx: number; vy: number; life: number; c: string; r: number };
 const HEAD_PATH = ("M130 450 C128 350 160 270 226 216 L300 216 C334 226 384 268 426 302 C448 322 446 350 424 360 C398 368 362 352 338 346 C326 384 306 416 296 450 Z");
 const bestKey = "hornhop:best";
+const muteKey = "hornhop:mute";
+const loadMute = () => { try { return localStorage.getItem(muteKey) === "1"; } catch { return false; } };
 const loadBest = () => { try { return Number(localStorage.getItem(bestKey)) || 0; } catch { return 0; } };
 
 export default function Play() {
@@ -22,34 +25,39 @@ export default function Play() {
   const [fresh, setFresh] = useState(false);
   const [phase, setPhase] = useState<"ready" | "play" | "over">("ready");
   const flap = useRef<() => void>(() => {});
+  const muted = useRef(false);
+  const [mute, setMute] = useState(false);
 
   useEffect(() => {
     const c = cv.current!, g = c.getContext("2d")!;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     c.width = W * dpr; c.height = H * dpr; g.scale(dpr, dpr);
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches; // no twinkle, drift, trail or sparkles
+    muted.current = loadMute(); setMute(muted.current);
+    const snd = makeSound(() => muted.current);
     const HEAD = new Path2D(HEAD_PATH); // made here because the server has no Path2D
     let y = H / 2, vy = 0, cols: Col[] = [], dist = EVERY - 120, pts = 0, state: "ready" | "play" | "over" = "ready", last = 0, raf = 0, bestNow = loadBest();
     let trail: { x: number; y: number }[] = [], sparks: Spark[] = [], shake = 0;
     const stars = Array.from({ length: 36 }, (_, i) => ({ x: (i * 97) % W, y: (i * 53) % (H - 80), r: 1 + (i % 3) * 0.7, ph: i }));
     const drifters = Array.from({ length: 5 }, (_, i) => ({ x: (i * 83) % W, y: 70 + ((i * 131) % (H - 200)), s: 0.6 + (i % 3) * 0.35, v: 10 + (i % 3) * 7 }));
-    setBest(bestNow); // eslint-disable-line react-hooks/set-state-in-effect -- the saved score only exists in the browser
+    setBest(bestNow);
     const reset = () => { y = H / 2; vy = 0; cols = []; trail = []; dist = EVERY - 120; pts = 0; setScore(0); setFresh(false); };
     const burst = (x: number, yy: number, n: number, colours: string[], speed: number) => {
       if (calm) return;
       for (let k = 0; k < n; k++) { const a = Math.random() * 7, v = speed * (0.4 + Math.random()); sparks.push({ x, y: yy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - speed * 0.3, life: 1, c: colours[k % colours.length], r: 2 + Math.random() * 3 }); }
     };
     const lose = () => {
-      state = "over"; setPhase("over"); haptic(3); shake = calm ? 0 : 0.3;
+      state = "over"; setPhase("over"); haptic(3); snd.crash(); shake = calm ? 0 : 0.3;
       if (pts > bestNow) {
-        if (bestNow > 0) { setFresh(true); burst(W / 2, H / 2, 60, ["#ffd166", "#ff7eb6", "#fff", "#8ef0d4"], 260); }
+        if (bestNow > 0) { setFresh(true); setTimeout(snd.best, 450); burst(W / 2, H / 2, 60, ["#ffd166", "#ff7eb6", "#fff", "#8ef0d4"], 260); }
         bestNow = pts; setBest(pts); try { localStorage.setItem(bestKey, String(pts)); } catch { /* private mode: skip */ }
       }
     };
     flap.current = () => {
+      snd.start(); snd.music(true); // the first tap is what lets iOS play sound
       if (state === "over") { reset(); state = "ready"; setPhase("ready"); return; }
       if (state === "ready") { state = "play"; setPhase("play"); }
-      vy = FLAP; haptic(); burst(52, y + 10, 5, ["#ffd166", "#fff", "#ff7eb6"], 70);
+      vy = FLAP; haptic(); snd.hop(); burst(52, y + 10, 5, ["#ffd166", "#fff", "#ff7eb6"], 70);
     };
     const sparkle = (x: number, yy: number, r: number) => { // a four-point star
       g.beginPath(); g.moveTo(x, yy - r); g.quadraticCurveTo(x, yy, x + r, yy); g.quadraticCurveTo(x, yy, x, yy + r); g.quadraticCurveTo(x, yy, x - r, yy); g.quadraticCurveTo(x, yy, x, yy - r); g.fill();
@@ -120,7 +128,7 @@ export default function Play() {
         }
         for (const o of cols) {
           o.x -= speedAt(t) * dt;
-          if (!o.scored && o.x + COL < 70 - R) { o.scored = true; pts++; setScore(pts); burst(70, y, 8, ["#ffd166", "#fff"], 120); }
+          if (!o.scored && o.x + COL < 70 - R) { o.scored = true; pts++; setScore(pts); snd.point(); burst(70, y, 8, ["#ffd166", "#fff"], 120); }
           const hitX = 70 + R > o.x + 6 && 70 - R < o.x + COL - 6;
           if (hitX && (y - R < o.gapY - o.gap / 2 || y + R > o.gapY + o.gap / 2)) lose();
         }
@@ -133,7 +141,7 @@ export default function Play() {
     raf = requestAnimationFrame(tick);
     const key = (e: KeyboardEvent) => { if (e.code === "Space" || e.code === "ArrowUp") { e.preventDefault(); flap.current(); } };
     window.addEventListener("keydown", key);
-    return () => { cancelAnimationFrame(raf); window.removeEventListener("keydown", key); };
+    return () => { snd.close(); cancelAnimationFrame(raf); window.removeEventListener("keydown", key); };
   }, []);
 
   return (
@@ -141,7 +149,10 @@ export default function Play() {
       <div className="flex w-full items-center justify-between">
         <Link href="/" className="rounded-xl border px-3 py-2 text-sm">Back</Link>
         <h1 className="text-xl font-bold">Horn Hop</h1>
-        <span className="min-w-[4.5rem] text-right text-sm text-subtle">Best {best}</span>
+        <span className="flex min-w-[4.5rem] flex-col items-end text-sm text-subtle">
+          Best {best}
+          <button type="button" aria-pressed={mute} onClick={() => { const m = !mute; setMute(m); muted.current = m; try { localStorage.setItem(muteKey, m ? "1" : "0"); } catch { /* private mode: skip */ } }} className="underline">{mute ? "Sound off" : "Sound on"}</button>
+        </span>
       </div>
       <div className="relative w-full select-none" style={{ aspectRatio: `${W} / ${H}`, touchAction: "manipulation" }}>
         <canvas ref={cv} role="img" aria-label="Horn Hop game" className="size-full rounded-2xl" onPointerDown={() => flap.current()} />
@@ -153,7 +164,7 @@ export default function Play() {
           </div>
         )}
       </div>
-      <p className="text-xs text-subtle">Tap the screen or press Space. Your best score stays on this phone.</p>
+      <p className="text-xs text-subtle">Tap the screen or press Space. Your best score stays on this phone. Sound won&apos;t play if your iPhone is on silent.</p>
     </main>
   );
 }
