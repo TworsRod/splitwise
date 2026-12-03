@@ -15,6 +15,7 @@
   --subtle: #4a5a6a;
   --positive: #15803d;
   --negative: #cf2f3a;
+  --on-negative: #ffffff;
   --notice: #fff3cf;
   --notice-fg: #4d3200;
   --focus: #1d6fe0;
@@ -34,6 +35,7 @@
     --line: #263441;
     --positive: #4ade80;
     --negative: #ff7a85;
+    --on-negative: #2a0509;
     --notice: #40310a;
     --notice-fg: #fde9a8;
     --focus: #6cb0ff;
@@ -53,6 +55,7 @@
   --line: #263441;
   --positive: #4ade80;
   --negative: #ff7a85;
+  --on-negative: #2a0509;
   --notice: #40310a;
   --notice-fg: #fde9a8;
   --focus: #6cb0ff;
@@ -73,6 +76,7 @@
   --color-muted-strong: var(--muted-strong);
   --color-positive: var(--positive);
   --color-negative: var(--negative);
+  --color-on-negative: var(--on-negative);
   --color-notice: var(--notice);
   --color-notice-fg: var(--notice-fg);
   --font-sans: var(--font-geist-sans);

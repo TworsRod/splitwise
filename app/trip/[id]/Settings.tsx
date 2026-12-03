@@ -1,4 +1,6 @@
 "use client";
+import { newCategoryKey } from "@/lib/categories";
+import { useConfirm } from "../../Confirm";
 import Avatar from "../../Avatar";
 import dynamic from "next/dynamic";
 const CurrencyPicker = dynamic(() => import("../../CurrencyPicker"), { loading: () => <div className="skeleton h-12" aria-hidden /> });
@@ -17,6 +19,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
   settlements: SettlementRow[]; recurring: RecurringRow[]; meId: string; onChange: () => void;
 }) {
   const router = useRouter();
+  const [ask, askUi] = useConfirm();
   const [name, setName] = useState(trip.name);
   const [currency, setCurrency] = useState(trip.currency);
   const [local, setLocal] = useState(trip.local_currency ?? "");
@@ -63,6 +66,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
 
   return (
     <div className="space-y-3 text-sm">
+      {askUi}
       <div className="space-y-3">
         <div className={`${card} space-y-2`}>
           <h3 className="font-semibold">{trip.locked_at ? "🔒 Trip is locked" : "Lock this trip"}</h3>
@@ -90,6 +94,8 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
           <p className="text-subtle">Dates label each expense with its day of the trip, and new expenses start inside them.</p>
           <button className={btn}>Save</button>
         </form>
+
+        {trip.custom_categories && <CustomCategories tripId={tripId} list={trip.custom_categories} card={card} btn={btn} run={run} />}
 
         <form className={`${card} space-y-2`} onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("set_local_currency", { p_trip: tripId, p_currency: local })); }}>
           <h3 className="font-semibold">Destination currency</h3>
@@ -129,7 +135,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
         <details className={card}>
           <summary className="cursor-pointer font-semibold">People ({members.length})</summary>
           <ul className="mt-2 space-y-2">
-            {members.map((m) => <PersonRow key={m.id} m={m} isMe={m.id === meId} run={run} />)}
+            {members.map((m) => <PersonRow key={m.id} m={m} isMe={m.id === meId} run={run} ask={ask} />)}
           </ul>
           <p className="mt-2 text-subtle">Removing someone hides them and, if they had joined, ends their access. They need a zero balance first.</p>
         </details>
@@ -150,7 +156,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
 
         <div className={`${card} space-y-2`}>
           <button className={btn} onClick={async () => {
-            if (!confirm("Make a new invite link? The old link will stop working for new people (everyone already in stays in).")) return;
+            if (!(await ask("Make a new invite link? The old link will stop working for new people (everyone already in stays in).", "Make new link", false))) return;
             const { data, error } = await supabase.rpc("regenerate_invite", { p_trip: tripId });
             if (error) { setErr(error.message); return; }
             setLink(`${location.origin}/join/${data}`); setErr(""); onChange();
@@ -173,7 +179,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
   );
 }
 
-function PersonRow({ m, isMe, run }: { m: Member; isMe: boolean; run: (p: PromiseLike<{ error: { message: string } | null }>, ok?: string) => void }) {
+function PersonRow({ m, isMe, run, ask }: { ask: (m: string, yes?: string, danger?: boolean) => Promise<boolean>; m: Member; isMe: boolean; run: (p: PromiseLike<{ error: { message: string } | null }>, ok?: string) => void }) {
   const [name, setName] = useState(m.name);
   return (
     <li className="flex items-center gap-2">
@@ -182,10 +188,40 @@ function PersonRow({ m, isMe, run }: { m: Member; isMe: boolean; run: (p: Promis
       {name.trim() !== m.name && name.trim() && (
         <button className="rounded-xl border px-3 py-1.5" onClick={() => run(supabase.rpc("rename_member", { p_member: m.id, p_name: name }))}>Rename</button>
       )}
-      <button className="rounded-xl border px-3 py-1.5" onClick={() => {
-        if (confirm(isMe ? "Leave this trip? You can rejoin from the invite link." : `Remove ${m.name} from the trip?`)) run(supabase.rpc("remove_member", { p_member: m.id }), "Removed.");
+      <button className="rounded-xl border px-3 py-1.5" onClick={async () => {
+        if (await ask(isMe ? "Leave this trip? You can rejoin from the invite link." : `Remove ${m.name} from the trip?`, isMe ? "Leave" : "Remove")) run(supabase.rpc("remove_member", { p_member: m.id }), "Removed.");
       }}>{isMe ? "Leave" : "Remove"}</button>
     </li>
+  );
+}
+
+// Your own spending categories for this trip, on top of the built-in ones.
+function CustomCategories({ tripId, list, card, btn, run }: { tripId: string; list: { k: string; l: string }[]; card: string; btn: string; run: (p: PromiseLike<{ error: { message: string } | null }>, ok?: string) => void }) {
+  const [emoji, setEmoji] = useState("");
+  const [label, setLabel] = useState("");
+  const save = (next: { k: string; l: string }[], ok: string) => { run(supabase.rpc("set_custom_categories", { p_trip: tripId, p_list: next }), ok); };
+  return (
+    <div className={`${card} space-y-2`}>
+      <h3 className="font-semibold">Your own categories</h3>
+      {list.length > 0 && (
+        <ul className="space-y-1">
+          {list.map((c) => (
+            <li key={c.k} className="flex items-center justify-between gap-2">
+              <span>{c.l}</span>
+              <button type="button" className="rounded-xl border px-3 py-1.5" aria-label={`Remove ${c.l}`} onClick={() => save(list.filter((x) => x.k !== c.k), "Removed.")}>Remove</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {list.length < 12 && (
+        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (!label.trim()) return; save([...list, { k: newCategoryKey(), l: `${emoji.trim() || "🏷️"} ${label.trim()}` }], "Added."); setEmoji(""); setLabel(""); }}>
+          <input className="w-16 rounded-xl border p-2 text-center" aria-label="Emoji" maxLength={4} placeholder="🎁" value={emoji} onChange={(e) => setEmoji(e.target.value)} />
+          <input className="min-w-0 flex-1 rounded-xl border p-2" aria-label="Category name" maxLength={22} placeholder="Gifts" value={label} onChange={(e) => setLabel(e.target.value)} />
+          <button className={btn}>Add</button>
+        </form>
+      )}
+      <p className="text-subtle">Expenses already filed under a removed category show as Other.</p>
+    </div>
   );
 }
 

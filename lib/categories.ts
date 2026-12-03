@@ -14,4 +14,14 @@ export const QUICK: Record<string, string[]> = {
   other: ["Tip", "SIM card", "Fees", "Laundry"],
 };
 export type Category = (typeof CATEGORIES)[number][0];
-export const categoryLabel = (c: string) => CATEGORIES.find(([k]) => k === c)?.[1] ?? "📦 Other";
+
+// The trip's own categories (for example "🎁 Gifts"). The trip page sets them once it has loaded the trip.
+export type CustomCategory = { k: string; l: string };
+let custom: CustomCategory[] = [];
+export const parseCustom = (v: unknown): CustomCategory[] =>
+  Array.isArray(v) ? v.filter((x): x is CustomCategory => !!x && typeof x.k === "string" && /^c_[a-z0-9]{1,12}$/.test(x.k) && typeof x.l === "string" && x.l.trim() !== "").slice(0, 12) : [];
+export const setCustomCategories = (v: unknown) => { custom = parseCustom(v); };
+// built-ins, then the trip's own, with "Other" always last
+export const allCategories = (): [string, string][] => [...CATEGORIES.slice(0, -1).map(([k, l]) => [k, l] as [string, string]), ...custom.map((c) => [c.k, c.l] as [string, string]), [...CATEGORIES[CATEGORIES.length - 1]]];
+export const categoryLabel = (c: string) => allCategories().find(([k]) => k === c)?.[1] ?? "📦 Other";
+export const newCategoryKey = () => "c_" + Math.random().toString(36).slice(2, 10).replace(/[^a-z0-9]/g, "x");

@@ -1,10 +1,11 @@
 "use client";
+import { useConfirm } from "../../Confirm";
 import Hint from "../../Hint";
 import { changes } from "@/lib/changes";
 import { useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { haptic } from "@/lib/haptics";
-import { CATEGORIES, categoryLabel } from "@/lib/categories";
+import { allCategories, categoryLabel } from "@/lib/categories";
 import { fmt } from "@/lib/format";
 import { activeCount, filterExpenses, noFilters, type Filters } from "@/lib/filter";
 import { addToOutbox, isNetworkError, removeFromOutbox } from "@/lib/outbox";
@@ -22,6 +23,7 @@ export default function ExpenseList({ expenses, allRows, readOnly, members, comm
   const [limit, setLimit] = useState(30);
   const [undo, setUndo] = useState<{ row: ExpenseRow; queued?: string } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [ask, askUi] = useConfirm();
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? "?";
 
   const allTags = useMemo(() => [...new Set(expenses.flatMap((x) => x.tags ?? []))].sort(), [expenses]);
@@ -38,7 +40,7 @@ export default function ExpenseList({ expenses, allRows, readOnly, members, comm
           <div className="flex gap-2">
             <select className="w-1/2 rounded-xl border p-2" aria-label="Category" value={f.cat} onChange={(e) => set("cat", e.target.value)}>
               <option value="">All categories</option>
-              {CATEGORIES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              {allCategories().map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
             <select className="w-1/2 rounded-xl border p-2" aria-label="Person" value={f.who} onChange={(e) => set("who", e.target.value)}>
               <option value="">Everyone</option>
@@ -91,8 +93,8 @@ export default function ExpenseList({ expenses, allRows, readOnly, members, comm
               <span className="shrink-0">{fmt(x.amount_cents, x.currency)}</span>
             </div>
             <p className="text-sm text-subtle">{paidLabel(x, name)} paid · {x.spent_on} · waiting to sync</p>
-            <button className="mt-2 rounded-xl border px-3 py-1.5 text-sm" onClick={() => {
-              if (!confirm(`Discard "${x.description}"? It hasn't been saved yet.`)) return;
+            <button className="mt-2 rounded-xl border px-3 py-1.5 text-sm" onClick={async () => {
+              if (!(await ask(`Discard "${x.description}"? It hasn't been saved yet.`, "Discard"))) return;
               removeFromOutbox(localStorage, tripId, x.id.slice("pending:".length));
               onChange();
             }}>Discard</button>
@@ -131,6 +133,7 @@ export default function ExpenseList({ expenses, allRows, readOnly, members, comm
           <button className="font-semibold underline" onClick={async () => { const u = undo; setUndo(null); if (u.queued) removeFromOutbox(localStorage, tripId, u.queued); else await supabase.rpc("restore_expense", { p_id: u.row.id }); onChange(); }}>Undo</button>
         </div>
       )}
+      {askUi}
       <Trash rows={allRows} members={members} cur={cur} onChange={onChange} />
     </section>
   );
@@ -200,7 +203,7 @@ function ExpenseCard({ readOnly, x, cur, versions, tripId, meId, members, commen
       {!readOnly && (
         <div className="absolute inset-y-0 right-0 flex w-[150px]" aria-hidden={dx === 0}>
           <button tabIndex={dx === 0 ? -1 : 0} className="flex-1 bg-primary font-semibold text-on-primary" onClick={() => { setDx(0); onEdit(); }}>Edit</button>
-          <button tabIndex={dx === 0 ? -1 : 0} className="flex-1 bg-negative font-semibold text-white" onClick={del}>Delete</button>
+          <button tabIndex={dx === 0 ? -1 : 0} className="flex-1 bg-negative font-semibold text-on-negative" onClick={del}>Delete</button>
         </div>
       )}
       <div className="relative bg-surface p-4" style={{ transform: `translateX(${dx}px)`, transition: drag ? "none" : "transform .25s cubic-bezier(.34,1.3,.64,1)" }}

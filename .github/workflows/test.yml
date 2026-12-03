@@ -27,3 +27,11 @@ jobs:
       - run: npx tsc --noEmit
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e -- --trace off
+
+  # every migration, in order, on a real Postgres, then checks of the money and permission rules (tests/sql)
+  sql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: PG_BIN=/usr/lib/postgresql/16/bin tests/sql/run.sh

@@ -414,3 +414,48 @@ test("a backup file restores as a new trip with its expenses and payments", asyn
   const names = fake.tables.members.filter((m) => m.trip_id === t.id).map((m) => m.name);
   expect(names.sort()).toEqual(["Ana", "Rod"]);
 });
+
+test("your own category shows up in the add form, a confirm sheet replaces the browser pop-up, and activity can be searched", async ({ browser }) => {
+  const fake = newFake();
+  const rod = await person(browser, fake, "u-rod");
+  await rod.goto("/");
+  await rod.getByRole("button", { name: "New trip" }).click();
+  await rod.getByLabel("Trip name").fill("Kyoto");
+  await rod.getByLabel("Your name").fill("Rod");
+  await rod.getByRole("button", { name: "Create trip" }).click();
+  await expect(rod.getByRole("heading", { name: /Kyoto/ })).toBeVisible();
+
+  await rod.getByRole("button", { name: "More", exact: true }).click();
+  await rod.getByLabel("Emoji", { exact: true }).last().fill("🎁");
+  await rod.getByLabel("Category name").fill("Gifts");
+  await rod.getByRole("button", { name: "Add", exact: true }).click();
+  await expect.poll(() => fake.tables.trips[0].custom_categories.length).toBe(1);
+  expect(fake.tables.trips[0].custom_categories[0].l).toBe("🎁 Gifts");
+
+  // our in-app sheet, not window.confirm: cancel leaves the invite link alone
+  let browserDialog = false;
+  rod.on("dialog", (d) => { browserDialog = true; d.dismiss(); });
+  await rod.getByRole("button", { name: "New invite link" }).click();
+  await expect(rod.getByRole("dialog", { name: "Are you sure?" })).toBeVisible();
+  await rod.getByRole("button", { name: "Cancel" }).click();
+  await expect(rod.getByRole("dialog", { name: "Are you sure?" })).toBeHidden();
+  expect(browserDialog).toBe(false);
+  expect(fake.rpcCalls).not.toContain("regenerate_invite");
+
+  await rod.getByRole("button", { name: "Balances", exact: true }).click();
+  await rod.getByRole("button", { name: "Add expense" }).click();
+  await rod.getByLabel("What for?").fill("Omiyage");
+  await rod.getByLabel("Amount", { exact: true }).fill("20");
+  await rod.getByRole("button", { name: "🎁 Gifts" }).click();
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: /^Save / }).click();
+  await expect.poll(() => fake.tables.expenses.length).toBe(1);
+  expect(fake.tables.expenses[0].category).toMatch(/^c_[a-z0-9]+$/);
+
+  await rod.getByRole("button", { name: "Activity", exact: true }).click();
+  await rod.getByLabel("Search activity").fill("zzz");
+  await expect(rod.getByText(/Nothing matches/)).toBeVisible();
+  await rod.getByLabel("Search activity").fill("omiyage");
+  await expect(rod.getByText(/added "Omiyage"/)).toBeVisible();
+});

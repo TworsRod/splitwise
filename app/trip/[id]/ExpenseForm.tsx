@@ -1,10 +1,11 @@
 "use client";
+import { useReceiptPhotos } from "./useReceiptPhotos";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { itemSubtotals, splitByWeights } from "@/lib/money";
 import { convertMinor, digits, fetchRateCached, fmt, toMinor } from "@/lib/format";
 import { shrinkImage } from "@/lib/image";
-import { CATEGORIES, QUICK, categoryLabel } from "@/lib/categories";
+import { allCategories, QUICK, categoryLabel } from "@/lib/categories";
 import { addZeros, cleanTyped, groupDigits, zerosKey } from "@/lib/amountInput";
 import { buildHistory, quickPicks, suggest, type Hist } from "@/lib/suggest";
 import CurrencyPicker from "../../CurrencyPicker";
@@ -104,21 +105,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
   const [note, setNote] = useState(src?.note ?? "");
   const [repeat, setRepeat] = useState("");
   const oldPaths = src?.receipt_paths?.length ? src.receipt_paths : src?.receipt_path ? [src.receipt_path] : [];
-  const [keep, setKeep] = useState<string[]>(duplicate ? [] : oldPaths); // receipts already saved on this expense
-  const [files, setFiles] = useState<File[]>([]); // new photos (3 in all)
-  // a receipt shared into the app from the phone's photo gallery (Android) waits in the service worker's cache until now
-  useEffect(() => {
-    if (e || typeof caches === "undefined") return;
-    (async () => {
-      const c = await caches.open("shared-receipt");
-      const hit = await c.match("/r");
-      if (!hit) return;
-      await c.delete("/r");
-      const blob = await hit.blob();
-      setFiles([new File([blob], "shared-receipt.jpg", { type: blob.type || "image/jpeg" })]);
-    })().catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the form opens
-  }, []);
+  const { keep, setKeep, files, setFiles } = useReceiptPhotos(!!e, duplicate, oldPaths);
   const [err, setErrRaw] = useState("");
   const setErr = (m: string) => { setErrRaw(m); if (m) haptic(3); }; // three taps when something needs fixing
   const [busy, setBusy] = useState(false);
@@ -352,7 +339,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
             ))}
           </div>
           <div className="flex flex-wrap gap-2" role="group" aria-label="Category">
-            {CATEGORIES.map(([k, l]) => (
+            {allCategories().map(([k, l]) => (
               <button type="button" key={k} aria-pressed={category === k} onClick={() => pickCategory(k)} className={pill(category === k)}>{l}</button>
             ))}
           </div>

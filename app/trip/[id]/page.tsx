@@ -20,6 +20,10 @@ import EmailSignIn from "../../EmailSignIn";
 import dynamic from "next/dynamic";
 const Qr = dynamic(() => import("../../Qr"), { loading: () => <div className="skeleton size-48" aria-hidden /> });
 import ExpenseForm from "./ExpenseForm";
+import { part } from "./tripQueries";
+import { useLiveTrip } from "./useLiveTrip";
+import { parseCustom, setCustomCategories } from "@/lib/categories";
+import { buildEvents } from "@/lib/activity";
 import ExpenseList from "./ExpenseList";
 import SettleUp from "./SettleUp";
 const Settings = dynamic(() => import("./Settings"), { loading: () => <div className="skeleton h-40" aria-hidden /> });
@@ -64,18 +68,9 @@ function AddPerson({ tripId, members, onAdded }: { tripId: string; members: Memb
 }
 
 // The queries for each part of a trip, so a live change can refetch just the part that changed.
-const TRIP_COLS = "name,currency,invite_code,archived_at,budget_cents,local_currency,locked_at,start_on,end_on,emoji,hue";
-const part = (id: string) => ({
-  members: () => supabase.from("members").select("id,name,user_id,is_placeholder,removed_at,paynow").eq("trip_id", id).order("created_at"),
-  expenses: () => supabase.from("expenses").select("*, expense_shares(member_id,cents), expense_payers(member_id,cents)").eq("trip_id", id).order("spent_on", { ascending: false }).order("created_at", { ascending: false }),
-  settlements: () => supabase.from("settlements").select("id,from_member,to_member,cents,created_at,undone_at").eq("trip_id", id).order("created_at", { ascending: false }),
-  comments: () => supabase.from("expense_comments").select("id,root_id,member_id,body,created_at,removed_at").eq("trip_id", id).order("created_at"),
-  recurring: () => supabase.from("recurring_expenses").select("id,description,frequency,next_on,ends_on,stopped_at,amount_cents,currency").eq("trip_id", id),
-  trip: () => supabase.from("trips").select(TRIP_COLS).eq("id", id).single(),
-});
-
 export default function TripPage() {
   const { id } = useParams<{ id: string }>();
+  const [aq, setAq] = useState(""); // activity search
   const [trip, setTrip] = useState<Trip | null>(null);
   const [allMembers, setAllMembers] = useState<Member[]>([]);
   const [allExpenses, setAllExpenses] = useState<ExpenseRow[]>([]);
@@ -109,6 +104,7 @@ export default function TripPage() {
 
   type Snap = { trip: Trip; members: Member[]; expenses: ExpenseRow[]; settlements: SettlementRow[]; comments: CommentRow[]; recurring: RecurringRow[]; uid: string };
   const apply = useCallback((d: Snap) => {
+    setCustomCategories(d.trip.custom_categories);
     setTrip(d.trip); setMyUid(d.uid);
     setLast(d.trip.archived_at ? "home" : id); // reopen here next time
     setAllMembers(d.members);
@@ -130,7 +126,7 @@ export default function TripPage() {
       setPending(loadOutbox(localStorage, id));
       const q = part(id);
       // one round trip, not two: the trip and everything in it are asked for together
-      const [t, m, e, st, c, r] = await Promise.all([q.trip(), q.members(), q.expenses(), q.settlements(), q.comments(), q.recurring()]);
+      const [t, m, e, st, c, r, cc] = await Promise.all([q.trip(), q.members(), q.expenses(), q.settlements(), q.comments(), q.recurring(), q.cats()]);
       const failed = [t, m, e, st, c, r].find((x) => x.error);
       if (failed?.error) throw new Error(failed.error.message);
       if (!t.data) throw new Error("Trip not found");
@@ -139,7 +135,7 @@ export default function TripPage() {
         caught.current = true;
         supabase.rpc("catch_up_recurring", { p_trip: id }).then(() => part(id).expenses()).then((x) => { if (x.data) { setAllExpenses(x.data as ExpenseRow[]); try { const s = JSON.parse(localStorage.getItem(`snap:${id}`) ?? "null"); if (s) { s.expenses = x.data; localStorage.setItem(`snap:${id}`, JSON.stringify(s)); } } catch { /* offline copy just won't update */ } } }, () => {});
       }
-      const snap: Snap = { trip: t.data, members: m.data ?? [], expenses: (e.data as ExpenseRow[]) ?? [], settlements: st.data ?? [],
+      const snap: Snap = { trip: cc.data ? { ...t.data, custom_categories: parseCustom(cc.data.custom_categories) } : t.data, members: m.data ?? [], expenses: (e.data as ExpenseRow[]) ?? [], settlements: st.data ?? [],
         comments: c.data ?? [], recurring: r.data ?? [], uid: user.id };
       apply(snap);
       setOffline(false); setError("");
@@ -196,35 +192,7 @@ export default function TripPage() {
   // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
   useEffect(() => { setSeenAt(localStorage.getItem(`seen:${id}`) ?? new Date(0).toISOString()); }, [id]);
 
-  // live updates: anyone changing anything refreshes everyone's screen
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-    const changed = new Set<string>();
-    // refetch only what changed (not the whole trip), and keep the offline copy in step
-    const patch = (key: string, value: unknown) => {
-      try { const snap = JSON.parse(localStorage.getItem(`snap:${id}`) ?? "null"); if (snap) { snap[key] = value; localStorage.setItem(`snap:${id}`, JSON.stringify(snap)); } } catch { /* offline copy just won't update */ }
-    };
-    const run = async () => {
-      const parts = [...changed]; changed.clear();
-      const q = part(id);
-      try {
-        await Promise.all(parts.map(async (name) => {
-          if (name === "expenses") { const r = await q.expenses(); if (r.error) throw r.error; setAllExpenses(r.data as ExpenseRow[]); patch("expenses", r.data); }
-          else if (name === "settlements") { const r = await q.settlements(); if (r.error) throw r.error; setSettlements(r.data ?? []); patch("settlements", r.data); }
-          else if (name === "expense_comments") { const r = await q.comments(); if (r.error) throw r.error; setComments(r.data ?? []); patch("comments", r.data); }
-          else { throw new Error("whole trip"); } // people joined or left, or the trip itself changed (name, lock, archive): reload everything
-        }));
-      } catch { load(); }
-    };
-    const refresh = (name: string) => { changed.add(name); clearTimeout(timer); timer = setTimeout(run, 250); };
-    const ch = supabase.channel(`trip-${id}`);
-    for (const [table, filter] of [["expenses", `trip_id=eq.${id}`], ["settlements", `trip_id=eq.${id}`], ["members", `trip_id=eq.${id}`],
-      ["expense_comments", `trip_id=eq.${id}`], ["trips", `id=eq.${id}`]] as const) {
-      ch.on("postgres_changes", { event: "*", schema: "public", table, filter }, () => refresh(table));
-    }
-    ch.subscribe();
-    return () => { clearTimeout(timer); supabase.removeChannel(ch); };
-  }, [id, load]);
+  useLiveTrip(id, load, { setAllExpenses, setSettlements, setComments });
 
   if (error) {
     const offline = error.startsWith("No connection");
@@ -262,22 +230,7 @@ export default function TripPage() {
   const nameOf = (mid: string) => allMembers.find((m) => m.id === mid)?.name ?? "?";
   const whoUid = (uid: string) => allMembers.find((m) => m.user_id === uid)?.name ?? "Someone";
 
-  type Ev = { at: string; text: string; mine: boolean };
-  const families = new Map<string, ExpenseRow[]>(); // versions of each expense, oldest first
-  for (const y of [...allExpenses].sort((a, b) => a.created_at.localeCompare(b.created_at))) { const k = y.root_id ?? y.id; families.set(k, [...(families.get(k) ?? []), y]); }
-  const events: Ev[] = [
-    ...allExpenses.flatMap((x): Ev[] => [
-      { at: x.created_at, text: `${whoUid(x.created_by)} added "${x.description}"`, mine: x.created_by === myUid },
-      ...(x.deleted_at ? [(() => {
-        // an edit leaves the old version deleted and a newer one in the same family; with no newer one it was deleted
-        const fam = x.root_id ?? x.id;
-        const next = (families.get(fam) ?? []).find((y) => y.id !== x.id && y.created_at >= x.created_at);
-        return next ? { at: x.deleted_at, text: `${whoUid(next.created_by)} edited "${x.description}"`, mine: next.created_by === myUid } : { at: x.deleted_at, text: `"${x.description}" was removed`, mine: false };
-      })()] : []),
-    ]),
-    ...settlements.map((s): Ev => ({ at: s.created_at, text: `${nameOf(s.from_member)} paid ${nameOf(s.to_member)} ${fmt(s.cents, cur)}`, mine: s.from_member === meId })),
-    ...comments.map((c): Ev => ({ at: c.created_at, text: `${nameOf(c.member_id)} commented: "${c.body}"`, mine: c.member_id === meId })),
-  ].sort((a, b) => b.at.localeCompare(a.at));
+  const events = buildEvents({ expenses: allExpenses, settlements, comments, meId, myUid, byUid: whoUid, byMember: nameOf, money: (c) => fmt(c, cur) });
   const fresh = seenAt ? events.filter((e) => !e.mine && e.at > seenAt) : [];
 
   const sum = summary(plan, meId);
@@ -376,11 +329,20 @@ export default function TripPage() {
       {tab === "activity" && (
         <section className={card}>
           <h2 className="mb-3 font-semibold">Activity</h2>
-          {events.length === 0 ? <div className="rounded-2xl bg-surface p-6 text-center shadow-sm"><p className="font-semibold">No activity yet</p><p className="mt-1 text-sm text-subtle">Adds, edits, payments and comments show up here.</p></div> : (
-            <ul className="space-y-3 text-sm">
-              {events.slice(0, 60).map((h, i) => <li key={i}><span className="text-xs text-subtle">{new Date(h.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span><br />{h.text}</li>)}
-            </ul>
-          )}
+          {events.length === 0 ? <div className="rounded-2xl bg-surface p-6 text-center shadow-sm"><p className="font-semibold">No activity yet</p><p className="mt-1 text-sm text-subtle">Adds, edits, payments and comments show up here.</p></div> : (() => {
+            const q = aq.trim().toLowerCase();
+            const hits = q ? events.filter((h) => h.text.toLowerCase().includes(q)) : events;
+            return (
+              <>
+                <input className="mb-3 w-full rounded-xl border bg-input-bg p-3" type="search" placeholder="Search activity" aria-label="Search activity" value={aq} onChange={(e) => setAq(e.target.value)} />
+                {hits.length === 0 ? <p className="text-sm text-subtle">Nothing matches &quot;{aq.trim()}&quot;.</p> : (
+                  <ul className="space-y-3 text-sm">
+                    {hits.slice(0, q ? 200 : 60).map((h, i) => <li key={i}><span className="text-xs text-subtle">{new Date(h.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span><br />{h.text}</li>)}
+                  </ul>
+                )}
+              </>
+            );
+          })()}
         </section>
       )}
 

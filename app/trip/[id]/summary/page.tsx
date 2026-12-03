@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
 import { balances, settleUp } from "@/lib/money";
 import { stats } from "@/lib/stats";
-import { categoryLabel } from "@/lib/categories";
+import { categoryLabel, setCustomCategories } from "@/lib/categories";
 import { fmt } from "@/lib/format";
 import { paidLabel, toMoney } from "@/lib/expenseView";
 import type { ExpenseRow, Member, SettlementRow, Trip } from "@/lib/types";
@@ -24,6 +24,8 @@ export default function Summary() {
       await ensureSignedIn();
       const t = await supabase.from("trips").select("name,currency,invite_code,archived_at,budget_cents,local_currency,locked_at,start_on,end_on,emoji,hue").eq("id", id).single();
       if (t.error) throw new Error("Trip not found, or you're not part of it.");
+      const cc = await supabase.from("trips").select("custom_categories").eq("id", id).single(); // missing column just means no custom categories
+      setCustomCategories(cc.data?.custom_categories);
       setTrip(t.data);
       const [m, e, s] = await Promise.all([
         supabase.from("members").select("id,name,user_id,is_placeholder,removed_at,paynow").eq("trip_id", id).order("created_at"),

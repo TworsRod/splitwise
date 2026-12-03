@@ -1,4 +1,5 @@
 "use client";
+import { useConfirm } from "./Confirm";
 import { useEffect, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
@@ -12,6 +13,7 @@ import HelpCard from "./HelpCard";
 export default function Account() {
   const [user, setUser] = useState<User | null>(null);
   const [err, setErr] = useState("");
+  const [ask, askUi] = useConfirm();
 
   useEffect(() => {
     ensureSignedIn().then(setUser).catch(() => {});
@@ -21,7 +23,7 @@ export default function Account() {
   const forget = (
     <p className="text-sm text-subtle">
       <button className="underline" onClick={async () => {
-        if (!confirm("Remove your name from every trip and sign out? The group's numbers stay, but your name becomes \"Former member\" and you lose access. You need a zero balance everywhere first.")) return;
+        if (!(await ask("Remove your name from every trip and sign out? The group's numbers stay, but your name becomes \"Former member\" and you lose access. You need a zero balance everywhere first.", "Delete my data"))) return;
         const { error } = await supabase.rpc("forget_me");
         if (error) { setErr(error.message); return; }
         await supabase.auth.signOut();
@@ -40,6 +42,7 @@ export default function Account() {
         <Backup />
         <HelpCard />
         {forget}
+        {askUi}
         {err && <p role="alert" className="text-sm text-negative">{err}</p>}
       </div>
     );
@@ -51,6 +54,7 @@ export default function Account() {
       <EmailSignIn reason="Sign in with your email" />
       <HelpCard />
       {forget}
+      {askUi}
       {err && <p role="alert" className="text-sm text-negative">{err}</p>}
     </div>
   );

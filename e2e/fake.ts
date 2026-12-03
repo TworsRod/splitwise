@@ -49,7 +49,7 @@ export async function installFake(ctx: BrowserContext, fake: Fake, user: { id: s
       switch (fn) {
         case "create_trip": {
           const tid = id(), code = `code${tid.slice(-4)}`;
-          T.trips.push({ id: tid, name: a.trip_name, currency: a.trip_currency, invite_code: code, archived_at: null, budget_cents: null, local_currency: null, locked_at: null, start_on: null, end_on: null, emoji: null, hue: null });
+          T.trips.push({ id: tid, name: a.trip_name, currency: a.trip_currency, invite_code: code, archived_at: null, budget_cents: null, local_currency: null, locked_at: null, start_on: null, end_on: null, emoji: null, hue: null, custom_categories: [] });
           T.members.push({ id: id(), trip_id: tid, user_id: user.id, name: a.my_name, is_placeholder: false, removed_at: null, paynow: null, created_at: new Date().toISOString() });
           return json(code);
         }
@@ -92,6 +92,7 @@ export async function installFake(ctx: BrowserContext, fake: Fake, user: { id: s
           return json(null);
         }
         case "set_trip_look": Object.assign(T.trips.find((t) => t.id === a.p_trip)!, { start_on: a.p_start, end_on: a.p_end, emoji: a.p_emoji, hue: a.p_hue }); return json(null);
+        case "set_custom_categories": T.trips.find((t) => t.id === a.p_trip)!.custom_categories = a.p_list; return json(null);
         case "my_trip_balances": return json([]);
         case "record_settlement":
           if (a.p_ref && T.settlements.some((s) => s.client_ref === a.p_ref)) return json(null);
