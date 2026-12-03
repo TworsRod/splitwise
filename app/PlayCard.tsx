@@ -12,7 +12,7 @@ export default function PlayCard() {
       {GAMES.map((x) => (
         <Link key={x.href} href={x.href} className={`flex min-h-[72px] items-center gap-4 rounded-2xl bg-gradient-to-r ${x.bg} p-4 text-white shadow-sm`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/icon.svg" alt="" className="size-14 rounded-2xl" />
+          <img src="/unicorn.svg" alt="" className="size-14 rounded-2xl" />
           <span className="flex-1">
             <span className="block text-lg font-bold">{x.title}</span>
             <span className="block text-sm opacity-90">{x.blurb}</span>
