@@ -129,12 +129,16 @@ export default function TripPage() {
       if (flushed.rejected.length) setNotice(`Couldn't save: ${flushed.rejected.join("; ")}`);
       setPending(loadOutbox(localStorage, id));
       const q = part(id);
-      const t = await q.trip();
-      if (t.error) throw new Error(t.error.message);
-      if (!caught.current && !user.is_anonymous && !t.data.locked_at) { caught.current = true; await supabase.rpc("catch_up_recurring", { p_trip: id }); }
-      const [m, e, st, c, r] = await Promise.all([q.members(), q.expenses(), q.settlements(), q.comments(), q.recurring()]);
-      const failed = [m, e, st, c, r].find((x) => x.error);
+      // one round trip, not two: the trip and everything in it are asked for together
+      const [t, m, e, st, c, r] = await Promise.all([q.trip(), q.members(), q.expenses(), q.settlements(), q.comments(), q.recurring()]);
+      const failed = [t, m, e, st, c, r].find((x) => x.error);
       if (failed?.error) throw new Error(failed.error.message);
+      if (!t.data) throw new Error("Trip not found");
+      // repeating expenses are added in the background; the list refreshes itself if any appeared
+      if (!caught.current && !user.is_anonymous && !t.data.locked_at && (r.data ?? []).some((x) => !x.stopped_at)) {
+        caught.current = true;
+        supabase.rpc("catch_up_recurring", { p_trip: id }).then(() => part(id).expenses()).then((x) => { if (x.data) { setAllExpenses(x.data as ExpenseRow[]); try { const s = JSON.parse(localStorage.getItem(`snap:${id}`) ?? "null"); if (s) { s.expenses = x.data; localStorage.setItem(`snap:${id}`, JSON.stringify(s)); } } catch { /* offline copy just won't update */ } } }, () => {});
+      }
       const snap: Snap = { trip: t.data, members: m.data ?? [], expenses: (e.data as ExpenseRow[]) ?? [], settlements: st.data ?? [],
         comments: c.data ?? [], recurring: r.data ?? [], uid: user.id };
       apply(snap);
@@ -156,8 +160,18 @@ export default function TripPage() {
     return () => window.removeEventListener("online", load);
   }, [load]);
 
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- initial data fetch
-  useEffect(() => { load(); }, [load]);
+  // The copy saved on this phone shows straight away; the fresh data replaces it a moment later.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial data from the saved copy
+    try { const saved = JSON.parse(localStorage.getItem(`snap:${id}`) ?? "null"); if (saved?.trip && saved.uid) { apply(saved); setPending(loadOutbox(localStorage, id)); } } catch { /* unreadable copy: wait for the network */ }
+    load();
+  }, [load, apply, id]);
+  // The heavier screens are fetched in the background so the first tap on them doesn't wait.
+  useEffect(() => {
+    const warm = () => { import("./Stats"); import("./Settings"); import("../../Qr"); };
+    const idle = (window as unknown as { requestIdleCallback?: (f: () => void) => number }).requestIdleCallback;
+    if (idle) idle(warm); else setTimeout(warm, 1500);
+  }, []);
   // a Home Screen shortcut (?go=add or ?go=settle) lands straight on the job
   const shortcut = useRef(false);
   useEffect(() => {
@@ -239,13 +253,15 @@ export default function TripPage() {
   const whoUid = (uid: string) => allMembers.find((m) => m.user_id === uid)?.name ?? "Someone";
 
   type Ev = { at: string; text: string; mine: boolean };
+  const families = new Map<string, ExpenseRow[]>(); // versions of each expense, oldest first
+  for (const y of [...allExpenses].sort((a, b) => a.created_at.localeCompare(b.created_at))) { const k = y.root_id ?? y.id; families.set(k, [...(families.get(k) ?? []), y]); }
   const events: Ev[] = [
     ...allExpenses.flatMap((x): Ev[] => [
       { at: x.created_at, text: `${whoUid(x.created_by)} added "${x.description}"`, mine: x.created_by === myUid },
       ...(x.deleted_at ? [(() => {
         // an edit leaves the old version deleted and a newer one in the same family; with no newer one it was deleted
         const fam = x.root_id ?? x.id;
-        const next = allExpenses.filter((y) => y.id !== x.id && (y.root_id ?? y.id) === fam && y.created_at >= x.created_at).sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
+        const next = (families.get(fam) ?? []).find((y) => y.id !== x.id && y.created_at >= x.created_at);
         return next ? { at: x.deleted_at, text: `${whoUid(next.created_by)} edited "${x.description}"`, mine: next.created_by === myUid } : { at: x.deleted_at, text: `"${x.description}" was removed`, mine: false };
       })()] : []),
     ]),
@@ -385,7 +401,7 @@ export default function TripPage() {
 
       {(tab === "balances" || tab === "expenses") && addButton}
 
-      <nav aria-label="Trip sections" className="fixed inset-x-0 bottom-0 z-30 border-t bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
+      <nav aria-label="Trip sections" className="fixed inset-x-0 bottom-0 z-30 border-t bg-surface/95 pb-[env(safe-area-inset-bottom)]">
         <ul className="mx-auto grid max-w-md grid-cols-5">
           {TABS.map((t) => (
             <li key={t.id}>
@@ -402,7 +418,7 @@ export default function TripPage() {
       {form && (
         <Sheet title={form.duplicate ? "Duplicate expense" : form.editing ? "Edit expense" : "Add expense"} onClose={() => setForm(null)} tall>
           <ExpenseForm key={`${form.duplicate ? "dup:" : ""}${form.editing?.id ?? "new"}`} tripId={id} tripCurrency={cur} localCurrency={trip.local_currency} tripStart={trip.start_on} tripEnd={trip.end_on} members={members} meId={meId}
-            editing={form.editing} duplicate={form.duplicate} history={allExpenses} onDone={() => { setForm(null); load(); }} />
+            editing={form.editing} duplicate={form.duplicate} history={allExpenses} onDone={() => { setForm(null); setPending(loadOutbox(localStorage, id)); load(); }} />
         </Sheet>
       )}
     </main>

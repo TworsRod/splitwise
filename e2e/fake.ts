@@ -3,7 +3,7 @@
 import type { BrowserContext } from "@playwright/test";
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-export type Fake = { tables: Record<string, Row[]>; rpcCalls: string[]; offline?: boolean }; // offline: every request fails, as with no signal
+export type Fake = { tables: Record<string, Row[]>; rpcCalls: string[]; offline?: boolean; delay?: number }; // offline: every request fails, as with no signal
 
 let n = 0;
 const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
@@ -25,6 +25,7 @@ export async function installFake(ctx: BrowserContext, fake: Fake, user: { id: s
   await ctx.route("**/mock.supabase.co/**", async (route) => {
     const req = route.request();
     if (fake.offline) return route.abort("internetdisconnected");
+    if (fake.delay) await new Promise((r) => setTimeout(r, fake.delay)); // a slow connection
     const url = new URL(req.url());
     const json = (b: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", headers: cors, body: JSON.stringify(b) });
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });

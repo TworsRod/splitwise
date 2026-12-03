@@ -71,6 +71,9 @@ export default function Home() {
   const { ready } = useAuth();
   const bal = useTripBalances();
 
+  // the trip list from last time shows at once; the fresh one replaces it
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
+  useEffect(() => { try { const c = JSON.parse(localStorage.getItem("homeTrips") ?? "null"); if (Array.isArray(c) && (getLast() ?? "home") === "home") setTrips(c); } catch { /* optional */ } }, []);
   useEffect(() => {
     ensureSignedIn()
       .then(() => supabase.from("trips").select("id,name,currency,archived_at,emoji,hue").order("created_at", { ascending: false }))
@@ -79,7 +82,7 @@ export default function Home() {
         const go = new URLSearchParams(location.search).get("go"); // from a Home Screen shortcut: "add" or "settle"
         const target = isLaunch() || go ? resumeTarget(getLast(), list) : null; // only when the app is freshly opened
         if (target) return router.replace(go ? `${target}?go=${go}` : target);
-        setLast("home"); setTrips(list);
+        setLast("home"); setTrips(list); try { localStorage.setItem("homeTrips", JSON.stringify(list)); } catch { /* optional */ }
       })
       .catch((e) => setLoadErr(e.message));
     // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
