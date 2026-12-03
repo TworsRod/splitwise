@@ -459,3 +459,28 @@ test("your own category shows up in the add form, a confirm sheet replaces the b
   await rod.getByLabel("Search activity").fill("omiyage");
   await expect(rod.getByText(/added "Omiyage"/)).toBeVisible();
 });
+
+test("exact split shows what is left and Rest fills it in", async ({ browser }) => {
+  const fake = newFake();
+  const rod = await person(browser, fake, "u-rod");
+  await rod.goto("/");
+  await rod.getByRole("button", { name: "New trip" }).click();
+  await rod.getByLabel("Trip name").fill("Bali");
+  await rod.getByLabel("Your name").fill("Rod");
+  await rod.getByRole("button", { name: "Create trip" }).click();
+  await expect(rod.getByRole("heading", { name: /Bali/ })).toBeVisible();
+  const tid = fake.tables.trips[0].id;
+  fake.tables.members.push({ id: "m-ana", trip_id: tid, user_id: "u-ana", name: "Ana", is_placeholder: false, created_at: new Date().toISOString(), removed_at: null, paynow: null });
+  await rod.reload();
+  await rod.getByRole("button", { name: "Add expense" }).click();
+  await rod.getByLabel("What for?").fill("Lunch");
+  await rod.getByLabel("Amount", { exact: true }).fill("30");
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: "Exact" }).click();
+  await rod.getByLabel("Rod amount").fill("12");
+  await expect(rod.getByText(/left to split/)).toBeVisible();
+  await rod.getByRole("button", { name: "Put the rest on Ana" }).click();
+  await expect(rod.getByLabel("Ana amount")).toHaveValue("18");
+  await expect(rod.getByText("Adds up ✓")).toBeVisible();
+});

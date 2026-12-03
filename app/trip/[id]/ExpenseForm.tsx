@@ -261,6 +261,11 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
     return Object.keys(n).sort((a, b) => n[b] - n[a]);
   }, [history]);
   const STEPS = ["Amount", "Who paid", "Split"];
+  // how much of the total (or of 100%) is still unassigned, not counting one person's own box when given
+  const splitLeft = (skip?: string) => {
+    const total = mode === "percent" ? 100 : (toMinor(amount, currency) ?? 0) / 10 ** digits(currency);
+    return total - members.filter((m) => inc[m.id] && m.id !== skip).reduce((a, m) => a + (Number(w[m.id]) || 0), 0);
+  };
 
   // on-screen number pad: no phone keyboard covering the form while you type the amount
   function key(k: string) {
@@ -441,6 +446,13 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
               )}
             </div>
           )}
+          {(mode === "exact" || mode === "percent") && (
+            <p role="status" className={`text-sm ${Math.abs(splitLeft()) < 0.005 ? "text-positive" : "text-subtle"}`}>
+              {Math.abs(splitLeft()) < 0.005 ? "Adds up ✓"
+                : splitLeft() > 0 ? `${mode === "percent" ? `${splitLeft().toFixed(1).replace(/\.0$/, "")}%` : fmt(Math.round(splitLeft() * 10 ** digits(currency)), currency)} left to split. Tap Rest next to a name to put it there.`
+                : `${mode === "percent" ? `${(-splitLeft()).toFixed(1).replace(/\.0$/, "")}%` : fmt(Math.round(-splitLeft() * 10 ** digits(currency)), currency)} too much`}
+            </p>
+          )}
           {!itemised && (
             <ul className="divide-y rounded-xl border">
               {members.map((m) => (
@@ -448,8 +460,14 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
                   <input id={`inc-${m.id}`} type="checkbox" className="size-5" checked={inc[m.id]} onChange={(x) => setInc({ ...inc, [m.id]: x.target.checked })} />
                   <label htmlFor={`inc-${m.id}`} className="flex-1 py-2">{m.name}</label>
                   {mode !== "equal" && inc[m.id] && (
-                    <input className="w-24 rounded-xl border bg-input-bg p-2" inputMode="decimal" aria-label={`${m.name} ${mode === "percent" ? "percent" : mode === "shares" ? "shares" : "amount"}`} placeholder={mode === "percent" ? "%" : mode === "shares" ? "shares" : currency}
-                      value={w[m.id] ?? ""} onChange={(x) => setW({ ...w, [m.id]: x.target.value })} />
+                    <>
+                      {(mode === "exact" || mode === "percent") && splitLeft(m.id) > 0.004 && (
+                        <button type="button" className="text-xs underline" aria-label={`Put the rest on ${m.name}`}
+                          onClick={() => setW({ ...w, [m.id]: String(Math.round(splitLeft(m.id) * 100) / 100) })}>Rest</button>
+                      )}
+                      <input className="w-24 rounded-xl border bg-input-bg p-2" inputMode="decimal" aria-label={`${m.name} ${mode === "percent" ? "percent" : mode === "shares" ? "shares" : "amount"}`} placeholder={mode === "percent" ? "%" : mode === "shares" ? "shares" : currency}
+                        value={w[m.id] ?? ""} onChange={(x) => setW({ ...w, [m.id]: x.target.value })} />
+                    </>
                   )}
                 </li>
               ))}
