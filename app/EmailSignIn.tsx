@@ -60,35 +60,17 @@ export default function EmailSignIn({ reason }: { reason?: string }) {
       ({ error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: redirect, shouldCreateUser: true, ...(await captchaOptions()) } }));
     }
     setBusy(false);
-    if (error) return setErr(/rate limit|too many|over_email|only request this after/i.test(error.message) ? "Too many sign-in emails were sent just now. Wait a minute and try again, or type the code from the latest email you already got, or use Continue with Google." : error.message);
+    if (error) return setErr(/rate limit|too many|over_email|only request this after/i.test(error.message) ? "Too many sign-in emails were sent just now. Wait a minute and try again, or type the code from the latest email you already got." : error.message);
     setSent(kind);
     setMsg("Check your email. Type the code from it below (best for the Home Screen app), or tap the link in it.");
-  }
-
-  async function google() {
-    setErr("");
-    const redirectTo = location.href.split("#")[0];
-    const { data } = await supabase.auth.getSession();
-    // a temporary account links Google to itself, so its trips come along; otherwise it's a normal Google sign-in
-    // after a failed link (that Google email already has an account) go for a plain Google sign-in instead
-    const alreadyHas = location.search.includes("error_code=email_exists");
-    if (data.session?.user.is_anonymous && !alreadyHas) {
-      const linked = await supabase.auth.linkIdentity({ provider: "google", options: { redirectTo } });
-      if (!linked.error) return;
-    }
-    const { error } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo } });
-    if (error) setErr(error.message);
   }
 
   return (
     <form onSubmit={send} className="space-y-2 rounded-xl border p-3 text-sm">
       <p className="font-medium">{reason ?? "Sign in with your email"}</p>
-      <button type="button" onClick={google} className="w-full rounded-xl border p-2 font-medium">Continue with Google</button>
-      <p className="text-center text-subtle">or</p>
-      <p className="text-subtle">No password. We email you a link, and the same email works on every phone you use.</p>
+      <p className="text-subtle">No password. We email you a code, and the same email works on every phone you use.</p>
       <input className="w-full rounded-xl border p-2" type="email" required autoComplete="email" placeholder="you@example.com" value={email} onChange={(x) => setEmail(x.target.value)} />
       <button disabled={busy} className="w-full rounded-xl bg-primary p-2 text-on-primary disabled:opacity-50">Email me a sign-in link</button>
-      {typeof location !== "undefined" && location.search.includes("error_code=email_exists") && <p role="status" className="text-subtle">That email already has an account. Tap Continue with Google again to sign in to it.</p>}
       {msg && <p role="status" className="text-positive">{msg}</p>}
       {(sent || email.includes("@")) && (
         <div className="space-y-2">
