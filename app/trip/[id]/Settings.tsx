@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 const CurrencyPicker = dynamic(() => import("../../CurrencyPicker"), { loading: () => <div className="skeleton h-12" aria-hidden /> });
 import { useState } from "react";
 import Link from "next/link";
+import PlayCard from "../../PlayCard";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { toCsv } from "@/lib/csv";
@@ -67,6 +68,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
   return (
     <div className="space-y-3 text-sm">
       {askUi}
+      <PlayCard />
       <div className="space-y-3">
         <div className={`${card} space-y-2`}>
           <h3 className="font-semibold">{trip.locked_at ? "🔒 Trip is locked" : "Lock this trip"}</h3>
@@ -175,7 +177,6 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
         {msg && <p className="text-positive">{msg}</p>}
         {err && <p className="text-negative">{err}</p>}
       </div>
-      <Link href="/play" className="block py-2 text-center text-sm text-subtle underline">Horn Hop, a little game for when you&apos;re waiting</Link>
     </div>
   );
 }

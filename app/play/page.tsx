@@ -7,6 +7,7 @@ import { haptic } from "@/lib/haptics";
 
 const W = 360, H = 560, GRAV = 1500, FLAP = -440, SPEED = 150, GAP = 170, EVERY = 215, R = 17, COL = 64;
 type Col = { x: number; gapY: number; scored: boolean };
+type Spark = { x: number; y: number; vx: number; vy: number; life: number; c: string; r: number };
 const HEAD_PATH = ("M130 450 C128 350 160 270 226 216 L300 216 C334 226 384 268 426 302 C448 322 446 350 424 360 C398 368 362 352 338 346 C326 384 306 416 296 450 Z");
 const bestKey = "hornhop:best";
 const loadBest = () => { try { return Number(localStorage.getItem(bestKey)) || 0; } catch { return 0; } };
@@ -15,6 +16,7 @@ export default function Play() {
   const cv = useRef<HTMLCanvasElement>(null);
   const [score, setScore] = useState(0);
   const [best, setBest] = useState(0);
+  const [fresh, setFresh] = useState(false);
   const [phase, setPhase] = useState<"ready" | "play" | "over">("ready");
   const flap = useRef<() => void>(() => {});
 
@@ -22,28 +24,62 @@ export default function Play() {
     const c = cv.current!, g = c.getContext("2d")!;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     c.width = W * dpr; c.height = H * dpr; g.scale(dpr, dpr);
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches; // no twinkle, drift, trail or sparkles
     const HEAD = new Path2D(HEAD_PATH); // made here because the server has no Path2D
-    let y = H / 2, vy = 0, cols: Col[] = [], dist = 0, pts = 0, state: "ready" | "play" | "over" = "ready", last = 0, raf = 0, bestNow = loadBest();
+    let y = H / 2, vy = 0, cols: Col[] = [], dist = EVERY - 120, pts = 0, state: "ready" | "play" | "over" = "ready", last = 0, raf = 0, bestNow = loadBest();
+    let trail: { x: number; y: number }[] = [], sparks: Spark[] = [], shake = 0;
+    const stars = Array.from({ length: 36 }, (_, i) => ({ x: (i * 97) % W, y: (i * 53) % (H - 80), r: 1 + (i % 3) * 0.7, ph: i }));
+    const drifters = Array.from({ length: 5 }, (_, i) => ({ x: (i * 83) % W, y: 70 + ((i * 131) % (H - 200)), s: 0.6 + (i % 3) * 0.35, v: 10 + (i % 3) * 7 }));
     setBest(bestNow); // eslint-disable-line react-hooks/set-state-in-effect -- the saved score only exists in the browser
-    const reset = () => { y = H / 2; vy = 0; cols = []; dist = EVERY - 120; pts = 0; setScore(0); };
-    reset();
+    const reset = () => { y = H / 2; vy = 0; cols = []; trail = []; dist = EVERY - 120; pts = 0; setScore(0); setFresh(false); };
+    const burst = (x: number, yy: number, n: number, colours: string[], speed: number) => {
+      if (calm) return;
+      for (let k = 0; k < n; k++) { const a = Math.random() * 7, v = speed * (0.4 + Math.random()); sparks.push({ x, y: yy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - speed * 0.3, life: 1, c: colours[k % colours.length], r: 2 + Math.random() * 3 }); }
+    };
     const lose = () => {
-      state = "over"; setPhase("over"); haptic(3);
-      if (pts > bestNow) { bestNow = pts; setBest(pts); try { localStorage.setItem(bestKey, String(pts)); } catch { /* private mode: skip */ } }
+      state = "over"; setPhase("over"); haptic(3); shake = calm ? 0 : 0.3;
+      if (pts > bestNow) {
+        if (bestNow > 0) { setFresh(true); burst(W / 2, H / 2, 60, ["#ffd166", "#ff7eb6", "#fff", "#8ef0d4"], 260); }
+        bestNow = pts; setBest(pts); try { localStorage.setItem(bestKey, String(pts)); } catch { /* private mode: skip */ }
+      }
     };
     flap.current = () => {
       if (state === "over") { reset(); state = "ready"; setPhase("ready"); return; }
       if (state === "ready") { state = "play"; setPhase("play"); }
-      vy = FLAP; haptic();
+      vy = FLAP; haptic(); burst(52, y + 10, 5, ["#ffd166", "#fff", "#ff7eb6"], 70);
     };
-    const cloud = (cx: number, cy: number, r: number) => { g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill(); };
-    const draw = () => {
-      const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, "#7c4dff"); sky.addColorStop(1, "#0b7a6f");
-      g.fillStyle = sky; g.fillRect(0, 0, W, H);
+    const sparkle = (x: number, yy: number, r: number) => { // a four-point star
+      g.beginPath(); g.moveTo(x, yy - r); g.quadraticCurveTo(x, yy, x + r, yy); g.quadraticCurveTo(x, yy, x, yy + r); g.quadraticCurveTo(x, yy, x - r, yy); g.quadraticCurveTo(x, yy, x, yy - r); g.fill();
+    };
+    // a cloud stack: solid puffs right up to the gap edge (that edge is exactly where you collide), softer puffs behind
+    const stack = (x: number, edge: number, up: boolean) => {
+      const dir = up ? -1 : 1;
+      for (let i = 0; i < 24; i++) {
+        const r = COL / 2 + ((i * 7) % 5), yy = edge + dir * (r + i * 30), cx = x + COL / 2 + (i % 2 ? 4 : -4);
+        if (yy < -60 || yy > H + 60) break;
+        const gr = g.createRadialGradient(cx, yy, r * 0.55, cx, yy, r);
+        gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(1, "rgba(255,255,255,0.35)");
+        g.fillStyle = gr; g.beginPath(); g.arc(cx, yy, r, 0, 7); g.fill();
+      }
+    };
+    const draw = (t: number) => {
+      const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, "#7c4dff"); sky.addColorStop(0.7, "#4a6fd0"); sky.addColorStop(1, "#0b7a6f");
+      g.save();
+      if (shake > 0) g.translate((Math.random() - 0.5) * shake * 20, (Math.random() - 0.5) * shake * 20);
+      g.fillStyle = sky; g.fillRect(-20, -20, W + 40, H + 40);
       g.fillStyle = "#fff";
-      for (const o of cols) {
-        for (let cy = o.gapY - GAP / 2 + 20; cy > -40; cy -= 34) { cloud(o.x + COL / 2, cy, COL / 2 + (cy % 3)); }
-        for (let cy = o.gapY + GAP / 2 - 20; cy < H + 40; cy += 34) { cloud(o.x + COL / 2, cy, COL / 2 + (cy % 3)); }
+      for (const s of stars) { g.globalAlpha = calm ? 0.7 : 0.45 + 0.45 * Math.sin(t / 420 + s.ph); sparkle(s.x, s.y, s.r * 2.4); }
+      g.globalAlpha = 0.16;
+      for (const d of drifters) { for (const [dx, dy, r] of [[0, 0, 16], [18, -7, 20], [38, 0, 15]]) { g.beginPath(); g.arc(d.x + dx * d.s, d.y + dy * d.s, r * d.s, 0, 7); g.fill(); } }
+      g.globalAlpha = 1;
+      for (const o of cols) { stack(o.x, o.gapY - GAP / 2, true); stack(o.x, o.gapY + GAP / 2, false); }
+      // rainbow ribbon behind the unicorn
+      if (!calm && trail.length > 1) {
+        ["#ff5d73", "#ffb04a", "#ffe066", "#6be08f", "#5ab0ff", "#a67cff"].forEach((col, k) => {
+          g.strokeStyle = col; g.lineWidth = 4; g.lineCap = "round"; g.beginPath();
+          trail.forEach((p, i) => (i ? g.lineTo(p.x, p.y + (k - 2.5) * 4.2) : g.moveTo(p.x, p.y + (k - 2.5) * 4.2))); g.globalAlpha = 0.85; g.stroke();
+        });
+        g.globalAlpha = 1;
       }
       // unicorn: tilts with its speed
       g.save(); g.translate(70, y); g.rotate(Math.max(-0.5, Math.min(0.7, vy / 700)));
@@ -51,25 +87,38 @@ export default function Play() {
       g.fillStyle = "#ffd166"; g.beginPath(); g.moveTo(214, 214); g.lineTo(322, 52); g.lineTo(308, 226); g.fill();
       g.fillStyle = "#ff7eb6"; g.beginPath(); g.moveTo(226, 218); g.bezierCurveTo(170, 250, 130, 320, 130, 450); g.lineTo(60, 450); g.bezierCurveTo(56, 330, 130, 250, 196, 206); g.fill();
       g.fillStyle = "#fff"; g.fill(HEAD);
+      g.fillStyle = "#ffb0d0"; g.beginPath(); g.arc(372, 318, 22, 0, 7); g.fill(); // blush
       g.fillStyle = "#2b2140"; g.beginPath(); g.arc(340, 286, 14, 0, 7); g.fill();
+      g.fillStyle = "#fff"; g.beginPath(); g.arc(345, 281, 5, 0, 7); g.fill();
       g.restore();
+      for (const p of sparks) { g.globalAlpha = Math.max(0, p.life); g.fillStyle = p.c; sparkle(p.x, p.y, p.r * 1.6); }
+      g.globalAlpha = 1; g.restore();
     };
     const tick = (t: number) => {
       const dt = Math.min((t - (last || t)) / 1000, 0.04); last = t;
       if (state === "ready") y = H / 2 + Math.sin(t / 250) * 8;
+      if (!calm) {
+        for (const d of drifters) { d.x -= d.v * dt * (state === "over" ? 0 : 1); if (d.x < -80) d.x = W + 40; }
+        trail.forEach((p) => (p.x -= SPEED * dt));
+        trail = trail.filter((p) => p.x > 20);
+        if (state !== "over") trail.push({ x: 52, y: y + 6 });
+        if (trail.length > 28) trail.shift();
+      }
+      sparks = sparks.filter((p) => { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 300 * dt; p.life -= dt * 1.1; return p.life > 0; });
+      shake = Math.max(0, shake - dt);
       if (state === "play") {
         vy += GRAV * dt; y += vy * dt; dist += SPEED * dt;
         if (dist >= EVERY) { dist = 0; cols.push({ x: W + 10, gapY: 150 + Math.random() * (H - 300), scored: false }); }
         for (const o of cols) {
           o.x -= SPEED * dt;
-          if (!o.scored && o.x + COL < 70 - R) { o.scored = true; pts++; setScore(pts); }
+          if (!o.scored && o.x + COL < 70 - R) { o.scored = true; pts++; setScore(pts); burst(70, y, 8, ["#ffd166", "#fff"], 120); }
           const hitX = 70 + R > o.x + 6 && 70 - R < o.x + COL - 6;
           if (hitX && (y - R < o.gapY - GAP / 2 || y + R > o.gapY + GAP / 2)) lose();
         }
         cols = cols.filter((o) => o.x > -COL - 20);
         if (y + R > H || y - R < -60) lose();
       }
-      draw();
+      draw(t);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -90,7 +139,7 @@ export default function Play() {
         <p className="pointer-events-none absolute left-0 right-0 top-4 text-center text-5xl font-bold text-white drop-shadow tabular-nums" aria-live="off">{score}</p>
         {phase !== "play" && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 text-center text-white drop-shadow">
-            <p className="text-2xl font-bold">{phase === "over" ? "Splat!" : "Tap to hop"}</p>
+            <p className="text-2xl font-bold">{phase === "over" ? (fresh ? "New best!" : "Splat!") : "Tap to hop"}</p>
             <p className="text-sm">{phase === "over" ? `You scored ${score}. Tap to go again.` : "Fly through the gaps in the clouds."}</p>
           </div>
         )}
