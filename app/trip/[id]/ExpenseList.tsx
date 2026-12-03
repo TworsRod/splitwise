@@ -1,15 +1,17 @@
 "use client";
+import CatIcon from "../../CatIcon";
+import Money from "../../Money";
 import { useConfirm } from "../../Confirm";
 import Hint from "../../Hint";
 import { changes } from "@/lib/changes";
-import { useMemo, useRef, useState } from "react";
+import { Fragment, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { haptic } from "@/lib/haptics";
-import { allCategories, categoryLabel } from "@/lib/categories";
+import { allCategories } from "@/lib/categories";
 import { fmt } from "@/lib/format";
 import { activeCount, filterExpenses, noFilters, type Filters } from "@/lib/filter";
 import { addToOutbox, isNetworkError, removeFromOutbox } from "@/lib/outbox";
-import { dayBlock, groupByMonth, myPosition, paidLabel } from "@/lib/expenseView";
+import { dayBlock, dayLabel, groupByDay, myPosition, paidLabel } from "@/lib/expenseView";
 import { tripDay } from "@/lib/tripLook";
 import type { CommentRow, ExpenseRow, Member } from "@/lib/types";
 
@@ -18,6 +20,7 @@ export default function ExpenseList({ expenses, allRows, readOnly, members, comm
   onEdit: (e: ExpenseRow) => void; onDuplicate: (e: ExpenseRow) => void; onChange: () => void;
 }) {
   const [showSettled, setShowSettled] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
   const [f, setF] = useState<Filters>(noFilters);
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setF((x) => ({ ...x, [k]: v }));
   const [limit, setLimit] = useState(30);
@@ -36,20 +39,27 @@ export default function ExpenseList({ expenses, allRows, readOnly, members, comm
     <section>
       {expenses.length > 3 && (
         <div className="mb-3 space-y-2">
-          <input className="w-full rounded-xl border bg-input-bg p-3" type="search" placeholder="Search expenses" aria-label="Search expenses" value={f.q} onChange={(e) => set("q", e.target.value)} />
-          <div className="flex gap-2">
-            <select className="w-1/2 rounded-xl border p-2" aria-label="Category" value={f.cat} onChange={(e) => set("cat", e.target.value)}>
-              <option value="">All categories</option>
-              {allCategories().map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select>
-            <select className="w-1/2 rounded-xl border p-2" aria-label="Person" value={f.who} onChange={(e) => set("who", e.target.value)}>
-              <option value="">Everyone</option>
-              {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-            </select>
-          </div>
-          <details className="rounded-xl border bg-surface px-3 text-sm">
-            <summary className="font-medium">More filters{activeCount({ ...f, q: "", cat: "", who: "" }) > 0 ? ` (${activeCount({ ...f, q: "", cat: "", who: "" })} on)` : ""}</summary>
-            <div className="space-y-3 pb-3 pt-1">
+          {(() => { const n = activeCount({ ...f, q: "" }); return (
+            <div className="flex gap-2">
+              <input className="min-w-0 flex-1 rounded-xl border bg-input-bg p-3" type="search" placeholder="Search expenses" aria-label="Search expenses" value={f.q} onChange={(e) => set("q", e.target.value)} />
+              <button type="button" aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)} className={`inline-flex items-center gap-2 rounded-xl border px-4 font-medium ${n > 0 ? "border-primary text-primary" : "bg-surface"}`}>
+                <svg aria-hidden viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 7h16M7 12h10M10 17h4" /></svg>
+                Filters{n > 0 && <span className="grid min-w-5 place-items-center rounded-full bg-primary px-1 text-xs text-on-primary">{n}</span>}
+              </button>
+            </div>); })()}
+          {showFilters && (
+          <div className="space-y-3 rounded-2xl border bg-surface p-3 text-sm">
+            <div className="flex gap-2">
+              <select className="w-1/2 rounded-xl border p-2" aria-label="Category" value={f.cat} onChange={(e) => set("cat", e.target.value)}>
+                <option value="">All categories</option>
+                {allCategories().map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+              <select className="w-1/2 rounded-xl border p-2" aria-label="Person" value={f.who} onChange={(e) => set("who", e.target.value)}>
+                <option value="">Everyone</option>
+                {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+            </div>
+            <div className="space-y-3">
               <div className="flex gap-2">
                 <label className="flex-1">From<input type="date" className="mt-1 w-full rounded-xl border bg-input-bg p-2" value={f.from} onChange={(e) => set("from", e.target.value)} /></label>
                 <label className="flex-1">To<input type="date" className="mt-1 w-full rounded-xl border bg-input-bg p-2" value={f.to} onChange={(e) => set("to", e.target.value)} /></label>
@@ -76,21 +86,23 @@ export default function ExpenseList({ expenses, allRows, readOnly, members, comm
               </div>
               {(activeCount(f) > 0 || f.sort !== "new") && <button type="button" className="underline" onClick={() => setF(noFilters)}>Clear all filters</button>}
             </div>
-          </details>
+          </div>
+          )}
         </div>
       )}
-      {expenses.length > 0 && <Hint id="swipe">Tip: swipe an expense left to edit or delete it. Tap one to see details.</Hint>}
+      {expenses.length > 0 && <Hint id="swipe">Swipe an expense left to edit or delete it. Tap it for details.</Hint>}
       {expenses.length === 0 && <div className="rounded-2xl bg-surface p-6 text-center shadow-sm"><p className="font-semibold">No expenses yet</p><p className="mt-1 text-sm text-subtle">Tap Add expense to log the first one.</p></div>}
       {expenses.length > 0 && shown.length === 0 && <p className="text-sm text-subtle">No expenses match.</p>}
       {(() => {
         const isNew = (x: ExpenseRow) => !settledBefore || x.id.startsWith("pending:") || x.created_at > settledBefore;
         const recent = shown.filter(isNew);
         const settled = shown.filter((x) => !isNew(x));
-        const row = (x: ExpenseRow) => x.id.startsWith("pending:") ? (
-          <li key={x.id} className="rounded-xl border border-dashed p-3">
+        const flat = "mt-3 divide-y divide-line overflow-hidden rounded-2xl border bg-surface";
+        const row = (x: ExpenseRow, withDate: boolean) => x.id.startsWith("pending:") ? (
+          <li key={x.id} className="p-3 opacity-80">
             <div className="flex justify-between gap-2">
-              <span className="font-medium">{categoryLabel(x.category).split(" ")[0]} {x.description}</span>
-              <span className="shrink-0">{fmt(x.amount_cents, x.currency)}</span>
+              <span className="flex items-center gap-2 font-medium"><span className="text-subtle"><CatIcon k={x.category} className="size-4" /></span>{x.description}</span>
+              <Money cents={x.amount_cents} cur={x.currency} className="shrink-0 font-semibold" />
             </div>
             <p className="text-sm text-subtle">{paidLabel(x, name)} paid · {x.spent_on} · waiting to sync</p>
             <button className="mt-2 rounded-xl border px-3 py-1.5 text-sm" onClick={async () => {
@@ -100,17 +112,19 @@ export default function ExpenseList({ expenses, allRows, readOnly, members, comm
             }}>Discard</button>
           </li>
         ) : (
-          <ExpenseCard key={x.id} readOnly={readOnly} x={x} cur={cur} versions={allRows.filter((r) => (r.root_id ?? r.id) === (x.root_id ?? x.id))} tripId={tripId} meId={meId} members={members}
+          <ExpenseCard key={x.id} withDate={withDate} readOnly={readOnly} x={x} cur={cur} versions={allRows.filter((r) => (r.root_id ?? r.id) === (x.root_id ?? x.id))} tripId={tripId} meId={meId} members={members}
             comments={comments.filter((c) => c.root_id === (x.root_id ?? x.id) && !c.removed_at)}
             paidBy={paidLabel(x, name)} startOn={startOn} onEdit={() => onEdit(x)} onDuplicate={() => onDuplicate(x)} onChange={onChange}
             onDeleted={(queued) => { setUndo({ row: x, queued }); clearTimeout(timer.current); timer.current = setTimeout(() => setUndo(null), 6000); }} />
         );
-        const groups = (rows: ExpenseRow[]) => f.sort !== "new" ? <ul className="mt-3 space-y-2">{rows.map(row)}</ul> : groupByMonth(rows).map((g) => (
-          <div key={g.key}>
-            <h3 className="mb-2 mt-4 px-1 text-sm font-semibold text-subtle">{g.label}</h3>
-            <ul className="space-y-2">{g.items.map(row)}</ul>
-          </div>
-        ));
+        // one flat list: a header per day (with that day's total) and hairline dividers between rows
+        const groups = (rows: ExpenseRow[]) => f.sort === "big"
+          ? <ul className={flat}>{rows.map((x) => row(x, true))}</ul>
+          : <ul className={flat}>{groupByDay(rows, f.sort === "new").map((g) => (
+              <Fragment key={g.key}>
+                <li className="flex items-baseline justify-between bg-muted px-4 py-1.5 text-xs font-semibold text-subtle" aria-hidden><span>{dayLabel(g.key)}</span><Money cents={g.total} cur={cur} /></li>
+                {g.items.map((x) => row(x, false))}
+              </Fragment>))}</ul>;
         return (
           <>
             {groups(recent.slice(0, limit))}
@@ -152,6 +166,7 @@ function Trash({ rows, members, cur, onChange }: { rows: ExpenseRow[]; members: 
   return (
     <details className="mt-4 text-sm">
       <summary className="cursor-pointer text-subtle">Recently deleted ({trashed.length})</summary>
+      <p className="mt-1 text-subtle">Deleted expenses are cleared for good after 90 days.</p>
       <ul className="mt-2 space-y-2">
         {trashed.map((x) => (
           <li key={x.id} className="flex items-center justify-between gap-2 rounded-xl border p-2">
@@ -168,8 +183,8 @@ function Trash({ rows, members, cur, onChange }: { rows: ExpenseRow[]; members: 
   );
 }
 
-function ExpenseCard({ readOnly, x, cur, versions, tripId, meId, members, comments, paidBy, startOn, onEdit, onDuplicate, onChange, onDeleted }: {
-  readOnly: boolean; x: ExpenseRow; versions: ExpenseRow[]; cur: string; tripId: string; meId: string; members: Member[]; comments: CommentRow[];
+function ExpenseCard({ withDate, readOnly, x, cur, versions, tripId, meId, members, comments, paidBy, startOn, onEdit, onDuplicate, onChange, onDeleted }: {
+  withDate: boolean; readOnly: boolean; x: ExpenseRow; versions: ExpenseRow[]; cur: string; tripId: string; meId: string; members: Member[]; comments: CommentRow[];
   paidBy: string; startOn: string | null; onEdit: () => void; onDuplicate: () => void; onChange: () => void; onDeleted: (queued?: string) => void;
 }) {
   const pos = myPosition(x, meId);
@@ -199,14 +214,14 @@ function ExpenseCard({ readOnly, x, cur, versions, tripId, meId, members, commen
   if (gone) return null;
   const REVEAL = -150;
   return (
-    <li className="relative overflow-hidden rounded-2xl shadow-sm">
+    <li className="relative overflow-hidden">
       {!readOnly && (
         <div className="absolute inset-y-0 right-0 flex w-[150px]" aria-hidden={dx === 0}>
           <button tabIndex={dx === 0 ? -1 : 0} className="flex-1 bg-primary font-semibold text-on-primary" onClick={() => { setDx(0); onEdit(); }}>Edit</button>
           <button tabIndex={dx === 0 ? -1 : 0} className="flex-1 bg-negative font-semibold text-on-negative" onClick={del}>Delete</button>
         </div>
       )}
-      <div className="relative bg-surface p-4" style={{ transform: `translateX(${dx}px)`, transition: drag ? "none" : "transform .25s cubic-bezier(.34,1.3,.64,1)" }}
+      <div className="relative bg-surface px-4 py-3" style={{ transform: `translateX(${dx}px)`, transition: drag ? "none" : "transform .25s cubic-bezier(.34,1.3,.64,1)" }}
         onTouchStart={(t) => !readOnly && setDrag({ x: t.touches[0].clientX, y: t.touches[0].clientY, base: dx })}
         onTouchMove={(t) => {
           if (!drag) return;
@@ -218,22 +233,19 @@ function ExpenseCard({ readOnly, x, cur, versions, tripId, meId, members, commen
       <div role="button" tabIndex={0} aria-expanded={moreOpen} className={`flex cursor-pointer items-center gap-3 ${pos.kind === "none" ? "text-subtle" : ""}`}
         onClick={() => { if (Math.abs(dx) < 4) setMoreOpen(!moreOpen); else setDx(0); }}
         onKeyDown={(k) => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); setMoreOpen(!moreOpen); } }}>
-        <div className="w-9 shrink-0 text-center leading-none" aria-hidden><span className="block text-[11px] font-medium uppercase text-subtle">{day.month}</span><span className="block text-xl font-bold">{day.day}</span></div>
-        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted text-xl" aria-hidden>{categoryLabel(x.category).split(" ")[0]}</span>
+        {withDate && <div className="w-9 shrink-0 text-center leading-none" aria-hidden><span className="block text-[11px] font-medium uppercase text-subtle">{day.month}</span><span className="block text-xl font-bold">{day.day}</span></div>}
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted text-subtle" aria-hidden><CatIcon k={x.category} /></span>
         <div className="min-w-0 flex-1">
           <p className="line-clamp-2 font-semibold">{x.description}</p>
           <p className="truncate text-sm text-subtle">{paidBy} paid {fmt(x.amount_cents, x.currency)}{x.currency !== cur && ` (${fmt(x.amount_trip_cents, cur)})`}{x.recurring_id && " · repeats"}</p>
           {((x.tags?.length ?? 0) > 0 || tripDay(x.spent_on, startOn) !== null) && (
-            <p className="mt-0.5 flex flex-wrap gap-1 text-xs text-subtle">
-              {tripDay(x.spent_on, startOn) !== null && <span className="rounded-full bg-muted px-2 py-0.5">Day {tripDay(x.spent_on, startOn)}</span>}
-              {(x.tags ?? []).map((t) => <span key={t} className="rounded-full bg-muted px-2 py-0.5">{t}</span>)}
-            </p>
+            <p className="mt-0.5 truncate text-xs text-subtle">{[tripDay(x.spent_on, startOn) !== null ? `Day ${tripDay(x.spent_on, startOn)}` : "", ...(x.tags ?? [])].filter(Boolean).join(" · ")}</p>
           )}
         </div>
         <div className="shrink-0 text-right leading-tight">
           {pos.kind === "none"
             ? <span className="text-xs">not involved</span>
-            : <><span className={`block text-xs ${pos.kind === "lent" ? "text-positive" : "text-negative"}`}>{pos.kind === "lent" ? "you lent" : "you borrowed"}</span><span className={`font-semibold tabular-nums ${pos.kind === "lent" ? "text-positive" : "text-negative"}`}>{fmt(pos.cents, cur)}</span></>}
+            : <><span className={`block text-xs ${pos.kind === "lent" ? "text-positive" : "text-negative"}`}>{pos.kind === "lent" ? "you lent" : "you borrowed"}</span><Money cents={pos.cents} cur={cur} className="text-lg font-semibold" /></>}
         </div>
       </div>
       {moreOpen && <>

@@ -7,7 +7,7 @@ import { useAuth } from "./EmailSignIn";
 import PullToRefresh from "./PullToRefresh";
 import Account from "./Account";
 import { useTripBalances } from "./useTripBalances";
-import { fmt } from "@/lib/format";
+import Money from "./Money";
 import { coverColour } from "@/lib/tripLook";
 import Sheet from "./Sheet";
 import Hint from "./Hint";
@@ -111,13 +111,22 @@ export default function Home() {
 
   const active = trips.filter((t) => !t.archived_at);
   const [creating, setCreating] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const field = "mt-1 w-full rounded-xl border bg-input-bg p-3";
   return (
     <main className="mx-auto w-full max-w-md space-y-5 p-4 pb-24">
       <PullToRefresh onRefresh={() => location.reload()} />
-      <h1 className="text-3xl font-bold">Trips</h1>
-      <Account />
-      {active.length > 0 && <Hint id="pull">Tip: pull down from the top to refresh. Your last trip opens automatically next time.</Hint>}
+      <div className="flex items-center justify-between">
+        <h1 className="text-3xl font-bold">Trips</h1>
+        {ready && (
+          <button aria-label="Account and settings" onClick={() => setAccountOpen(true)} className="grid size-11 place-items-center rounded-full border bg-surface">
+            <svg aria-hidden viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6" /></svg>
+          </button>
+        )}
+      </div>
+      {!ready && <Account />}
+      {accountOpen && <Sheet title="Account" onClose={() => setAccountOpen(false)} tall><Account /></Sheet>}
+      {active.length > 0 && <Hint id="pull">Pull down to refresh. The app reopens on your last trip.</Hint>}
       {active.length > 0 && (
         <ul className="space-y-2">
           {active.map((t) => (
@@ -128,7 +137,7 @@ export default function Home() {
                 <span className="text-right text-sm tabular-nums">
                   {bal[t.id] === undefined ? <span className="text-subtle">{t.currency}</span>
                     : bal[t.id] === 0 ? <span className="text-subtle">Settled up</span>
-                    : <span className={bal[t.id] > 0 ? "text-positive" : "text-negative"}><span className="block text-xs">{bal[t.id] > 0 ? "you're owed" : "you owe"}</span>{fmt(Math.abs(bal[t.id]), t.currency)}</span>}
+                    : <span className={bal[t.id] > 0 ? "text-positive" : "text-negative"}><span className="block text-xs">{bal[t.id] > 0 ? "you're owed" : "you owe"}</span><Money cents={Math.abs(bal[t.id])} cur={t.currency} className="font-semibold" /></span>}
                 </span>
                 <span className="opacity-40" aria-hidden>›</span>
               </Link>

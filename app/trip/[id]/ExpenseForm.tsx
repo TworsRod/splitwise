@@ -1,4 +1,5 @@
 "use client";
+import CatIcon from "../../CatIcon";
 import { useReceiptPhotos } from "./useReceiptPhotos";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
@@ -308,9 +309,9 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
             </div>
           )}
           {!itemised && (
-            <div className="grid grid-cols-3 gap-2" role="group" aria-label="Number pad">
+            <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Number pad">
               {["1", "2", "3", "4", "5", "6", "7", "8", "9", digits(currency) ? "." : zk ?? "", "0", "⌫"].map((k, i) => k
-                ? <button type="button" key={k} aria-label={k === "⌫" ? "Delete last digit" : k === "." ? "Decimal point" : k.length > 1 ? `Add ${k}` : `Digit ${k}`} onClick={() => key(k)} className="min-h-[52px] rounded-xl bg-muted text-2xl font-medium tabular-nums">{k}</button>
+                ? <button type="button" key={k} aria-label={k === "⌫" ? "Delete last digit" : k === "." ? "Decimal point" : k.length > 1 ? `Add ${k}` : `Digit ${k}`} onClick={() => key(k)} className="min-h-[44px] rounded-xl bg-muted text-xl font-medium tabular-nums active:bg-muted-strong">{k}</button>
                 : <span key={i} />)}
             </div>
           )}
@@ -322,7 +323,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
               {Number(rate) > 0 && (itemised ? itemisedTotal : toMinor(amount, currency)) ? <p className="font-semibold tabular-nums">≈ {fmt(convertMinor((itemised ? itemisedTotal : toMinor(amount, currency))!, currency, tripCurrency, Number(rate)), tripCurrency)}</p> : null}
               {rateNote
                 ? <p role="status" className="rounded-xl bg-notice p-2 text-notice-fg">{rateNote}</p>
-                : <p className="text-subtle">Rate filled in automatically. Change it if your card rate was different.</p>}
+                : <p className="text-subtle">Rate filled in for you. Change it if your card used a different one.</p>}
             </div>
           )}
           <label className={lbl}>What for?
@@ -340,7 +341,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
           </div>
           <div className="flex flex-wrap gap-2" role="group" aria-label="Category">
             {allCategories().map(([k, l]) => (
-              <button type="button" key={k} aria-pressed={category === k} onClick={() => pickCategory(k)} className={pill(category === k)}>{l}</button>
+              <button type="button" key={k} aria-pressed={category === k} onClick={() => pickCategory(k)} className={`${pill(category === k)} inline-flex items-center gap-1.5`}><CatIcon k={k} className="size-4" />{l.split(" ").slice(1).join(" ")}</button>
             ))}
           </div>
         </div>

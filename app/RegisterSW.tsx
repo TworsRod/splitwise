@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 export default function RegisterSW() {
   const [update, setUpdate] = useState(false);
   useEffect(() => {
+    try { if (!sessionStorage.getItem("counted")) { sessionStorage.setItem("counted", "1"); localStorage.setItem("opens", String(Number(localStorage.getItem("opens") ?? 0) + 1)); } } catch { /* tips just stay hidden */ }
     if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then((r) => r.update()).catch(() => {}); // look for a new version every time the app opens
     // once the worker is running, hand it this page and the files it used, so opening the app with no signal works from the first visit
     if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {

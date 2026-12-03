@@ -11,8 +11,7 @@ import { flushOutbox, hiddenByQueue, isNetworkError, loadOutbox, pendingToExpens
 import type { CommentRow, ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
 import Account from "../../Account";
 import { setLast } from "@/lib/lastTrip";
-import SummaryStrip from "../../SummaryStrip";
-import { between, settledBefore, summary, toMoney } from "@/lib/expenseView";
+import { between, settledBefore, toMoney } from "@/lib/expenseView";
 import { coverColour, dateRange } from "@/lib/tripLook";
 import PullToRefresh from "../../PullToRefresh";
 import Notifications from "../../Notifications";
@@ -20,6 +19,7 @@ import EmailSignIn from "../../EmailSignIn";
 import dynamic from "next/dynamic";
 const Qr = dynamic(() => import("../../Qr"), { loading: () => <div className="skeleton size-48" aria-hidden /> });
 import ExpenseForm from "./ExpenseForm";
+import CountUp from "../../CountUp";
 import { part } from "./tripQueries";
 import { useLiveTrip } from "./useLiveTrip";
 import { parseCustom, setCustomCategories } from "@/lib/categories";
@@ -233,7 +233,6 @@ export default function TripPage() {
   const events = buildEvents({ expenses: allExpenses, settlements, comments, meId, myUid, byUid: whoUid, byMember: nameOf, money: (c) => fmt(c, cur) });
   const fresh = seenAt ? events.filter((e) => !e.mine && e.at > seenAt) : [];
 
-  const sum = summary(plan, meId);
   const cutoff = settledBefore(plan.length, expenses.length, liveSettlements.map((s) => s.created_at));
   const myBal = meId ? bal[meId] ?? 0 : 0;
   const total = expenses.reduce((a, e) => a + e.amount_trip_cents, 0);
@@ -241,34 +240,34 @@ export default function TripPage() {
   const card = "rounded-2xl bg-surface p-4 shadow-sm";
   const openAdd = () => { setForm({ editing: null }); };
   const addButton = !anon && !trip.locked_at && (
-    <button onClick={openAdd} className="fixed bottom-[4.75rem] left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-primary px-6 py-3.5 text-base font-semibold text-on-primary shadow-lg">
-      <span className="text-2xl leading-none" aria-hidden>+</span> Add expense
+    <button onClick={openAdd} aria-label="Add expense" className="fixed bottom-[5rem] right-4 z-30 grid size-14 place-items-center rounded-full bg-primary text-on-primary shadow-lg">
+      <svg aria-hidden viewBox="0 0 24 24" className="size-7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
     </button>
   );
 
   return (
-    <main className="mx-auto w-full max-w-md space-y-4 px-4 pb-40 pt-4 lg:max-w-5xl">
+    <main data-hue={trip.hue ?? undefined} style={trip.hue !== null && trip.hue !== undefined ? ({ "--hue": trip.hue } as React.CSSProperties) : undefined} className="mx-auto w-full max-w-md space-y-4 px-4 pb-40 pt-4 lg:max-w-5xl">
       <PullToRefresh onRefresh={load} />
       <header className="flex items-center gap-3">
         <Link aria-label="Back to my trips" href="/" className="grid size-10 shrink-0 place-items-center rounded-full bg-surface text-xl shadow-sm">‹</Link>
         {(trip.emoji || trip.hue !== null) && <span className="grid size-10 shrink-0 place-items-center rounded-full text-xl text-white" style={{ background: coverColour(trip.hue) }} aria-hidden>{trip.emoji || trip.name.trim().charAt(0).toUpperCase()}</span>}
         <div className="min-w-0">
           <h1 className="truncate text-xl font-bold leading-tight">{trip.name}</h1>
-          <p className="text-sm text-subtle">{dateRange(trip.start_on, trip.end_on) && `${dateRange(trip.start_on, trip.end_on)} · `}{people} {people === 1 ? "person" : "people"} · balances in {cur}{trip.local_currency && trip.local_currency !== cur ? ` · spending in ${trip.local_currency}` : ""}</p>
+          <p className="text-sm text-subtle">{dateRange(trip.start_on, trip.end_on) && <>{dateRange(trip.start_on, trip.end_on)}<br /></>}{people} {people === 1 ? "person" : "people"} · {cur}</p>
         </div>
       </header>
 
       {trip.archived_at && <p className={`${card} text-sm`}>This trip is archived. Restore it under More.</p>}
-      {offline && <p role="status" className="rounded-2xl bg-notice p-3 text-sm text-notice-fg">You&apos;re offline. You can still look around and add expenses; they&apos;ll be sent when you&apos;re back online. Editing, deleting and settling need a connection.</p>}
+      {offline && <p role="status" className="rounded-2xl bg-notice p-3 text-sm text-notice-fg">You&apos;re offline. New expenses wait on this phone and send when you&apos;re back. Editing, deleting and settling need a connection.</p>}
       {notice && <p role="alert" className="rounded-2xl bg-notice p-3 text-sm text-notice-fg">{notice} <button className="underline" onClick={() => setNotice("")}>Dismiss</button></p>}
-      {trip.locked_at && <p role="status" className="rounded-2xl bg-muted-strong p-3 text-sm">🔒 This trip is locked because everyone is settled up. Nothing can be changed until the trip creator unlocks it (More, Lock this trip).</p>}
+      {trip.locked_at && <p role="status" className="rounded-2xl bg-muted-strong p-3 text-sm">🔒 Locked: everyone is settled up. The trip creator can unlock it under More.</p>}
       {anon && <EmailSignIn reason="Sign in with your email to add or change anything" />}
 
       {fresh.length > 0 && (
-        <div className="rounded-2xl bg-notice p-3 text-sm text-notice-fg">
-          <p className="font-medium">{fresh.length} new since you last looked</p>
-          <ul className="mt-1 space-y-0.5">{fresh.slice(0, 5).map((e, i) => <li key={i}>{e.text}</li>)}</ul>
-          <button className="mt-2 underline" onClick={() => { const now = new Date().toISOString(); localStorage.setItem(`seen:${id}`, now); setSeenAt(now); }}>Got it</button>
+        <div role="status" className="rounded-2xl bg-muted p-3 text-sm">
+          <p className="font-semibold">{fresh.length === 1 ? "1 change since you last looked" : `${fresh.length} changes since you last looked`}</p>
+          <ul className="mt-1 space-y-0.5 text-subtle">{fresh.slice(0, 3).map((e, i) => <li key={i}>{e.text}</li>)}{fresh.length > 3 && <li>and {fresh.length - 3} more (see Activity)</li>}</ul>
+          <button className="mt-1 font-semibold text-primary" onClick={() => { const now = new Date().toISOString(); localStorage.setItem(`seen:${id}`, now); setSeenAt(now); }}>Mark as seen</button>
         </div>
       )}
 
@@ -276,9 +275,13 @@ export default function TripPage() {
         <div className="space-y-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">
           {(tab === "balances" || wide) && <div className="space-y-4">
             <section className="rounded-3xl bg-primary p-5 text-on-primary" aria-label="Your balance">
-              <p className="text-sm">{!meId ? "Trip total" : myBal > 0 ? "You're owed" : myBal < 0 ? "You owe" : "You're all settled up"}</p>
-              <p className="mt-1 text-4xl font-bold tabular-nums">{fmt(meId ? Math.abs(myBal) : total, cur)}</p>
-              <p className="mt-2 text-sm">{expenses.length === 0 ? "No spending yet" : `${fmt(total, cur)} spent across ${expenses.length} expense${expenses.length === 1 ? "" : "s"}`}</p>
+              <p className="text-sm">{!meId ? "Trip total" : myBal === 0 ? "You're all settled up" : (() => {
+                const mine = plan.filter((p) => (myBal < 0 ? p.from : p.to) === meId);
+                if (mine.length === 1) return myBal < 0 ? `You owe ${nameOf(mine[0].to)}` : `${nameOf(mine[0].from)} owes you`;
+                return myBal < 0 ? "You owe in total" : "You're owed in total";
+              })()}</p>
+              <p className="mt-1 text-4xl font-bold"><CountUp cents={meId ? Math.abs(myBal) : total} cur={cur} /></p>
+              <p className="mt-2 text-sm opacity-90">{expenses.length === 0 ? "No spending yet" : <>{fmt(total, cur)} spent across {expenses.length} expense{expenses.length === 1 ? "" : "s"}</>}</p>
             </section>
   
             {expenses.length === 0 ? (
@@ -287,7 +290,7 @@ export default function TripPage() {
                 <p className="mt-1 text-sm text-subtle">Add the first expense and everyone&apos;s balance will show up here.</p>
               </section>
             ) : (
-              <><SummaryStrip {...sum} cur={cur} /><SettleUp direct={direct} onDirect={setDirect} plan={plan} settlements={liveSettlements} members={allMembers} meId={meId} cur={cur} tripId={id} onChange={() => { setPending(loadOutbox(localStorage, id)); load(); }} /></>
+              <><SettleUp direct={direct} onDirect={setDirect} plan={plan} settlements={liveSettlements} members={allMembers} meId={meId} cur={cur} tripId={id} onChange={() => { setPending(loadOutbox(localStorage, id)); load(); }} /></>
             )}
   
             {expenses.length > 0 && (
@@ -373,7 +376,7 @@ export default function TripPage() {
 
       {(tab === "balances" || tab === "expenses") && addButton}
 
-      <nav aria-label="Trip sections" className="fixed inset-x-0 bottom-0 z-30 border-t bg-surface/95 pb-[env(safe-area-inset-bottom)]">
+      <nav aria-label="Trip sections" className="fixed inset-x-0 bottom-0 z-30 border-t bg-surface pb-[env(safe-area-inset-bottom)]">
         <ul className="mx-auto grid max-w-md grid-cols-5">
           {TABS.map((t) => (
             <li key={t.id}>

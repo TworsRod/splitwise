@@ -37,3 +37,14 @@ test("several payers: who lent and who borrowed", () => {
   assert.deepEqual(payersOf(e("a", 3000, {})), { a: 3000 });
   assert.equal(paidLabel(x, (id) => id), "a and me");
 });
+
+test("groupByDay groups by date with a total, and leaves unsaved expenses out of the total", async () => {
+  const { groupByDay } = await import("./expenseView.ts");
+  const rows = [
+    { id: "a", spent_on: "2026-12-02", amount_trip_cents: 500 }, { id: "b", spent_on: "2026-12-03", amount_trip_cents: 100 },
+    { id: "pending:c", spent_on: "2026-12-02", amount_trip_cents: 900 }, { id: "d", spent_on: "2026-12-02", amount_trip_cents: 250 },
+  ];
+  const g = groupByDay(rows);
+  assert.deepEqual(g.map((x) => [x.key, x.items.length, x.total]), [["2026-12-03", 1, 100], ["2026-12-02", 3, 750]]);
+  assert.deepEqual(groupByDay(rows, false).map((x) => x.key), ["2026-12-02", "2026-12-03"]);
+});

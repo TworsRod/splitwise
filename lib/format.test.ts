@@ -30,3 +30,11 @@ test("with no signal, the last rate for that pair is reused and labelled", async
     assert.equal(await fetchRateCached("USD", "SGD", undefined, store), null); // nothing remembered for another pair
   } finally { globalThis.fetch = real; }
 });
+
+test("moneyParts splits currency and number, with a real minus", async () => {
+  const { moneyParts } = await import("./format.ts");
+  assert.deepEqual(moneyParts(9000, "SGD"), { cur: "SGD", num: "90.00" });
+  assert.deepEqual(moneyParts(-123456, "SGD", true), { cur: "SGD", num: "−1,234.56" });
+  assert.deepEqual(moneyParts(-123456, "SGD"), { cur: "SGD", num: "1,234.56" });
+  assert.deepEqual(moneyParts(5000, "JPY"), { cur: "JPY", num: "5,000" });
+});

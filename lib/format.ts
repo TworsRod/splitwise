@@ -5,6 +5,13 @@ export const digits = (cur: string) =>
 export const fmt = (minor: number, cur: string) =>
   new Intl.NumberFormat("en", { style: "currency", currency: cur }).format(minor / 10 ** digits(cur));
 
+/** The number and currency apart, so the screen can show the currency small and the number large. A real minus sign for negatives. */
+export function moneyParts(minor: number, cur: string, signed = false): { cur: string; num: string } {
+  const d = digits(cur);
+  const num = new Intl.NumberFormat("en", { minimumFractionDigits: d, maximumFractionDigits: d }).format(Math.abs(minor) / 10 ** d);
+  return { cur, num: (signed && minor < 0 ? "\u2212" : "") + num };
+}
+
 /** "12.5" -> 1250 (null if not a positive amount) */
 export function toMinor(text: string, cur: string): number | null {
   const n = Number(text.replace(/,/g, ""));

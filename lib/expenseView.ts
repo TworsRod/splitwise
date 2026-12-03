@@ -39,6 +39,19 @@ export function groupByMonth<T extends { spent_on: string }>(rows: T[]): { key: 
   }
   return out;
 }
+/** Rows grouped by the day they were spent, with that day's total. newest=false lists the earliest day first. */
+export function groupByDay<T extends { spent_on: string; amount_trip_cents: number; id: string }>(rows: T[], newest = true): { key: string; items: T[]; total: number }[] {
+  const out: { key: string; items: T[]; total: number }[] = [];
+  const sorted = [...rows].sort((a, b) => newest ? b.spent_on.localeCompare(a.spent_on) : a.spent_on.localeCompare(b.spent_on));
+  for (const r of sorted) {
+    let g = out.find((x) => x.key === r.spent_on);
+    if (!g) { g = { key: r.spent_on, items: [], total: 0 }; out.push(g); }
+    g.items.push(r);
+    if (!r.id.startsWith("pending:")) g.total += r.amount_trip_cents; // a waiting expense isn't counted until it's saved
+  }
+  return out;
+}
+export const dayLabel = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 export const dayBlock = (spentOn: string) => ({ month: (MONTHS[Number(spentOn.slice(5, 7)) - 1] ?? "").slice(0, 3), day: String(Number(spentOn.slice(8, 10))) });
 
 /** "You owe", "you are owed" and the net, from the settle-up plan. */

@@ -79,9 +79,11 @@
   --color-on-negative: var(--on-negative);
   --color-notice: var(--notice);
   --color-notice-fg: var(--notice-fg);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-figtree);
 }
+
+/* cards are told apart by a hairline border, not a drop shadow; only things that float keep shadows */
+.shadow-sm { box-shadow: none; border: 1px solid var(--line); }
 
 body {
   background: var(--background);
@@ -106,6 +108,10 @@ body {
   button.pressed, a[href].pressed, summary.pressed { transform: scale(.95); opacity: .85; transition-duration: .06s; }
   .bump { animation: bump .15s ease; }
 }
+/* a trip with a colour of its own tints its buttons and highlights (white or dark text stays readable at these lightness levels) */
+[data-hue] { --primary: hsl(var(--hue) 68% 28%); --on-primary: #ffffff; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) [data-hue] { --primary: hsl(var(--hue) 58% 62%); --on-primary: #08141a; } }
+:root[data-theme="dark"] [data-hue] { --primary: hsl(var(--hue) 58% 62%); --on-primary: #08141a; }
 .skeleton { background: linear-gradient(90deg, var(--muted-strong, #0001) 25%, var(--muted, #0000) 50%, var(--muted-strong, #0001) 75%); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; border-radius: 1rem; }
 @keyframes bump { 40% { transform: scale(1.05); } }
 @keyframes shimmer { to { background-position: -200% 0; } }

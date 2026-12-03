@@ -25,3 +25,7 @@ export const setCustomCategories = (v: unknown) => { custom = parseCustom(v); };
 export const allCategories = (): [string, string][] => [...CATEGORIES.slice(0, -1).map(([k, l]) => [k, l] as [string, string]), ...custom.map((c) => [c.k, c.l] as [string, string]), [...CATEGORIES[CATEGORIES.length - 1]]];
 export const categoryLabel = (c: string) => allCategories().find(([k]) => k === c)?.[1] ?? "📦 Other";
 export const newCategoryKey = () => "c_" + Math.random().toString(36).slice(2, 10).replace(/[^a-z0-9]/g, "x");
+
+// "🍽️ Food" -> the emoji and the name. The built-in categories are drawn with line icons instead of their emoji (see CatIcon).
+export const categoryName = (c: string) => categoryLabel(c).split(" ").slice(1).join(" ") || categoryLabel(c);
+export const categoryEmoji = (c: string) => (c.startsWith("c_") ? categoryLabel(c).split(" ")[0] : null);

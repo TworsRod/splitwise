@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 const Qr = dynamic(() => import("../../Qr"), { loading: () => <div className="skeleton size-48" aria-hidden /> });
 const CurrencyPicker = dynamic(() => import("../../CurrencyPicker"), { loading: () => <div className="skeleton h-12" aria-hidden /> });
+import Money from "../../Money";
 import { supabase } from "@/lib/supabase";
 import { addToOutbox, isNetworkError, removeFromOutbox } from "@/lib/outbox";
 import { digits, fetchRate, fmt, toMinor } from "@/lib/format";
@@ -55,12 +56,12 @@ export default function SettleUp({ direct, onDirect, plan, settlements, members,
       <div>
         <h2 className="text-xl font-bold">Settle up</h2>
         {plan.length === 0 ? (
-          <p className="text-sm text-positive">Everyone is all square. 🎉</p>
+          <p className="text-sm text-positive">Everyone&apos;s square.</p>
         ) : (
           <p className="text-sm text-subtle">
             {direct
-              ? `Each payment is between two people who shared expenses: ${plan.length} payment${plan.length > 1 ? "s" : ""} in all. Nobody pays someone they never dealt with.`
-              : `You don't pay for each purchase. Everything is added up and just ${plan.length} payment${plan.length > 1 ? "s" : ""} will clear it for the whole group. This updates live as expenses change.`}
+              ? `${plan.length} payment${plan.length > 1 ? "s" : ""}, each between people who shared costs.`
+              : `${plan.length} payment${plan.length > 1 ? "s" : ""} clear${plan.length > 1 ? "" : "s"} everyone's balance.`}
           </p>
         )}
       </div>
@@ -78,7 +79,10 @@ export default function SettleUp({ direct, onDirect, plan, settlements, members,
         <ul className="space-y-1">
           {mine.map((p, i) => (
             <li key={i} className="rounded-xl bg-muted p-3 text-base font-semibold">
-              {p.from === meId ? `You pay ${name(p.to)} ${fmt(p.cents, cur)}` : `${name(p.from)} pays you ${fmt(p.cents, cur)}`}{approx(p.cents)}
+              <div className="flex items-baseline justify-between gap-2">
+                <span>{p.from === meId ? `You pay ${name(p.to)}` : `${name(p.from)} pays you`}</span>
+                <span><Money cents={p.cents} cur={cur} />{approx(p.cents)}</span>
+              </div>
               {p.from === meId && mobileOf(p.to) && (
                 <div className="mt-2 font-normal">
                   <button className="rounded-xl border px-3 py-1.5" onClick={() => setQrFor(qrFor === i ? null : i)}>{qrFor === i ? "Hide PayNow QR" : "Pay with PayNow"}</button>
@@ -97,7 +101,7 @@ export default function SettleUp({ direct, onDirect, plan, settlements, members,
 
       {plan.length > 0 && (
         <details open={mine.length === 0} className="text-sm">
-          <summary className="cursor-pointer">Everyone&apos;s payments ({plan.length})</summary>
+          <summary className="cursor-pointer">All payments ({plan.length})</summary>
           <ul className="mt-2 space-y-1">
             {plan.map((p, i) => (
               <li key={i} className="flex items-center justify-between gap-2">

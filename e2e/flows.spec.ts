@@ -62,7 +62,7 @@ test("create a trip, add a foreign-currency expense, a friend joins and everythi
   await rod.getByRole("button", { name: "Expenses", exact: true }).click();
   await expect(rod.getByText("Taxi").first()).toBeVisible();
   await rod.getByRole("button", { name: "Balances", exact: true }).click();
-  await rod.getByText(/Everyone.s payments/).click();
+  await rod.getByText(/All payments/).click();
   await rod.getByRole("button", { name: "Mark paid" }).click();
   await rod.getByRole("button", { name: "OK" }).click();
   await expect.poll(() => fake.tables.settlements.map((s) => s.cents)).toEqual([500]);
@@ -252,7 +252,7 @@ test("duplicate an expense, filter the list, and see what an edit changed", asyn
   await expect.poll(() => fake.tables.expenses.filter((x) => x.description === "Taxi").length).toBe(2);
 
   // filters: an amount range, then sort by biggest
-  await rod.getByText("More filters").click();
+  await rod.getByRole("button", { name: /^Filters/ }).click();
   await rod.getByLabel(/Smallest/).fill("20");
   await expect(rod.getByText("Lunch", { exact: true })).toHaveCount(0);
   await expect(rod.getByText("Hotel").first()).toBeVisible();
@@ -294,9 +294,9 @@ test("who owes whom can be switched on, and everything can be downloaded as a ba
   fake.tables.expenses[0].expense_shares[0].cents = 1500;
   await rod.reload();
   await rod.getByRole("radio", { name: "Who owes whom" }).click();
-  await expect(rod.getByText(/Each payment is between two people/)).toBeVisible();
+  await expect(rod.getByText(/each between people who shared costs/)).toBeVisible();
   await rod.getByRole("radio", { name: "Fewest payments" }).click();
-  await expect(rod.getByText(/Everything is added up/)).toBeVisible();
+  await expect(rod.getByText(/clears? everyone.s balance/)).toBeVisible();
 
   await rod.getByRole("button", { name: "More", exact: true }).click();
   const [json] = await Promise.all([rod.waitForEvent("download"), rod.getByRole("button", { name: "Download everything (backup)" }).click()]);
@@ -446,7 +446,7 @@ test("your own category shows up in the add form, a confirm sheet replaces the b
   await rod.getByRole("button", { name: "Add expense" }).click();
   await rod.getByLabel("What for?").fill("Omiyage");
   await rod.getByLabel("Amount", { exact: true }).fill("20");
-  await rod.getByRole("button", { name: "🎁 Gifts" }).click();
+  await rod.getByRole("button", { name: "Gifts", exact: true }).click();
   await rod.getByRole("button", { name: "Next" }).click();
   await rod.getByRole("button", { name: "Next" }).click();
   await rod.getByRole("button", { name: /^Save / }).click();
