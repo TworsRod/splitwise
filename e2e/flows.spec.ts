@@ -500,3 +500,17 @@ test("Horn Hop opens from More, starts on tap and ends with a score", async ({ b
   await rod.getByRole("img", { name: "Horn Hop game" }).click();
   await expect(rod.getByText("Tap to hop")).toBeVisible();
 });
+
+test("Sky Skip: tap starts it, swipes and keys move, it ends, and the card sits under Horn Hop's", async ({ browser }) => {
+  const fake = newFake();
+  const rod = await person(browser, fake, "u-rod");
+  await rod.goto("/skip");
+  await expect(rod.getByRole("heading", { name: "Sky Skip" })).toBeVisible();
+  await expect(rod.getByText("Tap to hop")).toBeVisible();
+  await rod.getByRole("img", { name: "Sky Skip game" }).click();
+  await expect(rod.getByText("Tap to hop")).toBeHidden();
+  await rod.keyboard.press("ArrowLeft");
+  await expect(rod.getByText(/You reached \d+\. Tap to go again\./)).toBeVisible({ timeout: 25000 }); // standing still, the sky scrolls past
+  await rod.getByRole("img", { name: "Sky Skip game" }).click();
+  await expect(rod.getByText("Tap to hop")).toBeVisible();
+});

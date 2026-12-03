@@ -1,6 +1,8 @@
 // Horn Hop's sounds, all made on the spot with the Web Audio API (no audio files).
 // iOS only allows sound after a tap, so nothing is created until start() is called from one.
 // The iPhone silent switch also mutes web audio; that can't be changed from a web page.
+export const muteKey = "hornhop:mute"; // one setting for every game
+export const loadMute = () => { try { return localStorage.getItem(muteKey) === "1"; } catch { return false; } };
 type Ctx = AudioContext;
 const NOTES = [523.25, 587.33, 659.25, 783.99, 880, 783.99, 659.25, 587.33]; // C pentatonic, rises and falls
 
