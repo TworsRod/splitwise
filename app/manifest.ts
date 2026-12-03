@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Trip expenses",
-    short_name: "Trip expenses",
+    name: "Splitwise",
+    short_name: "Splitwise",
     start_url: "/",
     display: "standalone",
     background_color: "#f1f4f6",

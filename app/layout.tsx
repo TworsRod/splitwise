@@ -10,7 +10,8 @@ import { THEME_BOOT } from "@/lib/theme";
 const figtree = Figtree({ variable: "--font-figtree", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Trip expenses",
+  title: "Splitwise",
+  appleWebApp: { title: "Splitwise", capable: true },
   description: "Split holiday costs with friends",
 };
 
