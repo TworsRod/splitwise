@@ -36,7 +36,7 @@ const dayIso = (back = 0) => new Date(Date.now() - back * 864e5).toLocaleDateStr
 
 const MODES = [
   ["equal", "Equally"], ["exact", "Exact amounts"], ["percent", "Percentages"], ["shares", "Shares"],
-  ["itemised", "By item (with tax and tip)"],
+  ["itemised", "By item (extras shared in proportion)"],
 ] as const;
 
 type ItemRow = { name: string; amount: string; people: Record<string, boolean> };
@@ -89,17 +89,13 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
       const r = parseReceipt(data.text, digits(currency));
       if (r.items.length === 0) { setScanMsg("Couldn't find any prices. Try a flatter, brighter photo, or type the items in."); return; }
       setRows(r.items.map((i) => ({ ...blank(), name: i.name, amount: i.amount })));
-      if (r.tax) setTax(r.tax);
-      if (r.tip) setTip(r.tip);
       setScanMsg(`Found ${r.items.length} items${r.tax ? ", tax" : ""}${r.tip ? " and a tip" : ""}. ${checkTotal(r) || "Check each one against the receipt before saving."} You can edit any line.`);
     } catch { setScanMsg("Scanning didn't work (it needs a connection the first time). You can still type the items in."); }
     finally { setScanning(false); }
   }
-  const [tax, setTax] = useState(saved && saved.tax ? String(saved.tax / 10 ** digits(e!.currency)) : "");
   // service charge and GST as percentages: GST is charged on top of the service charge, as in Singapore
   const [sc, setSc] = useState(saved?.sc ? String(saved.sc) : "");
   const [gst, setGst] = useState(saved?.gst ? String(saved.gst) : "");
-  const [tip, setTip] = useState(saved && saved.tip ? String(saved.tip / 10 ** digits(e!.currency)) : "");
   const [inc, setInc] = useState<Record<string, boolean>>(
     Object.fromEntries(members.map((m) => [m.id, src ? src.expense_shares.some((s) => s.member_id === m.id) : (mem.who ? mem.who.includes(m.id) : true)])),
   );
@@ -129,13 +125,13 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
   }, [currency, tripCurrency, editing, spentOn]);
 
   const itemMinor = rows.reduce((a, r) => a + (toMinor(r.amount, currency) ?? 0), 0);
-  const optMinor = (t: string) => (t.trim() === "" ? 0 : toMinor(t, currency));
   const pct = (t: string) => (t.trim() === "" ? 0 : /^\d*\.?\d+$/.test(t.trim()) ? Number(t) : NaN);
   const pctOn = sc.trim() !== "" || gst.trim() !== "";
   const scM = Math.round((itemMinor * (pct(sc) || 0)) / 100);
   const gstM = Math.round(((itemMinor + scM) * (pct(gst) || 0)) / 100);
-  const taxMinor = pctOn ? scM + gstM : optMinor(tax);
-  const itemisedTotal = itemMinor + (taxMinor ?? 0) + (optMinor(tip) ?? 0);
+  // By item: the amount typed in step 1 (after tax) is the total; items are pre-tax, and the difference is shared in proportion to them
+  const itemisedTotal = toMinor(amount, currency) ?? 0;
+  const extrasMinor = itemisedTotal - itemMinor;
 
   const [saved2, setSaved2] = useState(false);
   // a green "Saved" moment on the button before the sheet closes
@@ -148,15 +144,13 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
     const minor = itemised ? itemisedTotal : toMinor(amount, currency);
     const r = Number(rate);
     const description = desc.trim() || catName; // a blank title becomes the category, like "Food"
-    if (!minor) return setErr(itemised ? "Add at least one item with an amount." : "Enter an amount above zero.");
+    if (!minor) return setErr("Enter the total (after tax) in step 1.");
     if (!(r > 0)) return setErr("Enter a valid exchange rate.");
     let who = members.filter((m) => inc[m.id]);
     let itemsJson: Saved | null = null;
     let weights: number[] = [];
     if (itemised) {
-      const taxM = taxMinor, tipM = optMinor(tip);
       if (Number.isNaN(pct(sc)) || Number.isNaN(pct(gst))) return setErr("Service charge and GST must be percentages like 10 and 9 (or left empty).");
-      if (taxM === null || tipM === null) return setErr("Tax and tip must be amounts (or left empty).");
       const items = [];
       for (const row of rows) {
         const cents = toMinor(row.amount, currency);
@@ -168,7 +162,8 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
       const sub = itemSubtotals(items, members.map((m) => m.id));
       who = members.filter((m) => sub[m.id] > 0);
       weights = who.map((m) => sub[m.id]);
-      itemsJson = { items, tax: taxM, tip: tipM, ...(pctOn ? { sc: pct(sc), gst: pct(gst) } : {}) };
+      if (extrasMinor < 0) return setErr(`The items add up to more than the total (${fmt(-extrasMinor, currency)} too much). Check the prices.`);
+      itemsJson = { items, tax: extrasMinor, tip: 0, ...(pctOn ? { sc: pct(sc), gst: pct(gst) } : {}) };
     }
     if (who.length === 0) return setErr("Pick at least one person.");
     const totalTrip = convertMinor(minor, currency, tripCurrency, r);
@@ -306,9 +301,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
       {step === 0 && (
         <div className="space-y-4">
           <div className="flex items-center gap-2">
-            {itemised
-              ? <div className="flex-1 rounded-xl bg-muted p-3 text-2xl font-bold tabular-nums">{(itemisedTotal / 10 ** digits(currency)).toFixed(digits(currency))}</div>
-              : <input className="min-w-0 flex-1 rounded-xl border bg-input-bg p-3 text-3xl font-bold tabular-nums" inputMode="none" placeholder="0.00" aria-label="Amount" value={groupDigits(amount)} onChange={(x) => setAmount(cleanTyped(x.target.value))} />}
+            {<input className="min-w-0 flex-1 rounded-xl border bg-input-bg p-3 text-3xl font-bold tabular-nums" inputMode="none" placeholder="0.00" aria-label="Amount" value={groupDigits(amount)} onChange={(x) => setAmount(cleanTyped(x.target.value))} />}
             <CurrencyPicker label="Currency" value={currency} onChange={setCurrency} pinned={[localCurrency ?? "", tripCurrency].filter(Boolean)} />
           </div>
           {!itemised && Number(rate) > 0 && (
@@ -433,16 +426,15 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
                 </div>
               ))}
               <button type="button" className="w-full rounded-xl border p-2 text-sm" onClick={() => setRows([...rows, blank()])}>Add item</button>
+              <p className={`text-sm tabular-nums ${extrasMinor < 0 ? "text-negative" : ""}`} role="status">
+                Items {fmt(itemMinor, currency)} · SC/GST/extras {fmt(extrasMinor, currency)} · Total {fmt(itemisedTotal, currency)}
+              </p>
               <div className="flex gap-2">
-                <input className={input} inputMode="decimal" aria-label="Service charge percent" placeholder="Service charge %" value={sc} onChange={(x) => setSc(x.target.value)} />
-                <input className={input} inputMode="decimal" aria-label="GST percent" placeholder="GST %" value={gst} onChange={(x) => setGst(x.target.value)} />
+                <input className={input} inputMode="decimal" aria-label="Service charge percent" placeholder="Check: service charge %" value={sc} onChange={(x) => setSc(x.target.value)} />
+                <input className={input} inputMode="decimal" aria-label="GST percent" placeholder="Check: GST %" value={gst} onChange={(x) => setGst(x.target.value)} />
               </div>
-              {pctOn && <p className="text-xs text-subtle tabular-nums">Service charge {fmt(scM, currency)} + GST {fmt(gstM, currency)} (GST is on the items plus service charge). Each person pays their items plus their share of both.</p>}
-              <div className="flex gap-2">
-                <input className={input} inputMode="decimal" aria-label="Tax or service charge" placeholder="Other tax / charge" disabled={pctOn} value={pctOn ? "" : tax} onChange={(x) => setTax(x.target.value)} />
-                <input className={input} inputMode="decimal" aria-label="Tip" placeholder="Tip" value={tip} onChange={(x) => setTip(x.target.value)} />
-              </div>
-              <p className="text-xs text-subtle">Service charge, GST and tip are shared in proportion to what each person ordered. Tap a name to add or remove them from an item.</p>
+              {pctOn && Math.abs(extrasMinor - (scM + gstM)) > 2 && <p role="status" className="text-xs text-negative tabular-nums">At those rates the extras would be {fmt(scM + gstM, currency)}, not {fmt(extrasMinor, currency)}. Check the prices or the rates (you can still save).</p>}
+              <p className="text-xs text-subtle">Type the total after tax in step 1 and each item at its price before tax. The extra (service charge, GST) is shared in proportion to what each person ordered. The % boxes are just a check.</p>
             </div>
           )}
           {!itemised && (

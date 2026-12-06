@@ -499,7 +499,7 @@ test("by item with service charge and GST: each person pays their dish plus thei
   await rod.reload();
   await rod.getByRole("button", { name: "Add expense" }).click();
   await rod.getByLabel("What for?").fill("Dinner");
-  await rod.getByLabel("Amount", { exact: true }).fill("22");
+  await rod.getByLabel("Amount", { exact: true }).fill("26.14");
   await rod.getByRole("button", { name: "Next" }).click();
   await rod.getByRole("button", { name: "Next" }).click();
   await rod.getByRole("button", { name: /By item/ }).click();
@@ -508,8 +508,15 @@ test("by item with service charge and GST: each person pays their dish plus thei
   await rod.getByRole("button", { name: "Add item" }).click();
   await rod.getByLabel("Item price").nth(1).fill("12");
   await rod.getByRole("button", { name: "Rod" }).nth(1).click(); // Ana only
+  await expect(rod.getByText(/SC\/GST\/extras SGD\s?4\.14/)).toBeVisible();
   await rod.getByLabel("Service charge percent").fill("10");
   await rod.getByLabel("GST percent").fill("8");
+  await expect(rod.getByText(/would be/)).toBeHidden(); // 4.14 matches 10% then 8%
+  await rod.getByLabel("Item price").first().fill("30"); // items now more than the 26.14 total
+  await rod.getByRole("button", { name: /^Save / }).click();
+  await expect(rod.getByText(/add up to more than the total/)).toBeVisible();
+  expect(fake.tables.expenses.length).toBe(0);
+  await rod.getByLabel("Item price").first().fill("10");
   await rod.getByRole("button", { name: /^Save / }).click();
   await expect.poll(() => fake.tables.expenses.length).toBe(1);
   expect(fake.tables.expenses[0].amount_cents).toBe(2614);
