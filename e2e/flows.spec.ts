@@ -485,6 +485,36 @@ test("exact split shows what is left and Rest fills it in", async ({ browser }) 
   await expect(rod.getByText("Adds up ✓")).toBeVisible();
 });
 
+test("by item with service charge and GST: each person pays their dish plus their share of both", async ({ browser }) => {
+  const fake = newFake();
+  const rod = await person(browser, fake, "u-rod");
+  await rod.goto("/");
+  await rod.getByRole("button", { name: "New trip" }).click();
+  await rod.getByLabel("Trip name").fill("Bali");
+  await rod.getByLabel("Your name").fill("Rod");
+  await rod.getByRole("button", { name: "Create trip" }).click();
+  await expect(rod.getByRole("heading", { name: /Bali/ })).toBeVisible();
+  const tid = fake.tables.trips[0].id;
+  fake.tables.members.push({ id: "m-ana", trip_id: tid, user_id: "u-ana", name: "Ana", is_placeholder: false, created_at: new Date().toISOString(), removed_at: null, paynow: null });
+  await rod.reload();
+  await rod.getByRole("button", { name: "Add expense" }).click();
+  await rod.getByLabel("What for?").fill("Dinner");
+  await rod.getByLabel("Amount", { exact: true }).fill("22");
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: /By item/ }).click();
+  await rod.getByLabel("Item price").fill("10");
+  await rod.getByRole("button", { name: "Ana" }).click(); // Rod only
+  await rod.getByRole("button", { name: "Add item" }).click();
+  await rod.getByLabel("Item price").nth(1).fill("12");
+  await rod.getByRole("button", { name: "Rod" }).nth(1).click(); // Ana only
+  await rod.getByLabel("Service charge percent").fill("10");
+  await rod.getByLabel("GST percent").fill("8");
+  await rod.getByRole("button", { name: /^Save / }).click();
+  await expect.poll(() => fake.tables.expenses.length).toBe(1);
+  expect(fake.tables.expenses[0].amount_cents).toBe(2614);
+});
+
 test("Horn Hop opens from More, starts on tap and ends with a score", async ({ browser }) => {
   const fake = newFake();
   const rod = await person(browser, fake, "u-rod");

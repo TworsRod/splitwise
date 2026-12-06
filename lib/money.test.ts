@@ -122,3 +122,10 @@ test("several payers: balances and direct debts follow what each put in", async 
   assert.equal(d.reduce((s, x) => s + x.cents, 0), 5500); // plus c and d owing 2500 each, split 60/40 across the payers
   assert.ok(d.every((x) => x.to === "a" || x.to === "b"));
 });
+
+test("service charge then GST on top: each person pays their dish x 1.10 x 1.08", () => {
+  const sub = itemSubtotals([{ cents: 1000, people: ["a"] }, { cents: 1200, people: ["b"] }], ["a", "b"]);
+  const total = 2200, sc = Math.round(total * 0.1), gst = Math.round((total + sc) * 0.08);
+  const parts = splitByWeights(sc + gst, [sub.a, sub.b]);
+  assert.deepEqual([sub.a + parts[0], sub.b + parts[1]], [1189, 1425]); // about 10.00 and 12.00 x 1.188; the odd cent goes to the first person
+});
