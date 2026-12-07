@@ -34,3 +34,32 @@ test("no serious accessibility problems on home, a trip, and the add-expense she
   await rod.keyboard.press("Escape");
   await expect(rod.getByRole("button", { name: "Add expense" })).toBeFocused();
 });
+
+test("no serious accessibility problems with data: settle up, by-item form, insights, expenses, activity and More", async ({ browser }) => {
+  const fake = newFake();
+  const rod = await person(browser, fake);
+  await rod.goto("/");
+  await rod.getByRole("button", { name: "New trip" }).click();
+  await rod.getByLabel("Trip name").fill("Bali");
+  await rod.getByLabel("Your name").fill("Rod");
+  await rod.getByRole("button", { name: "Create trip" }).click();
+  await expect(rod.getByRole("heading", { name: /Bali/ })).toBeVisible();
+  const tid = fake.tables.trips[0].id;
+  fake.tables.members.push({ id: "m-ana", trip_id: tid, user_id: "u-ana", name: "Ana", is_placeholder: false, created_at: new Date().toISOString(), removed_at: null, paynow: null });
+  await rod.reload();
+  await rod.getByRole("button", { name: "Add expense" }).click();
+  await rod.getByLabel("What for?").fill("Dinner");
+  await rod.getByLabel("Amount", { exact: true }).fill("26.14");
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: /By item/ }).click();
+  await rod.getByLabel("Item price").fill("22");
+  await check(rod, "by-item form");
+  await rod.getByRole("button", { name: /^Save / }).click();
+  await expect.poll(() => fake.tables.expenses.length).toBe(1);
+  await check(rod, "balances with settle up");
+  for (const tab of ["Expenses", "Insights", "Activity", "More"]) {
+    await rod.getByRole("button", { name: tab, exact: true }).click();
+    await check(rod, tab);
+  }
+});
