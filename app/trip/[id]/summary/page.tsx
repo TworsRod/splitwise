@@ -77,6 +77,9 @@ export default function Summary() {
         {plan.length === 0 && <p>Everyone is all square.</p>}
         {plan.map((p, i) => <div key={i} className={row}><span>{name(p.from)} pays {name(p.to)}</span><span>{fmt(p.cents, cur)}</span></div>)}</section>
 
+      {settlements.length > 0 && <section><h2 className="mb-1 text-lg font-semibold">Payments made</h2>
+        {settlements.map((x) => <div key={x.id} className={row}><span>{x.created_at.slice(0, 10)} · {name(x.from_member)} paid {name(x.to_member)}</span><span>{fmt(x.cents, cur)}</span></div>)}</section>}
+
       <section><h2 className="mb-1 text-lg font-semibold">All expenses</h2>
         {expenses.map((e) => <div key={e.id} className={row}><span>{e.spent_on} · {e.description} ({paidLabel(e, name)})</span><span>{fmt(e.amount_trip_cents, cur)}</span></div>)}</section>
     </main>

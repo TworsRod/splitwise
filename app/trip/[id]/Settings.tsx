@@ -10,6 +10,7 @@ import PlayCard from "../../PlayCard";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { toCsv } from "@/lib/csv";
+import { xlsx } from "@/lib/xlsx";
 import { digits, fmt, toMinor } from "@/lib/format";
 import { paidLabel } from "@/lib/expenseView";
 import { coverColour } from "@/lib/tripLook";
@@ -43,26 +44,44 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
     if (error) { setErr(error.message); setMsg(""); } else { setErr(""); setMsg(ok); onChange(); }
   }
 
-  function exportCsv() {
+  // one builder for both files: CSV gets text amounts, Excel gets real numbers it can add up
+  function exportRows(numeric: boolean) {
     const n = (id: string) => allMembers.find((m) => m.id === id)?.name ?? "?";
-    const minor = (c: number, cur: string) => (c / 10 ** digits(cur)).toFixed(digits(cur));
-    const rows: (string | number)[][] = [
+    const minor = (c: number, cur: string) => {
+      const t = (c / 10 ** digits(cur)).toFixed(digits(cur));
+      return numeric ? Number(t) : t;
+    };
+    const expenseRows: (string | number)[][] = [
       ["Date", "Description", "Category", "Paid by", "Amount", "Currency", `Amount (${trip.currency})`, "Split between", "Note"],
       ...expenses.map((e) => [
         e.spent_on, e.description, e.category, paidLabel(e, n), minor(e.amount_cents, e.currency), e.currency,
         minor(e.amount_trip_cents, trip.currency),
-        e.expense_shares.map((s) => `${n(s.member_id)} ${minor(s.cents, trip.currency)}`).join("; "), e.note ?? "",
+        e.expense_shares.map((s) => `${n(s.member_id)} ${(s.cents / 10 ** digits(trip.currency)).toFixed(digits(trip.currency))}`).join("; "), e.note ?? "",
       ]),
-      [],
-      ["Payments made"],
-      ...settlements.map((s) => [s.created_at.slice(0, 10), `${n(s.from_member)} paid ${n(s.to_member)}`, "", "", minor(s.cents, trip.currency), trip.currency]),
     ];
-    const url = URL.createObjectURL(new Blob(["﻿" + toCsv(rows)], { type: "text/csv;charset=utf-8" }));
+    const payRows: (string | number)[][] = [
+      ["Date", "Payment", `Amount (${trip.currency})`],
+      ...settlements.map((s) => [s.created_at.slice(0, 10), `${n(s.from_member)} paid ${n(s.to_member)}`, minor(s.cents, trip.currency)]),
+    ];
+    return { expenseRows, payRows };
+  }
+  function download(blob: Blob, ext: string) {
+    const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${trip.name.replace(/[^\w-]+/g, "_")}.csv`;
+    a.download = `${trip.name.replace(/[^\w-]+/g, "_")}.${ext}`;
     a.click();
     URL.revokeObjectURL(url);
+  }
+  function exportCsv() {
+    const { expenseRows, payRows } = exportRows(false);
+    const rows = [...expenseRows, [], ["Payments made"], ...settlements.map((_, i) => [payRows[i + 1][0], payRows[i + 1][1], "", "", payRows[i + 1][2], trip.currency])];
+    download(new Blob(["\ufeff" + toCsv(rows)], { type: "text/csv;charset=utf-8" }), "csv");
+  }
+  function exportXlsx() {
+    const { expenseRows, payRows } = exportRows(true);
+    const sheets = [{ name: "Expenses", rows: expenseRows }, ...(settlements.length ? [{ name: "Payments", rows: payRows }] : [])];
+    download(new Blob([xlsx(sheets) as BlobPart], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), "xlsx");
   }
 
   return (
@@ -168,7 +187,8 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
 
         <div className="flex flex-wrap gap-2">
           <Link className={`${btn} inline-flex items-center`} href={`/trip/${tripId}/summary`}>Trip summary (print or save as PDF)</Link>
-          <button className={btn} onClick={exportCsv}>Download as spreadsheet (CSV)</button>
+          <button className={btn} onClick={exportXlsx}>Download as Excel (.xlsx)</button>
+          <button className={btn} onClick={exportCsv}>Download as CSV</button>
           <button className={btn} onClick={async () => {
             const { error } = await supabase.rpc("set_archived", { p_trip: tripId, p_archived: !trip.archived_at });
             if (error) setErr(error.message); else if (!trip.archived_at) router.push("/"); else onChange();

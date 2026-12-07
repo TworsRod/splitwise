@@ -302,6 +302,9 @@ test("who owes whom can be switched on, and everything can be downloaded as a ba
   const [json] = await Promise.all([rod.waitForEvent("download"), rod.getByRole("button", { name: "Download everything (backup)" }).click()]);
   expect(json.suggestedFilename()).toMatch(/^trip-expenses-backup-.*\.json$/);
   await expect(rod.getByText(/Saved 1 trip and 1 expenses/)).toBeVisible();
+  // Excel export downloads a real zip (xlsx) named after the trip
+  const [xl] = await Promise.all([rod.waitForEvent("download"), rod.getByRole("button", { name: "Download as Excel (.xlsx)" }).click()]);
+  expect(xl.suggestedFilename()).toMatch(/\.xlsx$/);
 });
 
 test("with no signal, an edit and a delete wait on the phone and are sent when it's back online", async ({ browser }) => {

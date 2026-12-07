@@ -119,6 +119,9 @@ body {
 @media print {
   .no-print { display: none !important; }
   body { background: #fff; color: #000; }
+  /* keep a row and its heading from splitting across pages */
+  section > div, h2 { break-inside: avoid; }
+  h2 { break-after: avoid; }
 }
 
 @media (prefers-reduced-motion: reduce) {
