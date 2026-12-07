@@ -1,4 +1,4 @@
-import { stats } from "@/lib/stats";
+import { daysLeft, daysSoFar, stats } from "@/lib/stats";
 import { categoryName } from "@/lib/categories";
 import CatIcon from "../../CatIcon";
 import Money from "../../Money";
@@ -23,10 +23,14 @@ function Bars({ rows, cur }: { rows: [string, number][]; cur: string }) {
   );
 }
 
-export default function Stats({ expenses, members, cur, budget }: { expenses: ExpenseRow[]; members: Member[]; cur: string; budget: number | null }) {
+export default function Stats({ expenses, members, cur, budget, startOn, endOn }: { expenses: ExpenseRow[]; members: Member[]; cur: string; budget: number | null; startOn?: string | null; endOn?: string | null }) {
   if (expenses.length === 0) return null;
   const s = stats(expenses);
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? "?";
+  const today = new Date().toLocaleDateString("en-CA"); // yyyy-mm-dd in the phone's own time zone
+  const days = daysSoFar(expenses.map((x) => x.spent_on), startOn ?? null, endOn ?? null, today);
+  const left = daysLeft(endOn ?? null, today);
+  const perDay = Math.round(s.total / days);
   return (
     <div className="space-y-3 text-sm">
       <p className="rounded-2xl bg-surface p-4 text-base shadow-sm"><span className="text-subtle">Total spent</span><br /><Money cents={s.total} cur={cur} className="text-2xl font-bold" /></p>
@@ -39,6 +43,15 @@ export default function Stats({ expenses, members, cur, budget }: { expenses: Ex
             <div className="h-2 rounded-xl bg-muted-strong"><div className={`h-2 rounded ${s.total > budget ? "bg-negative" : "bg-primary"}`} style={{ width: `${Math.min(100, (s.total / budget) * 100)}%` }} /></div>
           </div>
         )}
+        <div className="rounded-2xl bg-surface p-4 shadow-sm">
+          <h3 className="mb-2 font-semibold">Per day</h3>
+          <div className="flex justify-between"><span>Average over {days} day{days === 1 ? "" : "s"}</span><span className="tabular-nums">{fmt(perDay, cur)} a day</span></div>
+          {budget && left > 0 && budget > s.total && (
+            <div className="flex justify-between"><span>Budget left over {left} day{left === 1 ? "" : "s"} to go</span><span className="tabular-nums">{fmt(Math.round((budget - s.total) / left), cur)} a day</span></div>
+          )}
+          <p className="mb-1 mt-3 text-subtle">Each person&apos;s share, per day</p>
+          <Bars cur={cur} rows={members.map((m) => [m.name, Math.round((s.share[m.id] ?? 0) / days)] as [string, number]).sort((a, b) => b[1] - a[1])} />
+        </div>
         {(() => {
           const cats = Object.entries(s.byCategory).sort((a, b) => b[1] - a[1]);
           return (

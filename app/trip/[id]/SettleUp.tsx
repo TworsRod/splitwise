@@ -6,14 +6,14 @@ const CurrencyPicker = dynamic(() => import("../../CurrencyPicker"), { loading: 
 import Money from "../../Money";
 import { supabase } from "@/lib/supabase";
 import { addToOutbox, isNetworkError, removeFromOutbox } from "@/lib/outbox";
-import { digits, fetchRate, fmt, toMinor } from "@/lib/format";
+import { digits, fetchRate, fmt, roundTo, roundUnit, toMinor } from "@/lib/format";
 import { normaliseMobile, paynowPayload } from "@/lib/paynow";
 import type { Settlement } from "@/lib/money";
 import type { Member, SettlementRow } from "@/lib/types";
 
 // One plan for the whole trip. Nobody pays per purchase: everything is added up and the
 // fewest possible payments clear it. It recalculates whenever anything changes, for everyone.
-export default function SettleUp({ direct, onDirect, plan, settlements, members, meId, cur, tripId, onChange }: {
+export default function SettleUp({ direct, onDirect, plan: planIn, settlements, members, meId, cur, tripId, onChange }: {
   direct: boolean; onDirect: (v: boolean) => void; plan: Settlement[]; settlements: SettlementRow[]; members: Member[]; meId: string; cur: string;
   tripId: string; onChange: () => void;
 }) {
@@ -22,6 +22,12 @@ export default function SettleUp({ direct, onDirect, plan, settlements, members,
   const [alt, setAlt] = useState("");          // optional second currency, for paying in local money
   const [altRate, setAltRate] = useState<number | null>(null);
   const [qrFor, setQrFor] = useState<number | null>(null);
+  const [round, setRound] = useState(false);   // round payments to a friendly step, remembered on this phone
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
+  useEffect(() => { try { setRound(localStorage.getItem("roundPay") === "1"); } catch { /* optional */ } }, []);
+  const unit = roundUnit(cur);
+  const full = planIn;
+  const plan = round ? full.map((p) => ({ ...p, cents: roundTo(p.cents, unit) })).filter((p) => p.cents > 0) : full;
 
   useEffect(() => {
     if (alt.length !== 3 || alt === cur) return;
@@ -50,7 +56,7 @@ export default function SettleUp({ direct, onDirect, plan, settlements, members,
       setErr(""); onChange();
     } else if (res.error) setErr(res.error.message); else { setErr(""); onChange(); }
   }
-  if (plan.length === 0 && settlements.length === 0) return null;
+  if (full.length === 0 && settlements.length === 0) return null;
   const mine = plan.filter((p) => p.from === meId || p.to === meId);
 
   return (
@@ -67,6 +73,14 @@ export default function SettleUp({ direct, onDirect, plan, settlements, members,
           </p>
         )}
       </div>
+
+      {full.length > 0 && (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={round} onChange={(e) => { setRound(e.target.checked); try { localStorage.setItem("roundPay", e.target.checked ? "1" : "0"); } catch { /* optional */ } }} />
+          Round payments to the nearest {fmt(unit, cur)}
+        </label>
+      )}
+      {round && full.length > plan.length && <p className="text-xs text-subtle">Leftovers smaller than that are ignored.</p>}
 
       {plan.length > 0 && (
         <div role="radiogroup" aria-label="How to settle" className="flex rounded-xl bg-muted p-1 text-sm">

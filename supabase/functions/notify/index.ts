@@ -51,7 +51,11 @@ Deno.serve(async (req) => {
   const users = ((await db.from("members").select("user_id").eq("trip_id", tripId).is("removed_at", null).eq("is_placeholder", false)).data ?? [])
     .map((m) => m.user_id).filter((u) => u && u !== skipUser);
   if (users.length === 0) return Response.json({ sent: 0 }, { headers: cors });
-  const subs = (await db.from("push_subs").select("endpoint,p256dh,auth").in("user_id", users).eq("off", false)).data ?? [];
+  // each phone can switch off expense or payment pings (migration 0027); before that migration everyone gets everything
+  const want = kind === "expenses" ? "want_expenses" : "want_payments";
+  let got = await db.from("push_subs").select("endpoint,p256dh,auth").in("user_id", users).eq("off", false).eq(want, true);
+  if (got.error) got = await db.from("push_subs").select("endpoint,p256dh,auth").in("user_id", users).eq("off", false);
+  const subs = got.data ?? [];
 
   webpush.setVapidDetails("mailto:noreply@example.com", k.public_key, k.private_key);
   const payload = JSON.stringify({ title: trip?.name ?? "Trip expenses", body: text, url: `/trip/${tripId}` });

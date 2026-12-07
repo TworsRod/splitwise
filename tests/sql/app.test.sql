@@ -151,3 +151,22 @@ select purge_old_trash();
 select t.eq((select count(*)::int from client_errors where message = 'old'), 0, 'old error log rows are purged');
 select t.throws($$set role authenticated; select purge_old_trash()$$, 'permission denied');
 reset role;
+
+-- ===================== notification settings and the storage meter
+reset role;
+insert into push_subs(endpoint, user_id, p256dh, auth) values ('ep-a', :alice::uuid, 'k', 'a'), ('ep-b', :bob::uuid, 'k', 'a');
+select t.as_user(:alice::uuid);
+select t.eq((select expenses from my_push_prefs('ep-a')), true, 'pings are on by default');
+select set_push_prefs('ep-a', false, true);
+select t.eq((select expenses from my_push_prefs('ep-a')), false, 'expense pings can be switched off');
+select t.eq((select payments from my_push_prefs('ep-a')), true, 'payment pings stay on');
+select set_push_prefs('ep-b', false, false);
+select t.eq((select count(*)::int from my_push_prefs('ep-b')), 0, 'you cannot read someone else''s settings');
+reset role;
+select t.eq((select want_expenses from push_subs where endpoint = 'ep-b'), true, 'you cannot change someone else''s settings');
+insert into storage.objects(bucket_id, name, metadata) values ('receipts', 'x/1.jpg', '{"size": 1000}'), ('receipts', 'x/2.jpg', '{"size": 2500}'), ('other', 'y.jpg', '{"size": 99999}');
+select t.as_user(:alice::uuid);
+select t.eq(receipt_storage_bytes(), 3500::bigint, 'storage meter adds up receipt photos only');
+reset role; select t.as_user(:guest::uuid, true);
+select t.throws($$select receipt_storage_bytes()$$, 'Sign in with your email');
+reset role;

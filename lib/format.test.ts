@@ -38,3 +38,11 @@ test("moneyParts splits currency and number, with a real minus", async () => {
   assert.deepEqual(moneyParts(-123456, "SGD"), { cur: "SGD", num: "1,234.56" });
   assert.deepEqual(moneyParts(5000, "JPY"), { cur: "JPY", num: "5,000" });
 });
+
+import { roundTo, roundUnit } from "./format.ts";
+test("payments round to a sensible step per currency", () => {
+  assert.equal(roundTo(1337, roundUnit("SGD")), 1335);
+  assert.equal(roundTo(1338, roundUnit("SGD")), 1340);
+  assert.equal(roundTo(123456, roundUnit("VND")), 123000);
+  assert.equal(roundTo(12, roundUnit("SGD")), 10);
+});

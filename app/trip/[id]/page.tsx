@@ -15,6 +15,8 @@ import { between, settledBefore, toMoney } from "@/lib/expenseView";
 import { coverColour, dateRange } from "@/lib/tripLook";
 import PullToRefresh from "../../PullToRefresh";
 import Notifications from "../../Notifications";
+import Tour from "../../Tour";
+import StorageMeter from "../../StorageMeter";
 import EmailSignIn from "../../EmailSignIn";
 import dynamic from "next/dynamic";
 const Qr = dynamic(() => import("../../Qr"), { loading: () => <div className="skeleton size-48" aria-hidden /> });
@@ -271,6 +273,7 @@ export default function TripPage() {
         </div>
       )}
 
+      {tab === "balances" && <Tour />}
       {(tab === "balances" || tab === "expenses") && (
         <div className="space-y-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">
           {(tab === "balances" || wide) && <div className="space-y-4">
@@ -324,7 +327,7 @@ export default function TripPage() {
 
       {tab === "stats" && (
         <>
-          <Stats expenses={expenses} members={allMembers} cur={cur} budget={trip.budget_cents} />
+          <Stats expenses={expenses} members={allMembers} cur={cur} budget={trip.budget_cents} startOn={trip.start_on} endOn={trip.end_on} />
           {expenses.length === 0 && <section className={`${card} text-center text-sm text-subtle`}>Charts show up once there are expenses.</section>}
         </>
       )}
@@ -368,6 +371,7 @@ export default function TripPage() {
           </section>
           {!anon && !trip.locked_at && <AddPerson tripId={id} onAdded={load} members={members} />}
           {!anon && <Notifications />}
+          {!anon && <StorageMeter />}
           {!anon && <Settings tripId={id} trip={trip} members={members} allMembers={allMembers} expenses={expenses} allRows={allExpenses} settlements={liveSettlements}
             recurring={recurring} meId={meId} onChange={load} />}
           {!anon && <Account />}

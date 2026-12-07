@@ -65,3 +65,7 @@ export async function fetchRateCached(from: string, to: string, date?: string, s
   } catch { /* storage unavailable or unreadable: behave like no cache */ }
   return live ? { rate: live } : null;
 }
+
+/** The step payments are rounded to: 5 cents for dollars/euros, 1,000 for VND and IDR, 100 for KRW, 10 for other whole-number currencies. */
+export const roundUnit = (cur: string) => ({ VND: 1000, IDR: 1000, KRW: 100 } as Record<string, number>)[cur] ?? (digits(cur) === 0 ? 10 : digits(cur) === 3 ? 50 : 5);
+export const roundTo = (minor: number, unit: number) => Math.round(minor / unit) * unit;

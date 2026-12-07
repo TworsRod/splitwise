@@ -11,6 +11,7 @@ import Money from "./Money";
 import { coverColour } from "@/lib/tripLook";
 import Sheet from "./Sheet";
 import Hint from "./Hint";
+import Tour from "./Tour";
 import ErrorCard from "./ErrorCard";
 import { getLast, isLaunch, resumeTarget, setLast } from "@/lib/lastTrip";
 import dynamic from "next/dynamic";
@@ -126,6 +127,7 @@ export default function Home() {
       </div>
       {!ready && <Account />}
       {accountOpen && <Sheet title="Account" onClose={() => setAccountOpen(false)} tall><Account /></Sheet>}
+      {ready && <Tour />}
       {active.length > 0 && <Hint id="pull">Pull down to refresh. The app reopens on your last trip.</Hint>}
       {active.length > 0 && (
         <ul className="space-y-2">

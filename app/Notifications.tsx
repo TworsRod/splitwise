@@ -8,11 +8,19 @@ const b64 = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/
 export default function Notifications() {
   const [state, setState] = useState<"checking" | "unsupported" | "off" | "on">("checking");
   const [msg, setMsg] = useState("");
+  const [prefs, setPrefs] = useState<{ expenses: boolean; payments: boolean } | null>(null); // null until loaded, or when the database doesn't have the setting yet
+  const [endpoint, setEndpoint] = useState("");
 
   useEffect(() => {
     const ok = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
     if (!ok) { setState("unsupported"); return; } // eslint-disable-line react-hooks/set-state-in-effect -- browser feature check
-    navigator.serviceWorker.ready.then((r) => r.pushManager.getSubscription()).then((s) => setState(s ? "on" : "off")).catch(() => setState("off"));
+    navigator.serviceWorker.ready.then((r) => r.pushManager.getSubscription()).then(async (s) => {
+      setState(s ? "on" : "off");
+      if (!s) return;
+      setEndpoint(s.endpoint);
+      const { data } = await supabase.rpc("my_push_prefs", { p_endpoint: s.endpoint });
+      if (data?.[0]) setPrefs(data[0]);
+    }).catch(() => setState("off"));
   }, []);
 
   if (state === "checking") return null;
@@ -29,13 +37,21 @@ export default function Notifications() {
       const j = sub.toJSON();
       const { error } = await supabase.rpc("save_push_sub", { p_endpoint: j.endpoint, p_p256dh: j.keys?.p256dh, p_auth: j.keys?.auth });
       if (error) throw error;
+      setEndpoint(j.endpoint!);
+      setPrefs({ expenses: true, payments: true });
       setState("on");
     } catch (e) { setMsg(`Couldn't turn on notifications: ${(e as Error).message}`); }
   }
   async function turnOff() {
     const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
     if (sub) { await supabase.rpc("stop_push_sub", { p_endpoint: sub.endpoint }); await sub.unsubscribe(); }
-    setState("off");
+    setState("off"); setPrefs(null);
+  }
+  async function change(next: { expenses: boolean; payments: boolean }) {
+    const before = prefs;
+    setPrefs(next);
+    const { error } = await supabase.rpc("set_push_prefs", { p_endpoint: endpoint, p_expenses: next.expenses, p_payments: next.payments });
+    if (error) { setPrefs(before); setMsg(`Couldn't save that: ${error.message}`); } else setMsg("");
   }
 
   return (
@@ -43,6 +59,13 @@ export default function Notifications() {
       <button className="w-full rounded-xl border p-2" onClick={state === "on" ? turnOff : turnOn}>
         {state === "on" ? "Notifications on (tap to turn off)" : "Notify me when friends add expenses"}
       </button>
+      {state === "on" && prefs && (
+        <fieldset className="space-y-1 rounded-xl border p-2">
+          <legend className="px-1 text-subtle">Tell me about</legend>
+          <label className="flex min-h-[44px] items-center gap-2"><input type="checkbox" checked={prefs.expenses} onChange={(e) => change({ ...prefs, expenses: e.target.checked })} />New expenses</label>
+          <label className="flex min-h-[44px] items-center gap-2"><input type="checkbox" checked={prefs.payments} onChange={(e) => change({ ...prefs, payments: e.target.checked })} />Payments</label>
+        </fieldset>
+      )}
       {msg && <p role="alert" className="text-negative">{msg}</p>}
     </div>
   );

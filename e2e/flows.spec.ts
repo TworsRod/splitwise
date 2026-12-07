@@ -522,6 +522,44 @@ test("by item with service charge and GST: each person pays their dish plus thei
   expect(fake.tables.expenses[0].amount_cents).toBe(2614);
 });
 
+test("a quick tour shows once, payments can be rounded, and Insights shows per-day figures", async ({ browser }) => {
+  const fake = newFake();
+  const rod = await person(browser, fake, "u-rod");
+  await rod.goto("/");
+  await rod.getByRole("button", { name: "New trip" }).click();
+  await rod.getByLabel("Trip name").fill("Bali");
+  await rod.getByLabel("Your name").fill("Rod");
+  await rod.getByRole("button", { name: "Create trip" }).click();
+  await expect(rod.getByRole("heading", { name: /Bali/ })).toBeVisible();
+  await expect(rod.getByRole("region", { name: "Quick tour" })).toBeVisible();
+  await rod.getByRole("button", { name: "Skip" }).click();
+  await expect(rod.getByRole("region", { name: "Quick tour" })).toBeHidden();
+  await rod.reload();
+  await expect(rod.getByRole("heading", { name: /Bali/ })).toBeVisible();
+  await expect(rod.getByRole("region", { name: "Quick tour" })).toBeHidden(); // never comes back
+
+  const tid = fake.tables.trips[0].id;
+  fake.tables.members.push({ id: "m-ana", trip_id: tid, user_id: "u-ana", name: "Ana", is_placeholder: false, created_at: new Date().toISOString(), removed_at: null, paynow: null });
+  await rod.reload();
+  await rod.getByRole("button", { name: "Add expense" }).click();
+  await rod.getByLabel("What for?").fill("Lunch");
+  await rod.getByLabel("Amount", { exact: true }).fill("26.77");
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: /^Save / }).click();
+  await expect.poll(() => fake.tables.expenses.length).toBe(1);
+
+  await expect(rod.getByText(/13\.38|13\.39/).first()).toBeVisible();
+  await rod.getByLabel(/Round payments to the nearest/).check();
+  await expect(rod.getByText("SGD 13.40").first()).toBeAttached(); // the payment in the list is now 13.40
+  await rod.reload();
+  await expect(rod.getByLabel(/Round payments to the nearest/)).toBeChecked(); // remembered on this phone
+
+  await rod.getByRole("button", { name: "Insights", exact: true }).click();
+  await expect(rod.getByRole("heading", { name: "Per day" })).toBeVisible();
+  await expect(rod.getByText(/a day/).first()).toBeVisible();
+});
+
 test("Horn Hop opens from More, starts on tap and ends with a score", async ({ browser }) => {
   const fake = newFake();
   const rod = await person(browser, fake, "u-rod");
