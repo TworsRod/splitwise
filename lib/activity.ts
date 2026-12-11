@@ -1,11 +1,11 @@
 // The Activity list: who added, edited, removed, paid and commented, newest first.
 export type Ev = { at: string; text: string; mine: boolean };
 type Exp = { id: string; root_id: string | null; created_at: string; created_by: string; deleted_at: string | null; description: string };
-type Pay = { from_member: string; to_member: string; cents: number; created_at: string };
+type Pay = { from_member: string; to_member: string; cents: number; created_at: string; client_ref?: string | null };
 type Com = { member_id: string; body: string; created_at: string };
 
 export function buildEvents(o: {
-  expenses: Exp[]; settlements: Pay[]; comments: Com[]; meId: string; myUid: string;
+  expenses: Exp[]; settlements: Pay[]; comments: Com[]; meId: string; myUid: string; myPayRefs?: string[]; // payments this phone recorded, whoever paid
   byUid: (uid: string) => string; byMember: (id: string) => string; money: (cents: number) => string;
 }): Ev[] {
   const families = new Map<string, Exp[]>(); // versions of each expense, oldest first
@@ -19,7 +19,7 @@ export function buildEvents(o: {
         return next ? { at: x.deleted_at, text: `${o.byUid(next.created_by)} edited "${x.description}"`, mine: next.created_by === o.myUid } : { at: x.deleted_at, text: `"${x.description}" was removed`, mine: false };
       })()] : []),
     ]),
-    ...o.settlements.map((s): Ev => ({ at: s.created_at, text: `${o.byMember(s.from_member)} paid ${o.byMember(s.to_member)} ${o.money(s.cents)}`, mine: s.from_member === o.meId })),
+    ...o.settlements.map((s): Ev => ({ at: s.created_at, text: `${o.byMember(s.from_member)} paid ${o.byMember(s.to_member)} ${o.money(s.cents)}`, mine: s.from_member === o.meId || !!s.client_ref && !!o.myPayRefs?.includes(s.client_ref) })),
     ...o.comments.map((c): Ev => ({ at: c.created_at, text: `${o.byMember(c.member_id)} commented: "${c.body}"`, mine: c.member_id === o.meId })),
   ].sort((a, b) => b.at.localeCompare(a.at));
 }
