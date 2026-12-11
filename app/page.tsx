@@ -163,7 +163,7 @@ export default function Home() {
           </ul>
         </details>
       )}
-      {ready ? <QuickSplit /> : <p className="rounded-xl bg-notice p-3 text-sm text-notice-fg">Sign in with your email above to start a trip or log expenses. Joining a friend&apos;s trip works the same way.</p>}
+      {ready ? <QuickSplit /> : <p className="rounded-xl bg-notice p-3 text-sm text-notice-fg">You&apos;re not signed in with your email, so your trips aren&apos;t showing. Sign in above with the email you used before to see them, or to start a trip. Joining a friend&apos;s trip works the same way.</p>}
       {loadErr && <ErrorCard title="Can't load your trips" hint={loadErr} onRetry={() => location.reload()} />}
       {ready && (
         <>
