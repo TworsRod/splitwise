@@ -22,3 +22,10 @@ test("adds, edits, removals, payments and comments all show, newest first", () =
   assert.ok(ev.some((e) => e.text === '"Taxi" was removed'));
   assert.deepEqual(ev.map((e) => e.at), [...ev.map((e) => e.at)].sort().reverse());
 });
+
+test("a payment this phone recorded is mine even when the other person paid", () => {
+  const pay = { from_member: "m2", to_member: "m1", cents: 500, created_at: "2026-01-05T10:00:00Z", client_ref: "r1" };
+  const mineOf = (refs: string[]) => buildEvents({ ...base, expenses: [], comments: [], settlements: [pay], myPayRefs: refs })[0].mine;
+  assert.equal(mineOf(["r1"]), true);
+  assert.equal(mineOf([]), false);
+});

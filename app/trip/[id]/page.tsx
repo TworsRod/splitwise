@@ -232,7 +232,7 @@ export default function TripPage() {
   const nameOf = (mid: string) => allMembers.find((m) => m.id === mid)?.name ?? "?";
   const whoUid = (uid: string) => allMembers.find((m) => m.user_id === uid)?.name ?? "Someone";
 
-  const events = buildEvents({ expenses: allExpenses, settlements, comments, meId, myUid, byUid: whoUid, byMember: nameOf, money: (c) => fmt(c, cur) });
+  const events = buildEvents({ expenses: allExpenses, settlements, comments, meId, myUid, myPayRefs: (() => { try { return JSON.parse(localStorage.getItem(`mine:${id}`) ?? "[]"); } catch { return []; } })(), byUid: whoUid, byMember: nameOf, money: (c) => fmt(c, cur) });
   const fresh = seenAt ? events.filter((e) => !e.mine && e.at > seenAt) : [];
 
   const cutoff = settledBefore(plan.length, expenses.length, liveSettlements.map((s) => s.created_at));
@@ -273,7 +273,7 @@ export default function TripPage() {
         </div>
       )}
 
-      {tab === "balances" && <Tour />}
+      {tab === "balances" && <Tour from={1} />}
       {(tab === "balances" || tab === "expenses") && (
         <div className="space-y-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">
           {(tab === "balances" || wide) && <div className="space-y-4">

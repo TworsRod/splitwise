@@ -49,6 +49,7 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
   // Mark paid works without a signal: the payment waits on this phone, counts straight away, and is sent when you're back online.
   async function pay(from: string, to: string, cents: number) {
     const ref = crypto.randomUUID();
+    try { const k = `mine:${tripId}`; localStorage.setItem(k, JSON.stringify([...JSON.parse(localStorage.getItem(k) ?? "[]"), ref].slice(-50))); } catch { /* optional */ }
     let res: { error: { message: string } | null };
     try { res = await supabase.rpc("record_settlement", { p_trip: tripId, p_from: from, p_to: to, p_cents: cents, p_ref: ref }); } catch (x) { res = { error: { message: (x as Error).message } }; }
     if (res.error && isNetworkError(res.error.message)) {

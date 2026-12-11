@@ -8,7 +8,7 @@ export type ExpenseRow = {
   expense_shares: { member_id: string; cents: number }[];
   expense_payers?: { member_id: string; cents: number }[]; // only when several people paid
 };
-export type SettlementRow = { id: string; from_member: string; to_member: string; cents: number; created_at: string; undone_at: string | null };
+export type SettlementRow = { id: string; from_member: string; to_member: string; cents: number; created_at: string; undone_at: string | null; client_ref?: string | null };
 export type CommentRow = { id: string; root_id: string; member_id: string; body: string; created_at: string; removed_at: string | null };
 export type RecurringRow = { id: string; description: string; frequency: string; next_on: string; ends_on: string | null; stopped_at: string | null; amount_cents: number; currency: string };
 export type Trip = { name: string; currency: string; invite_code: string; archived_at: string | null; budget_cents: number | null; local_currency: string | null; locked_at: string | null; start_on: string | null; end_on: string | null; emoji: string | null; hue: number | null; custom_categories?: { k: string; l: string }[] };

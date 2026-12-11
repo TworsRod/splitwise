@@ -8,10 +8,10 @@ const STEPS = [
 ];
 
 // Three short cards for someone new. It shows once, only in the first couple of visits, and never comes back after Skip or Got it.
-export default function Tour() {
+export default function Tour({ from = 0 }: { from?: number }) { // from: inside a trip, "start a trip" is already done
   const [step, setStep] = useState<number | null>(null);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
-  useEffect(() => { try { setStep(!localStorage.getItem("tour:done") && Number(localStorage.getItem("opens") ?? 0) < 3 ? 0 : null); } catch { /* private mode: no tour */ } }, []);
+  useEffect(() => { try { setStep(!localStorage.getItem("tour:done") && Number(localStorage.getItem("opens") ?? 0) < 3 ? from : null); } catch { /* private mode: no tour */ } }, [from]);
   if (step === null) return null;
   const done = () => { setStep(null); try { localStorage.setItem("tour:done", "1"); } catch { /* optional */ } };
   const last = step === STEPS.length - 1;
