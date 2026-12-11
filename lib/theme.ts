@@ -1,6 +1,6 @@
 // Light / Dark / Auto. Auto leaves the choice to the phone; the other two set data-theme on <html>.
 export type Theme = "auto" | "light" | "dark";
-const COLOURS = { light: "#f1f4f6", dark: "#0a1016" };
+const COLOURS = { light: "#f1f4f6", dark: "#060a08" };
 
 export const getTheme = (): Theme => {
   try { const t = localStorage.getItem("theme"); return t === "light" || t === "dark" ? t : "auto"; } catch { return "auto"; }
