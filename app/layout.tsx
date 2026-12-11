@@ -1,13 +1,14 @@
 import type { Metadata, Viewport } from "next";
-import { Figtree } from "next/font/google";
+import { Outfit, DM_Sans } from "next/font/google";
 import "./globals.css";
 import RegisterSW from "./RegisterSW";
 import Haptics from "./Haptics";
 import ErrorReporter from "./ErrorReporter";
 import { THEME_BOOT } from "@/lib/theme";
 
-// Figtree: round and friendly, with numerals that read clearly at a glance
-const figtree = Figtree({ variable: "--font-figtree", subsets: ["latin"] });
+// Outfit for headings and big figures, DM Sans for everything else (both easy to read at a glance)
+const outfit = Outfit({ variable: "--font-outfit", subsets: ["latin"] });
+const dmSans = DM_Sans({ variable: "--font-dm-sans", subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "Splitwise",
@@ -15,14 +16,14 @@ export const metadata: Metadata = {
   description: "Split holiday costs with friends",
 };
 
-export const viewport: Viewport = { themeColor: [{ color: "#f1f4f6", media: "(prefers-color-scheme: light)" }, { color: "#0a1016", media: "(prefers-color-scheme: dark)" }], width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { themeColor: [{ color: "#f1f4f6", media: "(prefers-color-scheme: light)" }, { color: "#060a08", media: "(prefers-color-scheme: dark)" }], width: "device-width", initialScale: 1 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${figtree.variable} h-full antialiased`}
+      className={`${outfit.variable} ${dmSans.variable} h-full antialiased`}
     >
       <head><script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} /></head>
       <body className="min-h-full flex flex-col">{children}<RegisterSW /><Haptics /><ErrorReporter /></body>
