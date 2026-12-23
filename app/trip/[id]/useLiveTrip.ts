@@ -29,12 +29,14 @@ export function useLiveTrip(id: string, reload: () => void, set: {
       } catch { reload(); }
     };
     const refresh = (name: string) => { changed.add(name); clearTimeout(timer); timer = setTimeout(run, 250); };
-    const ch = supabase.channel(`trip-${id}`);
+    // a fresh name each time: reusing one that is still closing would get no updates
+    const ch = supabase.channel(`trip-${id}-${Math.random().toString(36).slice(2)}`);
     for (const [table, filter] of [["expenses", `trip_id=eq.${id}`], ["settlements", `trip_id=eq.${id}`], ["members", `trip_id=eq.${id}`],
       ["expense_comments", `trip_id=eq.${id}`], ["trips", `id=eq.${id}`]] as const) {
       ch.on("postgres_changes", { event: "*", schema: "public", table, filter }, () => refresh(table));
     }
-    ch.subscribe();
+    let joined = false; // after a dropped connection, fetch everything: changes made meanwhile were never sent
+    ch.subscribe((status) => { if (status !== "SUBSCRIBED") return; if (joined) reload(); joined = true; });
     return () => { clearTimeout(timer); supabase.removeChannel(ch); };
   }, [id, reload, setAllExpenses, setSettlements, setComments]);
 }

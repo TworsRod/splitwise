@@ -76,16 +76,27 @@ export default function Home() {
   // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
   useEffect(() => { try { const c = JSON.parse(localStorage.getItem("homeTrips") ?? "null"); if (Array.isArray(c) && (getLast() ?? "home") === "home") setTrips(c); } catch { /* optional */ } }, []);
   useEffect(() => {
+    // on a fresh launch (or from a Home Screen shortcut) go straight back to the last trip
+    const resume = (list: Trip[]) => {
+      const go = new URLSearchParams(location.search).get("go"); // from a Home Screen shortcut: "add" or "settle"
+      const target = isLaunch() || go ? resumeTarget(getLast(), list) : null;
+      if (target) router.replace(go ? `${target}?go=${go}` : target);
+      return !!target;
+    };
     ensureSignedIn()
       .then(() => supabase.from("trips").select("id,name,currency,archived_at,emoji,hue").order("created_at", { ascending: false }))
       .then((r) => {
+        if (r.error) throw new Error(r.error.message);
         const list = r.data ?? [];
-        const go = new URLSearchParams(location.search).get("go"); // from a Home Screen shortcut: "add" or "settle"
-        const target = isLaunch() || go ? resumeTarget(getLast(), list) : null; // only when the app is freshly opened
-        if (target) return router.replace(go ? `${target}?go=${go}` : target);
+        if (resume(list)) return;
         setLast("home"); setTrips(list); try { localStorage.setItem("homeTrips", JSON.stringify(list)); } catch { /* optional */ }
       })
-      .catch((e) => setLoadErr(e.message));
+      .catch((e) => { // no signal or a server hiccup: keep last time's list, don't replace it with nothing
+        let list: Trip[] = [];
+        try { list = JSON.parse(localStorage.getItem("homeTrips") ?? "[]"); } catch { /* unreadable copy */ }
+        if (resume(list)) return;
+        setTrips(list); setLoadErr(e.message);
+      });
     // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
     setMe(localStorage.getItem("myName") ?? "");
   }, [router]);
@@ -147,7 +158,7 @@ export default function Home() {
           ))}
         </ul>
       )}
-      {ready && active.length === 0 && trips.length === 0 && (
+      {ready && active.length === 0 && trips.length === 0 && !loadErr && (
         <div className="rounded-2xl bg-surface p-6 text-center shadow-sm">
           <p className="text-lg font-semibold">No trips yet</p>
           <p className="mt-1 text-sm text-subtle">Start one, then share the invite link with your friends. Or open a link a friend sent you.</p>
@@ -163,7 +174,7 @@ export default function Home() {
           </ul>
         </details>
       )}
-      {ready ? <QuickSplit /> : <p className="rounded-xl bg-notice p-3 text-sm text-notice-fg">You&apos;re not signed in with your email, so your trips aren&apos;t showing. Sign in above with the email you used before to see them, or to start a trip. Joining a friend&apos;s trip works the same way.</p>}
+      {ready ? <QuickSplit /> : loadErr ? null : <p className="rounded-xl bg-notice p-3 text-sm text-notice-fg">You&apos;re not signed in with your email, so your trips aren&apos;t showing. Sign in above with the email you used before to see them, or to start a trip. Joining a friend&apos;s trip works the same way.</p>}
       {loadErr && <ErrorCard title="Can't load your trips" hint={loadErr} onRetry={() => location.reload()} />}
       {ready && (
         <>

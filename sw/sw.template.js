@@ -23,7 +23,7 @@ self.addEventListener("fetch", (e) => {
     e.respondWith((async () => {
       try {
         const file = (await req.formData()).get("receipt");
-        if (file && file.size) await (await caches.open(SHARED)).put("/r", new Response(file, { headers: { "content-type": file.type || "image/jpeg" } }));
+        if (file && file.size) await (await caches.open(SHARED)).put("/r", new Response(file, { headers: { "content-type": file.type || "image/jpeg", "x-shared-at": String(Date.now()) } }));
       } catch { /* nothing usable was shared: just open the app */ }
       return Response.redirect("/?go=add", 303);
     })());
@@ -33,7 +33,7 @@ self.addEventListener("fetch", (e) => {
 
   if (req.mode === "navigate") {
     // pages: fresh when online, last seen copy when not (trip pages all share one shell, so any cached trip page opens any trip)
-    e.respondWith(fetch(req).then((res) => { const c = res.clone(); caches.open(CACHE).then((x) => x.put(req, c)); return res; })
+    e.respondWith(fetch(req).then((res) => { if (res.ok) { const c = res.clone(); caches.open(CACHE).then((x) => x.put(req, c)); } return res; }) // never save an error page over a good one
       .catch(async () => (await caches.match(req, { ignoreVary: true })) || (await caches.match("/", { ignoreVary: true })) || Response.error()));
     return;
   }

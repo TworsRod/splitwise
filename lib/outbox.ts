@@ -22,21 +22,34 @@ export function isNetworkError(message: string | undefined) {
   return !!message && /failed to fetch|network|load failed|fetch failed|offline/i.test(message);
 }
 
-// Sends the queue in order. Stops at the first network failure (keep the rest for later);
+type Flushed = { sent: number; rejected: string[]; offline: boolean; needsSignIn?: boolean };
+type Send = (p: Pending) => Promise<{ error: { message: string } | null; status?: number }>;
+const flushing = new Map<string, Promise<Flushed>>();
+
+// Sends the queue in order. Stops when the server can't be reached or is in trouble (keep the rest for later);
 // an item the server rejects for another reason is dropped and reported, so it can't block the queue.
-export async function flushOutbox(
-  store: Store, tripId: string,
-  send: (p: Pending) => Promise<{ error: { message: string } | null }>,
-): Promise<{ sent: number; rejected: string[]; offline: boolean; needsSignIn?: boolean }> {
+// One send at a time per trip: two refreshes at once would otherwise send the same waiting item twice.
+export function flushOutbox(store: Store, tripId: string, send: Send): Promise<Flushed> {
+  let run = flushing.get(tripId);
+  if (!run) { run = flush(store, tripId, send).finally(() => flushing.delete(tripId)); flushing.set(tripId, run); }
+  return run;
+}
+
+async function flush(store: Store, tripId: string, send: Send): Promise<Flushed> {
   let sent = 0; const rejected: string[] = [];
-  for (const p of loadOutbox(store, tripId)) {
+  const tried = new Set<string>();
+  // re-read every time: something may have been added or discarded while the last one was sending
+  for (let p; (p = loadOutbox(store, tripId).find((x) => !tried.has(x.ref))); ) {
+    tried.add(p.ref);
     let res;
     try { res = await send(p); } catch { return { sent, rejected, offline: true }; }
-    if (res.error && isNetworkError(res.error.message)) return { sent, rejected, offline: true };
+    const status = res.status ?? 400;
+    if (res.error && (isNetworkError(res.error.message) || [0, 401, 408, 429].includes(status) || status >= 500)) return { sent, rejected, offline: true };
     // not signed in with an email: keep everything, nothing is lost
     if (res.error && /sign in with your email/i.test(res.error.message)) return { sent, rejected, offline: false, needsSignIn: true };
     removeFromOutbox(store, tripId, p.ref);
-    if (res.error) rejected.push(`${String(p.args.p_description)}: ${res.error.message}`); else sent++;
+    // a duplicate of our own ref means it was already saved
+    if (res.error && !/duplicate key.*client_ref/i.test(res.error.message)) rejected.push(`${String(p.args.p_description)}: ${res.error.message}`); else sent++;
   }
   return { sent, rejected, offline: false };
 }

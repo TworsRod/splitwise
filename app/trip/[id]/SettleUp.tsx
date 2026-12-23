@@ -15,7 +15,7 @@ import type { Member, SettlementRow } from "@/lib/types";
 // fewest possible payments clear it. It recalculates whenever anything changes, for everyone.
 export default function SettleUp({ direct, onDirect, plan: planIn, settlements, members, meId, cur, tripId, onChange }: {
   direct: boolean; onDirect: (v: boolean) => void; plan: Settlement[]; settlements: SettlementRow[]; members: Member[]; meId: string; cur: string;
-  tripId: string; onChange: () => void;
+  tripId: string; onChange: () => unknown;
 }) {
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? "?";
   const [err, setErr] = useState("");
@@ -30,6 +30,8 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
   const plan = round ? full.map((p) => ({ ...p, cents: roundTo(p.cents, unit) })).filter((p) => p.cents > 0) : full;
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- never show the last currency's rate under this one's name
+    setAltRate(null);
     if (alt.length !== 3 || alt === cur) return;
     let live = true;
     fetchRate(cur, alt).then((r) => live && setAltRate(r));
@@ -47,6 +49,7 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
   }
 
   // Mark paid works without a signal: the payment waits on this phone, counts straight away, and is sent when you're back online.
+  // resolves once the list has reloaded, so the button can't be tapped twice for the same debt on a slow connection
   async function pay(from: string, to: string, cents: number) {
     const ref = crypto.randomUUID();
     try { const k = `mine:${tripId}`; localStorage.setItem(k, JSON.stringify([...JSON.parse(localStorage.getItem(k) ?? "[]"), ref].slice(-50))); } catch { /* optional */ }
@@ -54,8 +57,8 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
     try { res = await supabase.rpc("record_settlement", { p_trip: tripId, p_from: from, p_to: to, p_cents: cents, p_ref: ref }); } catch (x) { res = { error: { message: (x as Error).message } }; }
     if (res.error && isNetworkError(res.error.message)) {
       addToOutbox(localStorage, { ref, tripId, queuedAt: new Date().toISOString(), op: "settle", args: { p_trip: tripId, p_from: from, p_to: to, p_cents: cents, p_description: `${name(from)} paid ${name(to)}` } });
-      setErr(""); onChange();
-    } else if (res.error) setErr(res.error.message); else { setErr(""); onChange(); }
+      setErr(""); await onChange();
+    } else if (res.error) setErr(res.error.message); else { setErr(""); await onChange(); }
   }
   if (full.length === 0 && settlements.length === 0) return null;
   const mine = plan.filter((p) => p.from === meId || p.to === meId);
@@ -65,7 +68,7 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
       <div>
         <h2 className="text-xl font-bold">Settle up</h2>
         {plan.length === 0 ? (
-          <p className="text-sm text-positive">Everyone&apos;s square.</p>
+          <p className="text-sm text-positive">{full.length ? "Only small leftovers are left (untick rounding to see them)." : <>Everyone&apos;s square.</>}</p>
         ) : (
           <p className="text-sm text-subtle">
             {direct
@@ -120,8 +123,8 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
         <details open={mine.length === 0} className="text-sm">
           <summary className="cursor-pointer">All payments ({plan.length})</summary>
           <ul className="mt-2 space-y-1">
-            {plan.map((p, i) => (
-              <li key={i} className="flex items-center justify-between gap-2">
+            {plan.map((p) => (
+              <li key={`${p.from}>${p.to}`} className="flex items-center justify-between gap-2">
                 <span>{name(p.from)} → {name(p.to)} <b>{fmt(p.cents, cur)}</b>{approx(p.cents)}</span>
                 {canAct(p.from, p.to) && <MarkPaid p={p} cur={cur} onPay={(cents) => pay(p.from, p.to, cents)} />}
               </li>
@@ -158,15 +161,21 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
   );
 }
 
-function MarkPaid({ p, cur, onPay }: { p: Settlement; cur: string; onPay: (cents: number) => void }) {
+function MarkPaid({ p, cur, onPay }: { p: Settlement; cur: string; onPay: (cents: number) => Promise<void> }) {
   const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [amt, setAmt] = useState(String(p.cents / 10 ** digits(cur)));
-  if (!open) return <button className="shrink-0 rounded-xl border px-3 py-1.5" onClick={() => setOpen(true)}>Mark paid</button>;
+  // fill the amount in when the box opens, not when the row first appears, so it is always this payment's current amount
+  if (saving) return <span role="status" className="shrink-0 px-3 py-1.5 text-subtle">Saving…</span>;
+  if (!open) return <button className="shrink-0 rounded-xl border px-3 py-1.5" onClick={() => { setAmt(String(p.cents / 10 ** digits(cur))); setOpen(true); }}>Mark paid</button>;
   return (
-    <form className="flex shrink-0 items-center gap-1" onSubmit={(e) => {
+    <form className="flex shrink-0 items-center gap-1" onSubmit={async (e) => {
       e.preventDefault();
       const c = toMinor(amt, cur);
-      if (c) { onPay(c); setOpen(false); }
+      if (!c) return;
+      setOpen(false); setSaving(true);
+      await onPay(c);
+      setSaving(false);
     }}>
       <input className="w-20 rounded-xl border p-1" inputMode="decimal" aria-label="Amount paid" value={amt} onChange={(e) => setAmt(e.target.value)} />
       <button data-haptic="strong" className="rounded-xl bg-primary px-2 py-1 text-on-primary">OK</button>
@@ -200,7 +209,7 @@ function PaymentRow({ s, cur, text, canEdit, onSave, onUndo }: {
       <span>{text} {fmt(s.cents, cur)}</span>
       {canEdit && (
         <span className="flex gap-2">
-          <button className="underline" onClick={() => setEdit(true)}>Edit</button>
+          <button className="underline" onClick={() => { setAmt(String(s.cents / 10 ** digits(cur))); setEdit(true); }}>Edit</button>
           <button className="underline" onClick={onUndo}>Undo</button>
         </span>
       )}

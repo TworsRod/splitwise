@@ -23,6 +23,20 @@ test("a server rejection is dropped and reported, the rest still go", async () =
   const r = await flushOutbox(s, "t", async (p) => ({ error: p.ref === "1" ? { message: "not a member" } : null }));
   assert.equal(r.sent, 1); assert.equal(r.rejected.length, 1); assert.equal(loadOutbox(s, "t").length, 0);
 });
+test("a server that is down or busy keeps the item; an already-saved one counts as sent", async () => {
+  const s = fake(); addToOutbox(s, item("1"));
+  for (const status of [0, 429, 503]) await flushOutbox(s, "t", async () => ({ error: { message: "Service Unavailable" }, status }));
+  assert.equal(loadOutbox(s, "t").length, 1);
+  const r = await flushOutbox(s, "t", async () => ({ error: { message: 'duplicate key value violates unique constraint "expenses_client_ref_idx"' }, status: 409 }));
+  assert.equal(r.rejected.length, 0); assert.equal(loadOutbox(s, "t").length, 0);
+});
+test("two flushes at once send each item once, and pick up one added meanwhile", async () => {
+  const s = fake(); addToOutbox(s, item("1"));
+  const seen: string[] = [];
+  const send = async (p: Pending) => { seen.push(p.ref); if (p.ref === "1") addToOutbox(s, item("2")); await new Promise((r) => setTimeout(r, 5)); return { error: null }; };
+  await Promise.all([flushOutbox(s, "t", send), flushOutbox(s, "t", send)]);
+  assert.deepEqual(seen, ["1", "2"]);
+});
 test("error detection and pending rows", () => {
   assert.ok(isNetworkError("TypeError: Failed to fetch")); assert.ok(!isNetworkError("Not a member"));
   const e = pendingToExpense(item("9")); assert.equal(e.id, "pending:9"); assert.equal(e.expense_shares.length, 2);

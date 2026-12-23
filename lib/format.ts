@@ -23,9 +23,16 @@ export function moneyParts(minor: number, cur: string, signed = false): { cur: s
   return { cur, num: (signed && minor < 0 ? "\u2212" : "") + num };
 }
 
+/** "1,234.50" -> 1234.5. A comma followed by one or two digits is a decimal comma ("12,50", "1.000,50"), as some phone keypads type it. */
+export function parseAmount(text: string): number {
+  const t = text.trim();
+  const n = /^(\d+|\d{1,3}(\.\d{3})+),\d{1,2}$/.test(t) ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "");
+  return n ? Number(n) : NaN;
+}
+
 /** "12.5" -> 1250 (null if not a positive amount) */
 export function toMinor(text: string, cur: string): number | null {
-  const n = Number(text.replace(/,/g, ""));
+  const n = parseAmount(text);
   if (!Number.isFinite(n) || n <= 0) return null;
   return Math.round(n * 10 ** digits(cur));
 }

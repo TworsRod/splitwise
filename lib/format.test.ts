@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { rateSources } from "./format.ts";
+import { rateSources, toMinor } from "./format.ts";
 
 test("rate sources: today's rate uses 'latest', past dates are pinned, and VND is looked up outside Frankfurter first", () => {
   const today = "2026-12-02";
@@ -81,4 +81,12 @@ test("the push function uses the same currency table", async () => {
   for (const c of none) assert.equal(digits(c), 0, c);
   for (const c of three) assert.equal(digits(c), 3, c);
   assert.equal(none.length + three.length, 24);
+});
+
+test("amounts typed with a decimal comma are not read as thousands", () => {
+  assert.equal(toMinor("12,50", "SGD"), 1250);
+  assert.equal(toMinor("1.000,50", "EUR"), 100050);
+  assert.equal(toMinor("1,000", "SGD"), 100000);
+  assert.equal(toMinor("1,234.5", "SGD"), 123450);
+  assert.equal(toMinor("", "SGD"), null);
 });

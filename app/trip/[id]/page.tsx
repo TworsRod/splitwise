@@ -10,7 +10,7 @@ import ErrorCard from "../../ErrorCard";
 import { flushOutbox, hiddenByQueue, isNetworkError, loadOutbox, pendingToExpense, type Pending } from "@/lib/outbox";
 import type { CommentRow, ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
 import Account from "../../Account";
-import { setLast } from "@/lib/lastTrip";
+import { isLaunch, setLast } from "@/lib/lastTrip";
 import { between, settledBefore, toMoney } from "@/lib/expenseView";
 import { coverColour, dateRange } from "@/lib/tripLook";
 import PullToRefresh from "../../PullToRefresh";
@@ -40,6 +40,8 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "activity", label: "Activity", icon: "M3 12h4l3-8 4 16 3-8h4" },
   { id: "more", label: "More", icon: "M5 12h.01M12 12h.01M19 12h.01" },
 ];
+
+const GONE = "Trip not found, or you're no longer part of it.";
 
 function AddPerson({ tripId, members, onAdded }: { tripId: string; members: Member[]; onAdded: () => void }) {
   const [name, setName] = useState("");
@@ -114,14 +116,17 @@ export default function TripPage() {
     setAllExpenses(d.expenses); setSettlements(d.settlements); setComments(d.comments); setRecurring(d.recurring);
   }, [id]);
 
+  const seq = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++seq.current; // a slower, older refresh must not overwrite a newer one
     try {
       const user = await ensureSignedIn();
       setAnon(!!user.is_anonymous || !user.email);
       // expenses added offline go up first, so the list we load next already includes them
       const flushed = user.is_anonymous ? { rejected: [] as string[], needsSignIn: loadOutbox(localStorage, id).length > 0 }
         : await flushOutbox(localStorage, id, async (p) => p.op === "delete" ? supabase.rpc("delete_expense", { p_id: p.args.p_id })
-          : p.op === "settle" ? supabase.rpc("record_settlement", { ...p.args, p_ref: p.ref })
+          // the waiting payment also carries a description, which record_settlement doesn't take
+          : p.op === "settle" ? supabase.rpc("record_settlement", { p_trip: p.args.p_trip, p_from: p.args.p_from, p_to: p.args.p_to, p_cents: p.args.p_cents, p_ref: p.ref })
           : supabase.rpc("save_expense_v4", { ...p.args, p_ref: p.ref }));
       if (flushed.needsSignIn) setNotice("Some expenses are waiting on this phone. Sign in with your email below and they'll be sent.");
       if (flushed.rejected.length) setNotice(`Couldn't save: ${flushed.rejected.join("; ")}`);
@@ -129,9 +134,11 @@ export default function TripPage() {
       const q = part(id);
       // one round trip, not two: the trip and everything in it are asked for together
       const [t, m, e, st, c, r, cc] = await Promise.all([q.trip(), q.members(), q.expenses(), q.settlements(), q.comments(), q.recurring(), q.cats()]);
+      if (mine !== seq.current) return;
+      if (t.error?.code === "PGRST116") throw new Error(GONE); // no such row for us: deleted, or we were removed
       const failed = [t, m, e, st, c, r].find((x) => x.error);
       if (failed?.error) throw new Error(failed.error.message);
-      if (!t.data) throw new Error("Trip not found");
+      if (!t.data) throw new Error(GONE);
       // repeating expenses are added in the background; the list refreshes itself if any appeared
       if (!caught.current && !user.is_anonymous && !t.data.locked_at && (r.data ?? []).some((x) => !x.stopped_at)) {
         caught.current = true;
@@ -143,15 +150,25 @@ export default function TripPage() {
       setOffline(false); setError("");
       try { localStorage.setItem(`snap:${id}`, JSON.stringify(snap)); } catch { /* storage full or blocked: offline copy just won't update */ }
     } catch (err) {
+      if (mine !== seq.current) return;
       const msg = (err as Error).message;
       let saved: Snap | null = null;
       try { saved = JSON.parse(localStorage.getItem(`snap:${id}`) ?? "null"); } catch { /* unreadable copy */ }
-      if (saved && (isNetworkError(msg) || !navigator.onLine)) { apply(saved); setOffline(true); setPending(loadOutbox(localStorage, id)); return; }
-      if (!isNetworkError(msg)) setLast("home"); // no longer reachable: don't send them back here
-      setError(isNetworkError(msg) ? "No connection, and this trip hasn't been opened on this phone before." : "Trip not found, or you're no longer part of it.");
+      // anything but "not yours" (no signal, a server hiccup) keeps the saved copy on screen
+      if (saved && msg !== GONE) {
+        apply(saved); setPending(loadOutbox(localStorage, id));
+        if (isNetworkError(msg) || !navigator.onLine) setOffline(true); else setNotice("Couldn't refresh just now. This is the copy saved on this phone.");
+        return;
+      }
+      if (msg === GONE) setLast("home"); // don't send them back here
+      setError(msg === GONE ? GONE : isNetworkError(msg) ? "No connection, and this trip hasn't been opened on this phone before." : `Couldn't load this trip: ${msg}`);
     }
   }, [id, apply]);
 
+  useEffect(() => {
+    isLaunch(); // opened straight on a trip, so "back" to the home page stays there
+    navigator.serviceWorker?.controller?.postMessage({ type: "warm", urls: [location.pathname] }); // so this page opens with no signal too
+  }, [id]);
   // coming back to the app (iPhone Home Screen apps are paused in the background): refresh if it's been a while
   useEffect(() => {
     let hiddenAt = 0;
@@ -199,8 +216,9 @@ export default function TripPage() {
   if (error) {
     const offline = error.startsWith("No connection");
     return (
-      <main className="mx-auto w-full max-w-md p-4">
-        <ErrorCard title={offline ? "You're offline" : "Can't open this trip"} hint={error} home onRetry={offline ? () => { setError(""); load(); } : undefined} />
+      <main className="mx-auto w-full max-w-md space-y-3 p-4">
+        <ErrorCard title={offline ? "You're offline" : "Can't open this trip"} hint={error} home onRetry={error === GONE ? undefined : () => { setError(""); load(); }} />
+        {error === GONE && anon && <EmailSignIn reason="Been here before? Sign in with the same email" />}
       </main>
     );
   }
@@ -239,6 +257,11 @@ export default function TripPage() {
   const myBal = meId ? bal[meId] ?? 0 : 0;
   const total = expenses.reduce((a, e) => a + e.amount_trip_cents, 0);
   const people = members.filter((m) => !m.is_placeholder).length;
+  // an edit still lists anyone since removed, or saving would quietly move their share to other people
+  const formMembers = (x: ExpenseRow | null) => {
+    const on = new Set(x ? [x.paid_by, ...x.expense_shares.map((s) => s.member_id), ...(x.expense_payers ?? []).map((p) => p.member_id)] : []);
+    return allMembers.filter((m) => !m.removed_at || on.has(m.id));
+  };
   const card = "rounded-2xl bg-surface p-4 shadow-sm";
   const openAdd = () => { setForm({ editing: null }); };
   const addButton = !anon && !trip.locked_at && (
@@ -280,7 +303,8 @@ export default function TripPage() {
             <section className="rounded-3xl bg-primary p-5 text-on-primary" aria-label="Your balance">
               <p className="text-sm">{!meId ? "Trip total" : myBal === 0 ? "You're all settled up" : (() => {
                 const mine = plan.filter((p) => (myBal < 0 ? p.from : p.to) === meId);
-                if (mine.length === 1) return myBal < 0 ? `You owe ${nameOf(mine[0].to)}` : `${nameOf(mine[0].from)} owes you`;
+                // name the one person only when that payment is the whole balance ("who owes whom" can net differently)
+                if (mine.length === 1 && mine[0].cents === Math.abs(myBal)) return myBal < 0 ? `You owe ${nameOf(mine[0].to)}` : `${nameOf(mine[0].from)} owes you`;
                 return myBal < 0 ? "You owe in total" : "You're owed in total";
               })()}</p>
               <p className="mt-1 text-4xl font-bold"><CountUp cents={meId ? Math.abs(myBal) : total} cur={cur} /></p>
@@ -293,7 +317,7 @@ export default function TripPage() {
                 <p className="mt-1 text-sm text-subtle">Add the first expense and everyone&apos;s balance will show up here.</p>
               </section>
             ) : (
-              <><SettleUp direct={direct} onDirect={setDirect} plan={plan} settlements={liveSettlements} members={allMembers} meId={meId} cur={cur} tripId={id} onChange={() => { setPending(loadOutbox(localStorage, id)); load(); }} /></>
+              <><SettleUp direct={direct} onDirect={setDirect} plan={plan} settlements={liveSettlements} members={allMembers} meId={meId} cur={cur} tripId={id} onChange={() => { setPending(loadOutbox(localStorage, id)); return load(); }} /></>
             )}
   
             {expenses.length > 0 && (
@@ -396,7 +420,7 @@ export default function TripPage() {
 
       {form && (
         <Sheet title={form.duplicate ? "Duplicate expense" : form.editing ? "Edit expense" : "Add expense"} onClose={() => setForm(null)} tall>
-          <ExpenseForm key={`${form.duplicate ? "dup:" : ""}${form.editing?.id ?? "new"}`} tripId={id} tripCurrency={cur} localCurrency={trip.local_currency} tripStart={trip.start_on} tripEnd={trip.end_on} members={members} meId={meId}
+          <ExpenseForm key={`${form.duplicate ? "dup:" : ""}${form.editing?.id ?? "new"}`} tripId={id} tripCurrency={cur} localCurrency={trip.local_currency} tripStart={trip.start_on} tripEnd={trip.end_on} members={formMembers(form.duplicate ? null : form.editing)} meId={meId}
             editing={form.editing} duplicate={form.duplicate} history={allExpenses} onDone={() => { setForm(null); setPending(loadOutbox(localStorage, id)); load(); }} />
         </Sheet>
       )}
