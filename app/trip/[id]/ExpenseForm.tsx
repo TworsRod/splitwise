@@ -4,7 +4,7 @@ import { useReceiptPhotos } from "./useReceiptPhotos";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { itemSubtotals, splitByWeights } from "@/lib/money";
-import { convertMinor, digits, fetchRateCached, fmt, toMinor } from "@/lib/format";
+import { convertMinor, cashDigits, digits, fetchRateCached, fmt, toMinor } from "@/lib/format";
 import { shrinkImage } from "@/lib/image";
 import { allCategories, QUICK, categoryLabel } from "@/lib/categories";
 import { addZeros, cleanTyped, groupDigits, zerosKey } from "@/lib/amountInput";
@@ -86,7 +86,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
     try {
       const { recognize } = await import("tesseract.js");
       const { data } = await recognize(await shrinkImage(f), "eng");
-      const r = parseReceipt(data.text, digits(currency));
+      const r = parseReceipt(data.text, cashDigits(currency)); // receipts in rupiah or forint have no cents
       if (r.items.length === 0) { setScanMsg("Couldn't find any prices. Try a flatter, brighter photo, or type the items in."); return; }
       setRows(r.items.map((i) => ({ ...blank(), name: i.name, amount: i.amount })));
       setScanMsg(`Found ${r.items.length} items${r.tax ? ", tax" : ""}${r.tip ? " and a tip" : ""}. ${checkTotal(r) || "Check each one against the receipt before saving."} You can edit any line.`);
@@ -256,7 +256,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
     setCategory(k);
     if (!desc.trim() || autoDesc) { setDesc(categoryLabel(k).split(" ").slice(1).join(" ")); setAutoDesc(true); } // tapping Food fills in "Food"
   };
-  const zk = zerosKey(digits(currency), Number(rate) || 0);
+  const zk = zerosKey(cashDigits(currency), Number(rate) || 0);
   const itemised = mode === "itemised";
   // tags already used in this trip, most used first
   const knownTags = useMemo(() => {
@@ -317,7 +317,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
           )}
           {!itemised && (
             <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Number pad">
-              {["1", "2", "3", "4", "5", "6", "7", "8", "9", digits(currency) ? "." : zk ?? "", "0", "⌫"].map((k, i) => k
+              {["1", "2", "3", "4", "5", "6", "7", "8", "9", cashDigits(currency) ? "." : zk ?? "", "0", "⌫"].map((k, i) => k
                 ? <button type="button" key={k} aria-label={k === "⌫" ? "Delete last digit" : k === "." ? "Decimal point" : k.length > 1 ? `Add ${k}` : `Digit ${k}`} onClick={() => key(k)} className="min-h-[44px] rounded-xl bg-muted text-xl font-medium tabular-nums active:bg-muted-strong">{k}</button>
                 : <span key={i} />)}
             </div>

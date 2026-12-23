@@ -16,7 +16,9 @@ async function keys() {
 }
 
 const money = (c: number, cur: string) => {
-  const d = new Intl.NumberFormat("en", { style: "currency", currency: cur }).resolvedOptions().maximumFractionDigits;
+  // same table as lib/format.ts and currency_digits() in the database
+  const d = "BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF".split(" ").includes(cur) ? 0
+    : "BHD IQD JOD KWD LYD OMR TND".split(" ").includes(cur) ? 3 : 2;
   return `${cur} ${(c / 10 ** d).toFixed(d)}`;
 };
 

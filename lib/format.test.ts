@@ -46,3 +46,39 @@ test("payments round to a sensible step per currency", () => {
   assert.equal(roundTo(123456, roundUnit("VND")), 123000);
   assert.equal(roundTo(12, roundUnit("SGD")), 10);
 });
+
+test("currency decimals match the database's currency_digits(), whatever the browser's own data says", async () => {
+  const { digits } = await import("./format.ts");
+  const { readFileSync } = await import("node:fs");
+  const sql = readFileSync(new URL("../supabase/migrations/0020_trip_look_tags_payers_checks.sql", import.meta.url), "utf8");
+  const lists = [...sql.slice(sql.indexOf("function public.currency_digits")).matchAll(/in \(([^)]*)\) then (\d)/g)].slice(0, 2);
+  assert.equal(lists.length, 2);
+  for (const [, codes, d] of lists) for (const [, c] of codes.matchAll(/'([A-Z]{3})'/g)) assert.equal(digits(c), Number(d), c);
+  for (const c of ["SGD", "IDR", "HUF", "COP", "PKR", "LBP", "THB", "MYR", "USD"]) assert.equal(digits(c), 2, c);
+});
+
+test("rupiah is stored in sen but typed, shown and rounded as whole rupiah", async () => {
+  const { fmt, moneyParts, toMinor, convertMinor, cashDigits, roundUnit } = await import("./format.ts");
+  assert.equal(toMinor("50,000", "IDR"), 5000000);
+  assert.equal(convertMinor(5000000, "IDR", "SGD", 0.000083), 415); // the database computes the same figure
+  assert.match(fmt(5000000, "IDR"), /^IDR\s50,000$/);
+  assert.match(fmt(1666667, "IDR"), /^IDR\s16,666\.67$/); // a real fraction is never hidden
+  assert.equal(moneyParts(5000000, "IDR").num, "50,000");
+  assert.equal(cashDigits("IDR"), 0);
+  assert.equal(cashDigits("SGD"), 2);
+  assert.equal(cashDigits("KWD"), 3);
+  assert.equal(roundUnit("IDR"), 100000);
+  assert.equal(roundUnit("VND"), 1000);
+  assert.equal(roundUnit("JPY"), 10);
+  assert.equal(roundUnit("KWD"), 50);
+});
+
+test("the push function uses the same currency table", async () => {
+  const { digits } = await import("./format.ts");
+  const { readFileSync } = await import("node:fs");
+  const fn = readFileSync(new URL("../supabase/functions/notify/index.ts", import.meta.url), "utf8");
+  const [none, three] = [...fn.matchAll(/"((?:[A-Z]{3} )+[A-Z]{3})"\.split/g)].map((m) => m[1].split(" "));
+  for (const c of none) assert.equal(digits(c), 0, c);
+  for (const c of three) assert.equal(digits(c), 3, c);
+  assert.equal(none.length + three.length, 24);
+});
