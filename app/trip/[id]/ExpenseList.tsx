@@ -255,7 +255,7 @@ function ExpenseCard({ withDate, readOnly, x, cur, versions, tripId, meId, membe
         {withDate && <div className="w-9 shrink-0 text-center leading-none" aria-hidden><span className="block text-[11px] font-medium uppercase text-subtle">{day.month}</span><span className="block text-xl font-bold">{day.day}</span></div>}
         <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted text-subtle" aria-hidden><CatIcon k={x.category} /></span>
         <div className="min-w-0 flex-1">
-          <p className="line-clamp-2 font-semibold">{x.description}</p>
+          <p className="line-clamp-2 font-semibold [overflow-wrap:anywhere]">{x.description}</p>
           <p className="truncate text-sm text-subtle">{paidBy} paid {fmt(x.amount_cents, x.currency)}{x.currency !== cur && ` (${fmt(x.amount_trip_cents, cur)})`}{x.recurring_id && " · repeats"}</p>
           {((x.tags?.length ?? 0) > 0 || tripDay(x.spent_on, startOn) !== null) && (
             <p className="mt-0.5 truncate text-xs text-subtle">{[tripDay(x.spent_on, startOn) !== null ? `Day ${tripDay(x.spent_on, startOn)}` : "", ...(x.tags ?? [])].filter(Boolean).join(" · ")}</p>

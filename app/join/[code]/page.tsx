@@ -55,11 +55,11 @@ export default function Join() {
           <fieldset className="space-y-1">
             <legend className="mb-1">Which one are you?</legend>
             {preview.unclaimed.map((u) => (
-              <label key={u.id} className="flex items-center gap-2 rounded-xl border p-2">
+              <label key={u.id} className="flex items-center gap-2 rounded-xl border p-2 [overflow-wrap:anywhere]">
                 <input type="radio" name="who" checked={claim === u.id} onChange={() => setClaim(u.id)} /> {u.name}
               </label>
             ))}
-            <label className="flex items-center gap-2 rounded-xl border p-2">
+            <label className="flex items-center gap-2 rounded-xl border p-2 [overflow-wrap:anywhere]">
               <input type="radio" name="who" checked={claim === ""} onChange={() => setClaim("")} /> None of these, I&apos;m new
             </label>
           </fieldset>

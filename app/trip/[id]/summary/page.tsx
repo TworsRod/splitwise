@@ -53,7 +53,7 @@ export default function Summary() {
   const plan = settleUp(bal);
   const days = Object.keys(s.byDay).sort();
   const people = members.filter((m) => !m.removed_at || s.paid[m.id] || s.share[m.id]); // someone who left still shows if they spent
-  const row = "flex justify-between gap-2 border-b py-1 [&>span:first-child]:min-w-0 [&>span:first-child]:[overflow-wrap:anywhere]";
+  const row = "flex justify-between gap-2 border-b py-1 [&>span:first-child]:min-w-[7rem] [&>span:first-child]:[overflow-wrap:anywhere]";
 
   return (
     <main className="mx-auto w-full max-w-2xl space-y-6 p-4">

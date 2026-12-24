@@ -101,9 +101,9 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
         <ul className="space-y-1">
           {mine.map((p, i) => (
             <li key={i} className="rounded-xl bg-muted p-3 text-base font-semibold">
-              <div className="flex items-baseline justify-between gap-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <span className="min-w-0 [overflow-wrap:anywhere]">{p.from === meId ? `You pay ${name(p.to)}` : `${name(p.from)} pays you`}</span>
-                <span><Money cents={p.cents} cur={cur} />{approx(p.cents)}</span>
+                <span className="ml-auto"><Money cents={p.cents} cur={cur} />{approx(p.cents)}</span>
               </div>
               {p.from === meId && mobileOf(p.to) && (
                 <div className="mt-2 font-normal">

@@ -4,7 +4,7 @@ import { useConfirm } from "../../Confirm";
 import Avatar from "../../Avatar";
 import dynamic from "next/dynamic";
 const CurrencyPicker = dynamic(() => import("../../CurrencyPicker"), { loading: () => <div className="skeleton h-12" aria-hidden /> });
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import PlayCard from "../../PlayCard";
 import { useRouter } from "next/navigation";
@@ -44,6 +44,12 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
   const [link, setLink] = useState("");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
+  // "Saved." goes away by itself; a problem stays until it's dismissed
+  useEffect(() => {
+    if (!msg) return;
+    const t = setTimeout(() => setMsg(""), 4000);
+    return () => clearTimeout(t);
+  }, [msg]);
   const input = "w-full rounded-xl border p-2";
   const btn = "rounded-xl border px-3 py-2";
   const card = "rounded-2xl bg-surface p-4 shadow-sm";
@@ -206,8 +212,13 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
             if (error) setErr(plain(error.message)); else if (!trip.archived_at) router.push("/"); else onChange();
           }}>{trip.archived_at ? "Restore trip" : "Archive trip"}</button>
         </div>
-        {/* stays above the bottom bar, so the result of a Save higher up the page is seen */}
-        {(msg || err) && <p role={err ? "alert" : "status"} className={`sticky bottom-[calc(env(safe-area-inset-bottom)+5rem)] z-10 rounded-xl bg-surface p-3 shadow-lg ${err ? "text-negative" : "text-positive"}`}>{err || msg}</p>}
+        {/* the same pop-up as a failed delete, so the result of a Save higher up the page is seen */}
+        {(msg || err) && (
+          <div role={err ? "alert" : "status"} className="fixed inset-x-4 bottom-28 z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl bg-foreground px-4 py-3 text-background shadow-lg">
+            <span className="min-w-0 [overflow-wrap:anywhere]">{err || msg}</span>
+            <button className="shrink-0 font-semibold underline" onClick={() => { setMsg(""); setErr(""); }}>Dismiss</button>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -279,7 +279,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
 
   const input = "w-full rounded-xl border bg-input-bg p-3";
   const lbl = "block text-sm font-medium";
-  const pill = (on: boolean) => `min-h-[44px] rounded-full border px-4 py-2 text-sm font-medium ${on ? "border-primary bg-primary text-on-primary" : "bg-input-bg"}`;
+  const pill = (on: boolean) => `min-h-[44px] max-w-full [overflow-wrap:anywhere] rounded-full border px-4 py-2 text-sm font-medium ${on ? "border-primary bg-primary text-on-primary" : "bg-input-bg"}`;
   const [step, setStep] = useState(0);
   const catName = categoryLabel(category).split(" ").slice(1).join(" ");
   const pickCategory = (k: string) => {
@@ -410,7 +410,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
               <div className="mt-2 space-y-2">
                 <ul className="divide-y rounded-xl border">
                   {members.map((m) => (
-                    <li key={m.id} className="flex min-h-[48px] flex-wrap items-center gap-x-3 px-3">
+                    <li key={m.id} className="flex min-h-[48px] flex-wrap items-center gap-x-3 px-3 py-1">
                       <label htmlFor={`pay-${m.id}`} className="min-w-0 flex-auto py-2 [overflow-wrap:anywhere]">{m.id === meId ? `${m.name} (you)` : m.name}</label>
                       <input id={`pay-${m.id}`} className="ml-auto w-28 rounded-xl border bg-input-bg p-2" inputMode="decimal" placeholder={currency} aria-label={`${m.name} paid`} value={pay[m.id] ?? ""} onChange={(x) => setPay({ ...pay, [m.id]: x.target.value })} />
                     </li>

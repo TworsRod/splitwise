@@ -41,7 +41,7 @@ export default function Notifications() {
       setEndpoint(j.endpoint!);
       setPrefs({ expenses: true, payments: true });
       setState("on");
-    } catch (e) { setMsg(`Couldn't turn on notifications: ${(e as Error).message}`); }
+    } catch (e) { setMsg(`Couldn't turn on notifications: ${plain((e as Error).message)}`); }
   }
   async function turnOff() {
     const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
