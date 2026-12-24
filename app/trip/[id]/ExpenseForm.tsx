@@ -342,8 +342,8 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, local
   function amountProblem() {
     const d = digits(currency);
     if (!itemised && !toMinor(amount, currency)) return "Enter an amount above zero.";
-    // e.g. 12.50 typed, then switched to dong: don't quietly round it
-    if ((amount.split(".")[1]?.length ?? 0) > d) return d ? `${currency} only has ${d} decimal places. Check the amount.` : `${currency} has no decimals. Check the amount.`;
+    // e.g. 12.50 typed, then switched to dong: don't quietly round it (a thousands dot, "500.000", isn't a decimal)
+    if (parseMoney(amount, currency) === parseAmount(amount) && (amount.split(".")[1]?.length ?? 0) > d) return d ? `${currency} only has ${d} decimal places. Check the amount.` : `${currency} has no decimals. Check the amount.`;
     return Number(rate) > 0 ? "" : "Enter a valid exchange rate.";
   }
 
@@ -385,7 +385,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, local
         <div className="space-y-4">
           <div className="flex items-center gap-2">
             {<input className="min-w-0 flex-1 rounded-xl border bg-input-bg p-3 text-3xl font-bold tabular-nums" inputMode="none" placeholder="0.00" aria-label="Amount" value={groupDigits(amount)} onChange={(x) => setAmount(cleanTyped(x.target.value))}
-              onPaste={(x) => { const n = parseMoney(x.clipboardData.getData("text"), currency); if (n > 0) { x.preventDefault(); setAmount(String(n)); } }} />}
+              onPaste={(x) => { const n = parseMoney(x.clipboardData.getData("text").replace(/[^\d.,]/g, "").replace(/^[.,]+|[.,]+$/g, ""), currency); if (n > 0) { x.preventDefault(); setAmount(String(n)); } }} />}
             <CurrencyPicker label="Currency" value={currency} onChange={pickCurrency} pinned={[localCurrency ?? "", tripCurrency].filter(Boolean)} />
           </div>
           {!itemised && Number(rate) > 0 && (

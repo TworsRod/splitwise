@@ -128,10 +128,11 @@ test("one rate for the trip, and editing a repeat changes the whole series", asy
   await expect(rod.getByText("In use: SGD 1 = VND 20,000.")).toBeVisible();
 
   await rod.getByRole("button", { name: "Add expense" }).click();
-  await rod.getByLabel("Amount", { exact: true }).fill("100000");
+  await rod.getByLabel("Amount", { exact: true }).fill("100.000");
   await expect(rod.getByText("The trip's own rate.")).toBeVisible();
   await rod.getByRole("button", { name: /^Save now/ }).click();
   await expect.poll(() => fake.tables.expenses.length).toBe(1);
+  expect(fake.tables.expenses[0].amount_cents).toBe(100000);
 
   const e = fake.tables.expenses[0];
   e.recurring_id = "r1";

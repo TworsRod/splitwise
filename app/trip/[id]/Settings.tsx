@@ -332,7 +332,7 @@ function TripRate({ tripId, home, local, rate, card, btn, run }: { tripId: strin
       setBad(""); set(Number((a / b).toPrecision(8)), "Saved."); setPaid(""); setGot("");
     }}>
       <h3 className="font-semibold">Your money changer rate (optional)</h3>
-      <p className="text-subtle">{rate ? `In use: ${home} 1 = ${local} ${Number((1 / Number(rate)).toPrecision(6)).toLocaleString("en")}.` : `New ${local} expenses use the day's rate. Changed cash already? Enter what you got and they'll use that instead.`}</p>
+      <p className="text-subtle">{rate ? `In use: ${home} 1 = ${local} ${(1 / Number(rate)).toLocaleString("en", { maximumSignificantDigits: 6 })}.` : `New ${local} expenses use the day's rate. Changed cash already? Enter what you got and they'll use that instead.`}</p>
       <div className="flex gap-2">
         <label className="min-w-0 flex-1">I changed ({home})<input className={input} inputMode="decimal" required value={paid} onChange={(e) => setPaid(e.target.value)} /></label>
         <label className="min-w-0 flex-1">and got ({local})<input className={input} inputMode="decimal" required value={got} onChange={(e) => setGot(e.target.value)} /></label>
