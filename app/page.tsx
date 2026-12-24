@@ -16,8 +16,41 @@ import Hint from "./Hint";
 import Tour from "./Tour";
 import ErrorCard from "./ErrorCard";
 import { getLast, isLaunch, resumeTarget, setLast } from "@/lib/lastTrip";
+import { inviteCode, keepInvite } from "@/lib/invite";
 import dynamic from "next/dynamic";
 const CurrencyPicker = dynamic(() => import("./CurrencyPicker"), { loading: () => <div className="skeleton h-12" aria-hidden /> });
+
+// create_trip answers with the invite code; joining your own trip again gives back its id (and keeps the code out of web addresses)
+async function newTrip(trip_name: string, trip_currency: string, my_name: string): Promise<string> {
+  const made = await supabase.rpc("create_trip", { trip_name, trip_currency, my_name });
+  if (made.error) throw made.error;
+  const t = await supabase.rpc("join_trip_as", { code: made.data, my_name });
+  if (t.error) throw t.error;
+  return t.data as string;
+}
+
+// Phones can't always open a link from a chat inside the Home Screen app, so it can be pasted instead.
+function PasteInvite() {
+  const router = useRouter();
+  const [text, setText] = useState("");
+  const [err, setErr] = useState("");
+  return (
+    <form className="space-y-1 text-sm" onSubmit={(e) => {
+      e.preventDefault();
+      const code = inviteCode(text);
+      if (!code) return setErr("That doesn't look like an invite link from this app.");
+      keepInvite(localStorage, code);
+      router.push("/join");
+    }}>
+      <label htmlFor="invite" className="block font-medium">Have an invite link? Paste it here</label>
+      <div className="flex gap-2">
+        <input id="invite" className="min-h-[44px] min-w-0 flex-1 rounded-xl border bg-input-bg px-3" required autoComplete="off" autoCapitalize="none" spellCheck={false} value={text} onChange={(e) => { setText(e.target.value); setErr(""); }} />
+        <button className="min-h-[44px] rounded-xl border bg-surface px-4 font-medium">Open</button>
+      </div>
+      {err && <p role="alert" className="text-negative">{err}</p>}
+    </form>
+  );
+}
 
 function QuickSplit() {
   const router = useRouter();
@@ -37,13 +70,11 @@ function QuickSplit() {
             e.preventDefault();
             try {
               await ensureSignedIn();
-              const { data: code, error } = await supabase.rpc("create_trip", { trip_name: `${me} & ${friend}`, trip_currency: currency, my_name: me });
-              if (error) throw error;
-              const t = await supabase.from("trips").select("id").eq("invite_code", code).single();
-              const p = await supabase.rpc("add_placeholder", { p_trip: t.data!.id, p_name: friend });
+              const id = await newTrip(`${me} & ${friend}`, currency, me);
+              const p = await supabase.rpc("add_placeholder", { p_trip: id, p_name: friend });
               if (p.error) throw p.error;
               localStorage.setItem("myName", me);
-              router.push(`/trip/${t.data!.id}`);
+              router.push(`/trip/${id}`);
             } catch (x) { setErr(plain((x as Error).message)); }
           }}>
             <p className="text-sm text-subtle">A two-person tab you can keep adding to over time, outside any trip.</p>
@@ -68,6 +99,7 @@ export default function Home() {
   const [currency, setCurrency] = useState("SGD");
   const [me, setMe] = useState("");
   const [local, setLocal] = useState("");
+  const [from, setFrom] = useState(""); // a past trip to bring the people from
   const [error, setError] = useState("");
   const [loadErr, setLoadErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -108,15 +140,16 @@ export default function Home() {
     setBusy(true);
     setError("");
     try {
-      await ensureSignedIn();
-      const { data, error } = await supabase.rpc("create_trip", {
-        trip_name: name, trip_currency: currency, my_name: me,
-      });
-      if (error) throw error;
+      const mine = await ensureSignedIn();
+      const id = await newTrip(name, currency, me);
       localStorage.setItem("myName", me);
-      const t = await supabase.from("trips").select("id").eq("invite_code", data).single();
-      if (local.length === 3) await supabase.rpc("set_local_currency", { p_trip: t.data!.id, p_currency: local });
-      router.push(`/trip/${t.data!.id}`);
+      if (local.length === 3) await supabase.rpc("set_local_currency", { p_trip: id, p_currency: local });
+      if (from) {
+        // the same people, waiting to be claimed from the invite link; anyone who doesn't copy can be added in the trip
+        const past = await supabase.from("members").select("name,user_id").eq("trip_id", from).is("removed_at", null).order("created_at");
+        for (const p of past.data ?? []) if (p.user_id !== mine.id) await supabase.rpc("add_placeholder", { p_trip: id, p_name: p.name });
+      }
+      router.push(`/trip/${id}`);
     } catch (err) {
       setError(plain((err as Error).message));
       setBusy(false);
@@ -176,6 +209,7 @@ export default function Home() {
           </ul>
         </details>
       )}
+      <PasteInvite />
       {ready ? <QuickSplit /> : loadErr || !user ? null : <p className="rounded-xl bg-notice p-3 text-sm text-notice-fg">You&apos;re not signed in with your email, so your trips aren&apos;t showing. Sign in above with the email you used before to see them, or to start a trip. Joining a friend&apos;s trip works the same way.</p>}
       {loadErr && <ErrorCard title="Can't load your trips" hint={loadErr} onRetry={() => location.reload()} />}
       {ready && (
@@ -196,6 +230,14 @@ export default function Home() {
                 <div className="space-y-1 text-sm font-medium"><span>Destination currency (optional)</span>
                   <div><CurrencyPicker label="Destination currency" value={local} onChange={setLocal} pinned={[currency]} allowNone="No destination currency" /></div>
                   <p className="text-xs font-normal text-subtle">New expenses start in this currency.</p></div>
+                {trips.length > 0 && (
+                  <label className="block text-sm font-medium">Bring people from a past trip (optional)
+                    <select className={field} value={from} onChange={(e) => setFrom(e.target.value)}>
+                      <option value="">Start with just me</option>
+                      {trips.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                    </select>
+                  </label>
+                )}
                 {error && <p role="alert" className="text-sm text-negative">{error}</p>}
                 <button disabled={busy} className="min-h-[48px] w-full rounded-xl bg-primary font-semibold text-on-primary disabled:opacity-50">Create trip</button>
               </form>

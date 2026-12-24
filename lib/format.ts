@@ -30,9 +30,17 @@ export function parseAmount(text: string): number {
   return n ? Number(n) : NaN;
 }
 
+/** parseAmount for money. Dong, rupiah and the like have no cents in cash, so there a dot before groups of three is a
+ *  thousands dot ("500.000"). Not for three-decimal currencies, where "333.333" dinar is a real fraction. */
+export function parseMoney(text: string, cur: string): number {
+  const t = text.trim();
+  const grouped = cashDigits(cur) === 0 && digits(cur) < 3 && /^[1-9]\d{0,2}\.\d{3}(\.?\d{3})*$/.test(t);
+  return parseAmount(grouped ? t.replace(/\./g, "") : t);
+}
+
 /** "12.5" -> 1250 (null if not a positive amount) */
 export function toMinor(text: string, cur: string): number | null {
-  const n = parseAmount(text);
+  const n = parseMoney(text, cur);
   if (!Number.isFinite(n) || n <= 0) return null;
   return Math.round(n * 10 ** digits(cur));
 }

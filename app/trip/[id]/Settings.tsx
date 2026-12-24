@@ -10,9 +10,10 @@ import PlayCard from "../../PlayCard";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { plain } from "@/lib/outbox";
+import { allRows } from "@/lib/rows";
 import { toCsv } from "@/lib/csv";
 import { xlsx } from "@/lib/xlsx";
-import { digits, fmt, parseAmount, toMinor } from "@/lib/format";
+import { digits, fmt, parseAmount, parseMoney, toMinor } from "@/lib/format";
 import { paidByText } from "@/lib/expenseView";
 import { coverColour } from "@/lib/tripLook";
 import type { ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
@@ -25,9 +26,9 @@ function useServerState<T>(value: T) {
   return [state, setState] as const;
 }
 
-export default function Settings({ tripId, trip, members, allMembers, expenses, allRows, settlements, recurring, meId, onChange }: {
-  tripId: string; trip: Trip; members: Member[]; allMembers: Member[]; expenses: ExpenseRow[]; allRows: ExpenseRow[];
-  settlements: SettlementRow[]; recurring: RecurringRow[]; meId: string; onChange: () => void;
+export default function Settings({ tripId, trip, members, allMembers, expenses, settlements, recurring, meId, onChange, onEditSeries }: {
+  tripId: string; trip: Trip; members: Member[]; allMembers: Member[]; expenses: ExpenseRow[];
+  settlements: SettlementRow[]; recurring: RecurringRow[]; meId: string; onChange: () => void; onEditSeries: (latest: ExpenseRow) => void;
 }) {
   const router = useRouter();
   const [ask, askUi] = useConfirm();
@@ -141,6 +142,8 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
           <button className={btn}>Save</button>
         </form>
 
+        {trip.local_rate !== undefined && trip.local_currency && trip.local_currency !== trip.currency && !trip.locked_at && <TripRate tripId={tripId} home={trip.currency} local={trip.local_currency} rate={trip.local_rate ?? null} card={card} btn={btn} run={run} />}
+
         <form className={`${card} space-y-2`} onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("update_trip", { p_trip: tripId, p_name: name, p_currency: currency })); }}>
           <h3 className="font-semibold">Trip</h3>
           <input className={input} required maxLength={80} aria-label="Trip name" value={name} onChange={(e) => setName(e.target.value)} />
@@ -170,7 +173,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
           </form>
         )}
 
-        <ReceiptSpace tripId={tripId} allRows={allRows} locked={!!trip.locked_at} card={card} btn={btn} />
+        <ReceiptSpace tripId={tripId} locked={!!trip.locked_at} card={card} btn={btn} />
 
         <details className={card}>
           <summary className="cursor-pointer font-semibold">People ({members.length})</summary>
@@ -184,12 +187,19 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
           <div className="space-y-2">
             <h3 className="font-semibold">Repeating expenses</h3>
             <ul className="space-y-1">
-              {recurring.filter((r) => !r.stopped_at).map((r) => (
-                <li key={r.id} className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 [overflow-wrap:anywhere]">{r.description} · {fmt(r.amount_cents, r.currency)} {r.frequency} · next {r.next_on}</span>
-                  <button className="shrink-0 underline" onClick={() => run(supabase.rpc("stop_recurring", { p_id: r.id }), "Stopped.")}>Stop</button>
-                </li>
-              ))}
+              {recurring.filter((r) => !r.stopped_at).map((r) => {
+                // editing the latest one (with "future repeats" ticked) is how the whole series changes
+                const latest = expenses.filter((x) => x.recurring_id === r.id).sort((a, b) => b.spent_on.localeCompare(a.spent_on) || b.created_at.localeCompare(a.created_at))[0];
+                return (
+                  <li key={r.id} className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{r.description} · {fmt(r.amount_cents, r.currency)} {r.frequency} · next {r.next_on}</span>
+                    <span className="flex shrink-0 gap-2">
+                      {latest && !trip.locked_at && <button className="min-h-[44px] underline" aria-label={`Edit the repeating ${r.description}`} onClick={() => onEditSeries(latest)}>Edit</button>}
+                      <button className="min-h-[44px] underline" onClick={async () => { if (await ask(`Stop repeating "${r.description}"? The ones already added stay.`, "Stop repeating")) run(supabase.rpc("stop_recurring", { p_id: r.id }), "Stopped."); }}>Stop</button>
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         )}
@@ -199,7 +209,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
             if (!(await ask("Make a new invite link? The old link will stop working for new people (everyone already in stays in).", "Make new link", false))) return;
             const { data, error } = await supabase.rpc("regenerate_invite", { p_trip: tripId });
             if (error) { setErr(plain(error.message)); return; }
-            setLink(`${location.origin}/join/${data}`); setErr(""); onChange();
+            setLink(`${location.origin}/join#${data}`); setErr(""); onChange();
           }}>New invite link</button>
           {link && <p className="break-all">New link: {link}</p>}
         </div>
@@ -274,14 +284,17 @@ function CustomCategories({ tripId, list, card, btn, run }: { tripId: string; li
 
 const mb = (bytes: number) => `${(bytes / 1048576).toFixed(1)} MB`;
 // How much room this trip's receipt photos use (the free storage is 1 GB for everything), and a way to clear photos no expense uses.
-function ReceiptSpace({ tripId, allRows, locked, card, btn }: { tripId: string; allRows: ExpenseRow[]; locked: boolean; card: string; btn: string }) {
+function ReceiptSpace({ tripId, locked, card, btn }: { tripId: string; locked: boolean; card: string; btn: string }) {
   const [info, setInfo] = useState<{ total: number; count: number; unused: { path: string; size: number }[] } | null>(null);
   const [msg, setMsg] = useState("");
   async function check() {
     setMsg("");
     const r = await supabase.storage.from("receipts").list(tripId, { limit: 1000 });
     if (r.error) return setMsg(plain(r.error.message));
-    const used = new Set(allRows.flatMap((x) => [...(x.receipt_paths ?? []), ...(x.receipt_path ? [x.receipt_path] : [])]));
+    // every version's photos count as used, including ones too old to be loaded with the trip
+    const all = await allRows<{ id: string; receipt_path: string | null; receipt_paths: string[] | null }>((a, b) => supabase.from("expenses").select("id,receipt_path,receipt_paths", { count: "exact" }).eq("trip_id", tripId).order("id").range(a, b));
+    if (all.error) return setMsg(plain(all.error.message));
+    const used = new Set((all.data ?? []).flatMap((x) => [...(x.receipt_paths ?? []), ...(x.receipt_path ? [x.receipt_path] : [])]));
     const files = (r.data ?? []).filter((f) => f.id).map((f) => ({ path: `${tripId}/${f.name}`, size: Number(f.metadata?.size ?? 0), at: f.created_at ?? "" }));
     const hourAgo = new Date(Date.now() - 36e5).toISOString(); // a photo just uploaded may not be linked yet
     setInfo({ total: files.reduce((a, f) => a + f.size, 0), count: files.length, unused: files.filter((f) => !used.has(f.path) && f.at < hourAgo) });
@@ -297,9 +310,38 @@ function ReceiptSpace({ tripId, allRows, locked, card, btn }: { tripId: string; 
     <div className={`${card} space-y-2`}>
       <h3 className="font-semibold">Receipt photos</h3>
       <button className={btn} onClick={check}>Check space used</button>
-      {info && <p>{info.count} photo{info.count === 1 ? "" : "s"}, {mb(info.total)} in this trip. {info.unused.length ? `${info.unused.length} not used by any expense (${mb(info.unused.reduce((a, u) => a + u.size, 0))}).` : "None are unused."} The free allowance is 1 GB for every trip together.</p>}
+      {info && <p>{info.count} photo{info.count === 1 ? "" : "s"}, {mb(info.total)} of 100 MB used by this trip. {info.unused.length ? `${info.unused.length} not used by any expense (${mb(info.unused.reduce((a, u) => a + u.size, 0))}).` : "None are unused."} The free allowance is 1 GB for every trip together.</p>}
       {info && info.unused.length > 0 && (locked ? <p className="text-subtle">Unlock the trip to delete photos.</p> : <button className={btn} onClick={clear}>Delete unused photos</button>)}
       {msg && <p role="status" className="text-subtle">{msg}</p>}
     </div>
+  );
+}
+
+// One exchange rate for the whole trip: what the money changer gave. New expenses in the destination currency use it.
+function TripRate({ tripId, home, local, rate, card, btn, run }: { tripId: string; home: string; local: string; rate: number | null; card: string; btn: string; run: (p: PromiseLike<{ error: { message: string } | null }>, ok?: string) => void }) {
+  const [paid, setPaid] = useState("");
+  const [got, setGot] = useState("");
+  const [bad, setBad] = useState("");
+  const set = (p_rate: number | null, ok: string) => run(supabase.rpc("set_local_rate", { p_trip: tripId, p_rate }), ok);
+  const input = "mt-1 w-full rounded-xl border bg-input-bg p-2";
+  return (
+    <form className={`${card} space-y-2`} onSubmit={(e) => {
+      e.preventDefault();
+      const a = parseMoney(paid, home), b = parseMoney(got, local);
+      if (!(a > 0 && b > 0)) return setBad("Type both amounts as numbers above zero, like 100 and 2000000.");
+      setBad(""); set(Number((a / b).toPrecision(8)), "Saved."); setPaid(""); setGot("");
+    }}>
+      <h3 className="font-semibold">Your money changer rate (optional)</h3>
+      <p className="text-subtle">{rate ? `In use: ${home} 1 = ${local} ${(1 / Number(rate)).toLocaleString("en", { maximumSignificantDigits: 6 })}.` : `New ${local} expenses use the day's rate. Changed cash already? Enter what you got and they'll use that instead.`}</p>
+      <div className="flex gap-2">
+        <label className="min-w-0 flex-1">I changed ({home})<input className={input} inputMode="decimal" required value={paid} onChange={(e) => setPaid(e.target.value)} /></label>
+        <label className="min-w-0 flex-1">and got ({local})<input className={input} inputMode="decimal" required value={got} onChange={(e) => setGot(e.target.value)} /></label>
+      </div>
+      {bad && <p role="alert" className="text-negative">{bad}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button className={btn}>Use this rate</button>
+        {rate ? <button type="button" className={btn} onClick={() => { setBad(""); set(null, "Back to the day's rate."); }}>Use the day&apos;s rate</button> : null}
+      </div>
+    </form>
   );
 }

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 // Pull down from the top of the page to reload. Home-screen apps on iPhone have no browser refresh button.
 export default function PullToRefresh({ onRefresh }: { onRefresh: () => Promise<unknown> | void }) {
@@ -9,7 +9,8 @@ export default function PullToRefresh({ onRefresh }: { onRefresh: () => Promise<
   const latest = useRef(onRefresh);
   useEffect(() => { latest.current = onRefresh; });
 
-  useEffect(() => {
+  // layout effect: it must be listening as soon as the page shows, or a quick first pull is missed
+  useLayoutEffect(() => {
     const THRESHOLD = 70;
     const down = (e: TouchEvent) => { start.current = window.scrollY <= 0 && e.touches.length === 1 && !(e.target as Element).closest?.('[role="dialog"]') ? e.touches[0].clientY : null; };
     const move = (e: TouchEvent) => {

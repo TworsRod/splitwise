@@ -2,6 +2,7 @@
 const CACHE = "trip-__BUILD__"; // stamped at build time, so every deploy starts with a fresh cache and drops the old one
 
 const SHARED = "shared-receipt"; // a photo shared into the app waits here until the add-expense form picks it up
+const SCANNER = "scanner-__SCANNER__"; // the receipt scanner's big files: kept across deploys, replaced only when the scanner is upgraded
 const SHELL = ["/", "/icon.svg", "/apple-icon.png"];
 // the start page and icons are saved at install, so the app opens with no signal even before the first visit finishes
 self.addEventListener("install", (e) => {
@@ -13,7 +14,7 @@ self.addEventListener("message", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => Promise.allSettled((e.data.urls || []).filter((u) => new URL(u, self.location.origin).origin === self.location.origin).map((u) => c.add(u)))));
 });
 self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== SHARED).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== SHARED && k !== SCANNER).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 self.addEventListener("fetch", (e) => {
@@ -30,6 +31,12 @@ self.addEventListener("fetch", (e) => {
     return;
   }
   if (req.method !== "GET" || url.origin !== self.location.origin || req.headers.get("RSC")) return; // Next page-data requests go straight to the network
+
+  if (url.pathname.startsWith("/tesseract/")) {
+    // fetched once, then served from the phone, so scanning a second receipt needs no signal and no data
+    e.respondWith(caches.open(SCANNER).then(async (cache) => (await cache.match(req)) || fetch(req).then((res) => { if (res.ok) cache.put(req, res.clone()).catch(() => {}); return res; })));
+    return;
+  }
 
   if (req.mode === "navigate") {
     // pages: fresh when online; on a weak signal (3 seconds) or none, the last seen copy
@@ -52,7 +59,11 @@ self.addEventListener("fetch", (e) => {
 self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data.json(); } catch { /* plain-text or empty push */ }
-  e.waitUntil(self.registration.showNotification(d.title || "Trip expenses", { body: d.body || "", data: { url: d.url || "/" }, icon: "/apple-icon.png" }));
+  e.waitUntil((async () => {
+    await self.registration.showNotification(d.title || "Trip expenses", { body: d.body || "", data: { url: d.url || "/" }, icon: "/apple-icon.png" });
+    // the number on the Home Screen icon; opening the trip sets it right again
+    if (self.navigator.setAppBadge) await self.navigator.setAppBadge((await self.registration.getNotifications()).length).catch(() => {});
+  })());
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();

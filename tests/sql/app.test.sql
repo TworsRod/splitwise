@@ -301,3 +301,91 @@ select t.throws(format($$insert into storage.objects(bucket_id, name, owner_id) 
 select set_locked(:'oops', true);
 select t.throws(format($$insert into storage.objects(bucket_id, name, owner_id) values ('receipts', %L, 'x')$$, :'oops' || '/33333333-3333-3333-3333-333333333333.jpg'), 'row-level security');
 reset role;
+
+-- ===================== 0030: database version
+reset role; select t.as_user(:alice::uuid);
+select t.eq(schema_version(), 30, 'the database says which version it is');
+
+-- ===================== 0030: one rate for the trip
+select create_trip('Korea', 'SGD', 'Alice') as code5 \gset
+select id as korea from trips where invite_code = :'code5' \gset
+select id as ka from members where trip_id = :'korea' \gset
+reset role; select t.as_user(:bob::uuid);
+select join_trip_as(:'code5', 'Bob');
+select id as kb from members where trip_id = :'korea' and user_id = :bob::uuid \gset
+select t.throws(format($$select set_local_rate(%L, 0.001)$$, :'korea'), 'destination currency');
+select set_local_currency(:'korea', 'krw');
+select set_local_rate(:'korea', 0.00095);
+select t.eq((select local_rate from trips where id = :'korea'), 0.00095, 'the trip rate is saved');
+select t.throws(format($$select set_local_rate(%L, 'NaN')$$, :'korea'), 'look right');
+select set_local_currency(:'korea', 'KRW');
+select t.eq((select local_rate is not null from trips where id = :'korea'), true, 'saving the same currency keeps the rate');
+select set_local_currency(:'korea', 'JPY');
+select t.eq((select local_rate is null from trips where id = :'korea'), true, 'a new destination currency drops the old rate');
+reset role; select t.as_user(:carol::uuid);
+select t.throws(format($$select set_local_rate(%L, 1)$$, :'korea'), 'not a member');
+
+-- ===================== 0030: who removed an expense
+reset role; select t.as_user(:alice::uuid);
+select save_expense_v4(null, :'korea', 'BBQ', :'ka', 5000, 'SGD', 1, 5000, 'equal', current_date, jsonb_build_object(:'ka', 2500, :'kb', 2500), 'food', null, null, gen_random_uuid()) as k1 \gset
+reset role; select t.as_user(:bob::uuid);
+select delete_expense(:'k1');
+select t.eq((select deleted_by from expenses where id = :'k1'), :bob::uuid, 'remembers who removed it');
+select restore_expense(:'k1');
+select t.eq((select deleted_by is null from expenses where id = :'k1'), true, 'and forgets on restore');
+
+-- ===================== 0030: changing a repeating expense
+reset role; select t.as_user(:alice::uuid);
+select make_recurring(:'k1', 'monthly', null) as ks \gset
+select save_expense_v4(:'k1', :'korea', 'BBQ and soju', :'kb', 6000, 'SGD', 1, 6000, 'equal', current_date, jsonb_build_object(:'ka', 3000, :'kb', 3000), 'food', null, null, gen_random_uuid()) as k2 \gset
+select update_recurring(:'ks', :'k2');
+select t.eq((select description || ' ' || amount_cents || ' ' || (shares ->> :'ka') from recurring_expenses where id = :'ks'), 'BBQ and soju 6000 3000', 'future repeats use the edited expense');
+select t.eq((select next_on from recurring_expenses where id = :'ks'), (current_date + interval '1 month')::date, 'and keep their dates');
+select update_recurring(:'ks', :'k2', 'weekly');
+select t.eq((select frequency || ' ' || next_on from recurring_expenses where id = :'ks'), 'weekly ' || (current_date + 7), 'a new frequency counts from that expense');
+select t.throws(format($$select update_recurring(%L, %L, 'hourly')$$, :'ks', :'k2'), 'unknown repeat');
+select t.throws(format($$select update_recurring(%L, %L)$$, :'ks', :'e1'), 'expense not found'); -- another trip's expense
+reset role; select t.as_user(:carol::uuid);
+select t.throws(format($$select update_recurring(%L, %L)$$, :'ks', :'k2'), 'not in your trip');
+reset role; select t.as_user(:alice::uuid);
+select stop_recurring(:'ks');
+select t.throws(format($$select update_recurring(%L, %L)$$, :'ks', :'k2'), 'stopped');
+
+-- ===================== 0030: balances from the database match the home page's
+select t.eq((select trip_balances(:'korea') ->> :'ka')::bigint, t.bal(:'korea'), 'database balance matches for Alice');
+reset role; select t.as_user(:bob::uuid);
+select t.eq((select trip_balances(:'korea') ->> :'kb')::bigint, t.bal(:'korea'), 'and for Bob');
+select t.eq((select sum(value::bigint)::bigint from jsonb_each_text(trip_balances(:'korea'))), 0::bigint, 'and adds up to zero');
+reset role; select t.as_user(:carol::uuid);
+select t.eq(trip_balances(:'korea'), '{}'::jsonb, 'a stranger gets nothing');
+
+-- ===================== 0030: only the database can ask for a push
+reset role;
+create table t.sent (headers jsonb);
+grant insert, select on t.sent to authenticated;
+create or replace function net.http_post(url text, body jsonb default '{}', headers jsonb default '{}') returns bigint
+language sql as $$ insert into t.sent(headers) values (headers); select 1::bigint $$;
+select t.as_user(:alice::uuid);
+select t.throws($$select * from notify_secret$$, 'permission denied');
+select save_expense_v4(null, :'korea', 'Cab', :'ka', 1000, 'SGD', 1, 1000, 'equal', current_date, jsonb_build_object(:'ka', 500, :'kb', 500), 'transport', null, null, gen_random_uuid()) as k3 \gset
+reset role;
+select t.eq((select headers ->> 'x-notify-secret' from t.sent order by ctid desc limit 1), (select secret from notify_secret), 'the push request carries the secret');
+select t.eq((select length(secret) from notify_secret), 48, 'and the secret is long');
+
+-- ===================== 0030: 100 MB of photos a trip
+insert into storage.objects(bucket_id, name, metadata) values ('receipts', :'korea' || '/44444444-4444-4444-4444-444444444444.jpg', '{"size": 104857600}');
+select t.as_user(:alice::uuid);
+select t.throws(format($$insert into storage.objects(bucket_id, name, owner_id) values ('receipts', %L, 'x')$$, :'korea' || '/55555555-5555-5555-5555-555555555555.jpg'), 'row-level security');
+
+-- ===================== 0030: the backup
+reset role; set role anon;
+select export_backup('a-long-random-secret-for-the-test-1234567890') as bk2 \gset
+select t.throws($$select backup_photos('a-long-random-secret-for-the-test-1234567890')$$, 'permission denied');
+reset role;
+select t.eq((select count(*)::int from jsonb_array_elements(:'bk2'::jsonb -> 'trips') x where x ? 'invite_code'), 0, 'no invite codes in the backup');
+select t.eq(jsonb_array_length(:'bk2'::jsonb -> 'errors') >= 1, true, 'the backup carries recent app errors');
+set role service_role;
+select backup_photos('a-long-random-secret-for-the-test-1234567890') as photos \gset
+reset role;
+select t.eq(:'photos'::jsonb ? (:'korea' || '/44444444-4444-4444-4444-444444444444.jpg'), true, 'the photo list for the backup');
+select t.throws($$select backup_photos('not-the-secret-not-the-secret-not-the-secret')$$, 'not allowed');

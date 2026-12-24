@@ -79,3 +79,16 @@ export function settledBefore(planLength: number, expenseCount: number, settleme
   if (planLength > 0 || expenseCount === 0 || settlementDates.length === 0) return null;
   return [...settlementDates].sort().at(-1)!;
 }
+
+/** Someone else's expense for the same money on the same day: probably one bill logged twice. */
+export function sameBill<T extends { amount_cents: number; currency: string; spent_on: string; created_by: string; deleted_at: string | null }>(
+  rows: T[], x: { amount_cents: number; currency: string; spent_on: string }, myUid: string,
+): T | undefined {
+  return rows.find((r) => !r.deleted_at && r.created_by !== myUid && r.amount_cents === x.amount_cents && r.currency === x.currency && r.spent_on === x.spent_on);
+}
+
+/** Who should pay next: the lowest balance (owes most); level balances go to whoever has put in least. */
+export function nextToPay(ids: string[], bal: Record<string, number>, rows: Payable[]): string {
+  const put = (id: string) => rows.reduce((a, e) => a + (payersOf(e)[id] ?? 0), 0);
+  return [...ids].sort((a, b) => (bal[a] ?? 0) - (bal[b] ?? 0) || put(a) - put(b))[0];
+}

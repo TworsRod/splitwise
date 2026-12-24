@@ -14,15 +14,17 @@ import type { Member, SettlementRow } from "@/lib/types";
 
 // One plan for the whole trip. Nobody pays per purchase: everything is added up and the
 // fewest possible payments clear it. It recalculates whenever anything changes, for everyone.
-export default function SettleUp({ direct, onDirect, plan: planIn, settlements, members, meId, cur, tripId, onChange }: {
+export default function SettleUp({ direct, onDirect, plan: planIn, settlements, members, meId, cur, tripId, tripName, onChange }: {
   direct: boolean; onDirect: (v: boolean) => void; plan: Settlement[]; settlements: SettlementRow[]; members: Member[]; meId: string; cur: string;
-  tripId: string; onChange: () => unknown;
+  tripId: string; tripName: string; onChange: () => unknown;
 }) {
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? "?";
   const [err, setErr] = useState("");
   const [alt, setAlt] = useState("");          // optional second currency, for paying in local money
   const [altRate, setAltRate] = useState<number | null>(null);
   const [qrFor, setQrFor] = useState<number | null>(null);
+  const [copied, setCopied] = useState(""); // whose number was just copied
+  const [noCopy, setNoCopy] = useState(""); // whose number the phone wouldn't copy
   const [round, setRound] = useState(false);   // round payments to a friendly step, remembered on this phone
   // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
   useEffect(() => { try { setRound(localStorage.getItem("roundPay") === "1"); } catch { /* optional */ } }, []);
@@ -57,7 +59,7 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
     let res: { error: { message: string } | null };
     try { res = await supabase.rpc("record_settlement", { p_trip: tripId, p_from: from, p_to: to, p_cents: cents, p_ref: ref }); } catch (x) { res = { error: { message: (x as Error).message } }; }
     if (res.error && isNetworkError(res.error.message)) {
-      if (!addToOutbox(localStorage, { ref, tripId, queuedAt: new Date().toISOString(), op: "settle", args: { p_trip: tripId, p_from: from, p_to: to, p_cents: cents, p_description: `${name(from)} paid ${name(to)}` } }))
+      if (!addToOutbox(localStorage, { ref, tripId, queuedAt: new Date().toISOString(), op: "settle", args: { p_trip: tripId, p_from: from, p_to: to, p_cents: cents, p_description: `${name(from)} paid ${name(to)} ${fmt(cents, cur)}` } }))
         return setErr("Couldn't save: there's no signal and this phone's storage is full.");
       setErr(""); await onChange();
     } else if (res.error) setErr(res.error.message); else { setErr(""); await onChange(); }
@@ -92,7 +94,7 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
         <div role="radiogroup" aria-label="How to settle" className="flex rounded-xl bg-muted p-1 text-sm">
           {([[false, "Fewest payments"], [true, "Who owes whom"]] as const).map(([v, label]) => (
             <button key={label} role="radio" aria-checked={direct === v} onClick={() => onDirect(v)}
-              className={`min-h-[40px] flex-1 rounded-lg px-2 ${direct === v ? "bg-surface font-semibold shadow-sm" : "text-subtle"}`}>{label}</button>
+              className={`min-h-[44px] flex-1 rounded-lg px-2 ${direct === v ? "bg-surface font-semibold shadow-sm" : "text-subtle"}`}>{label}</button>
           ))}
         </div>
       )}
@@ -107,10 +109,17 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
               </div>
               {p.from === meId && mobileOf(p.to) && (
                 <div className="mt-2 font-normal">
-                  <button className="rounded-xl border px-3 py-1.5" onClick={() => setQrFor(qrFor === i ? null : i)}>{qrFor === i ? "Hide PayNow QR" : "Pay with PayNow"}</button>
+                  <div className="flex flex-wrap gap-2">
+                    <button className="min-h-[44px] rounded-xl border px-3" onClick={() => setQrFor(qrFor === i ? null : i)}>{qrFor === i ? "Hide PayNow QR" : "Pay with PayNow"}</button>
+                    <button className="min-h-[44px] rounded-xl border px-3" onClick={() => {
+                      const number = mobileOf(p.to)!.slice(3); // banking apps want the 8 digits
+                      navigator.clipboard.writeText(number).then(() => { setNoCopy(""); setCopied(p.to); }, () => setNoCopy(p.to));
+                    }}>{copied === p.to ? "Number copied ✓" : "Copy number"}</button>
+                  </div>
+                  {noCopy === p.to && <p role="alert" className="mt-1 text-sm text-negative">Couldn&apos;t copy. The number is {mobileOf(p.to)!.slice(3)}.</p>}
                   {qrFor === i && (
                     <div className="mt-2 space-y-1">
-                      <Qr text={paynowPayload(mobileOf(p.to)!, p.cents, "Trip")} label={`PayNow QR to pay ${name(p.to)} ${fmt(p.cents, cur)}`} />
+                      <Qr text={paynowPayload(mobileOf(p.to)!, p.cents, tripName)} label={`PayNow QR to pay ${name(p.to)} ${fmt(p.cents, cur)}`} />
                       <p className="text-sm text-subtle">Scan this with your banking app. Only one phone? Screenshot it, then choose the picture in your app&apos;s QR scanner. Tap Mark paid below once it&apos;s sent.</p>
                     </div>
                   )}

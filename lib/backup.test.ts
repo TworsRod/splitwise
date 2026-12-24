@@ -18,9 +18,10 @@ test("the CSV lists live expenses with names, not ids", () => {
   assert.equal(lines.length, 2);
   assert.equal(lines[1], 'Hanoi,2026-12-01,Pho,Food,Rod,500000,VND,25.00,SGD,"Rod 12.50; Ana 12.50",');
 });
-test("the JSON keeps everything, including deleted versions", () => {
-  const j = JSON.parse(backupJson(d));
+test("the JSON keeps everything, including deleted versions, but not invite codes", () => {
+  const j = JSON.parse(backupJson({ ...d, trips: [{ ...d.trips[0], invite_code: "secret123" }] }));
   assert.equal(j.expenses.length, 2);
+  assert.equal(j.trips[0].name, "Hanoi"); assert.ok(!("invite_code" in j.trips[0]));
   assert.ok(j.exported_at);
 });
 test("the CSV names every payer and the trip's own categories", () => {

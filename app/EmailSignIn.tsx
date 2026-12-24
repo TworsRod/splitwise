@@ -18,7 +18,7 @@ export function useAuth() {
 }
 
 // One form for everything: new here, new phone, or upgrading a temporary account.
-export default function EmailSignIn({ reason }: { reason?: string }) {
+export default function EmailSignIn({ reason, back }: { reason?: string; back?: string }) {
   const [email, setEmail] = useState("");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
@@ -46,7 +46,8 @@ export default function EmailSignIn({ reason }: { reason?: string }) {
   async function send(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true); setErr(""); setMsg("");
-    const redirect = location.href.split("#")[0]; // come back to this same page after tapping the link
+    // come back after tapping the link: to this page, or to `back` when the email may be opened in another browser
+    const redirect = back ? location.origin + back : location.href.split("#")[0];
     const { data } = await supabase.auth.getSession();
     let error = null as { message: string } | null;
     let kind: "email" | "email_change" = "email";

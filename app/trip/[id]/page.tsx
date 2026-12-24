@@ -1,6 +1,6 @@
 "use client";
 import { initial } from "@/lib/avatar";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
@@ -8,11 +8,12 @@ import { balances, directDebts, settleUp } from "@/lib/money";
 import { fmt } from "@/lib/format";
 import Avatar from "../../Avatar";
 import ErrorCard from "../../ErrorCard";
-import { flushOutbox, hiddenByQueue, isNetworkError, loadOutbox, pendingToExpense, plain, type Pending } from "@/lib/outbox";
+import { flushOutbox, hiddenByQueue, isNetworkError, loadOutbox, pendingToExpense, plain, removeFromOutbox, setOutboxError, type Pending } from "@/lib/outbox";
 import type { CommentRow, ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
 import Account from "../../Account";
 import { isLaunch, setLast } from "@/lib/lastTrip";
-import { between, settledBefore, toMoney } from "@/lib/expenseView";
+import { between, nextToPay, settledBefore, toMoney } from "@/lib/expenseView";
+import { missingMigrations } from "@/lib/schema";
 import { coverColour, dateRange } from "@/lib/tripLook";
 import PullToRefresh from "../../PullToRefresh";
 import Notifications from "../../Notifications";
@@ -32,6 +33,19 @@ import SettleUp from "./SettleUp";
 const Settings = dynamic(() => import("./Settings"), { loading: () => <div className="skeleton h-40" aria-hidden /> });
 const Stats = dynamic(() => import("./Stats"), { loading: () => <div className="skeleton h-40" aria-hidden /> });
 import Sheet from "../../Sheet";
+import Refused from "./Refused";
+import InstallSteps from "../../InstallSteps";
+const Why = dynamic(() => import("./Why"), { loading: () => <div className="skeleton h-40" aria-hidden /> });
+
+// Has the database had every change this version needs? Asked once per visit; only a clear answer counts.
+let schema: PromiseLike<string[]> | undefined;
+const behind = () => (schema ??= supabase.rpc("schema_version").then(({ data, error }) => (error && error.code !== "PGRST202" ? [] : missingMigrations(error ? null : (data as number)))));
+
+// the Home Screen icon shows how many changes haven't been looked at (where the phone can do that)
+function Badge({ n }: { n: number }) {
+  useEffect(() => { (n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.())?.catch(() => {}); }, [n]);
+  return null;
+}
 
 type Tab = "balances" | "expenses" | "stats" | "activity" | "more";
 const TABS: { id: Tab; label: string; icon: string }[] = [
@@ -84,7 +98,12 @@ export default function TripPage() {
   const [recurring, setRecurring] = useState<RecurringRow[]>([]);
   const [meId, setMeId] = useState("");
   const [myUid, setMyUid] = useState("");
-  const [form, setForm] = useState<{ editing: ExpenseRow | null; duplicate?: boolean } | null>(null);
+  // ref: the form is fixing something the server refused (and `gone` when the expense it was changing has moved on)
+  const [form, setForm] = useState<{ editing: ExpenseRow | null; duplicate?: boolean; keepDate?: boolean; seriesOn?: boolean; ref?: string; gone?: boolean } | null>(null);
+  const [why, setWhy] = useState(""); // whose balance is being explained
+  const [joined, setJoined] = useState(false); // just came from the invite page
+  const [missing, setMissing] = useState<string[]>([]);
+  const [dbBal, setDbBal] = useState<{ e: ExpenseRow[]; s: SettlementRow[]; bal: Record<string, number> } | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [showQr, setShowQr] = useState(false);
@@ -130,11 +149,11 @@ export default function TripPage() {
           : p.op === "settle" ? supabase.rpc("record_settlement", { p_trip: p.args.p_trip, p_from: p.args.p_from, p_to: p.args.p_to, p_cents: p.args.p_cents, p_ref: p.ref })
           : supabase.rpc("save_expense_v4", { ...p.args, p_ref: p.ref }));
       if (flushed.needsSignIn) setNotice("Some expenses are waiting on this phone. Sign in with your email below and they'll be sent.");
-      if (flushed.rejected.length) setNotice(`Couldn't save: ${flushed.rejected.join("; ")}`);
+      if (flushed.rejected.length) setNotice(`Couldn't delete: ${flushed.rejected.join("; ")}`);
       setPending(loadOutbox(localStorage, id));
       const q = part(id);
       // one round trip, not two: the trip and everything in it are asked for together
-      const [t, m, e, st, c, r, cc] = await Promise.all([q.trip(), q.members(), q.expenses(), q.settlements(), q.comments(), q.recurring(), q.cats()]);
+      const [t, m, e, st, c, r, b] = await Promise.all([q.trip(), q.members(), q.expenses(), q.settlements(), q.comments(), q.recurring(), q.balances()]);
       if (mine !== seq.current) return;
       if (t.error?.code === "PGRST116") throw new Error(GONE); // no such row for us: deleted, or we were removed
       const failed = [t, m, e, st, c, r].find((x) => x.error);
@@ -146,9 +165,10 @@ export default function TripPage() {
         // refetch only when something was actually added
         supabase.rpc("catch_up_recurring", { p_trip: id }).then((c) => (c.data ? part(id).expenses() : null)).then((x) => { if (x?.data) { setAllExpenses(x.data as ExpenseRow[]); try { const s = JSON.parse(localStorage.getItem(`snap:${id}`) ?? "null"); if (s) { s.expenses = x.data; localStorage.setItem(`snap:${id}`, JSON.stringify(s)); } } catch { /* offline copy just won't update */ } } }, () => {});
       }
-      const snap: Snap = { trip: cc.data ? { ...t.data, custom_categories: parseCustom(cc.data.custom_categories) } : t.data, members: m.data ?? [], expenses: (e.data as ExpenseRow[]) ?? [], settlements: st.data ?? [],
+      const snap: Snap = { trip: { ...t.data, custom_categories: parseCustom(t.data.custom_categories) }, members: m.data ?? [], expenses: (e.data as ExpenseRow[]) ?? [], settlements: st.data ?? [],
         comments: c.data ?? [], recurring: r.data ?? [], uid: user.id };
       apply(snap);
+      setDbBal(b.data ? { e: snap.expenses, s: snap.settlements, bal: b.data as Record<string, number> } : null); // none on a database before 0030
       setOffline(false); setError("");
       try { localStorage.setItem(`snap:${id}`, JSON.stringify(snap)); } catch { /* storage full or blocked: offline copy just won't update */ }
     } catch (err) {
@@ -204,12 +224,19 @@ export default function TripPage() {
   useEffect(() => {
     if (!trip || shortcut.current) return;
     shortcut.current = true;
-    const go = new URLSearchParams(location.search).get("go");
-    if (!go) return;
+    const params = new URLSearchParams(location.search), go = params.get("go"), isNew = params.has("joined");
+    if (!go && !isNew) return;
     history.replaceState(null, "", location.pathname);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- runs once, when the trip first loads
+    if (isNew) setJoined(true);
     if (go === "add" && !trip.locked_at) setForm({ editing: null }); else if (go === "settle") setTab("balances");
   }, [trip]);
+  useEffect(() => { if (myUid) behind().then(setMissing, () => {}); }, [myUid]);
+  // only the trip's creator is told (the person who looks after the database), and it goes in the nightly email too
+  const stale = !!trip && !!myUid && trip.owner_user === myUid ? missing.join(", ") : "";
+  useEffect(() => {
+    if (stale) supabase.rpc("report_error", { p_message: `The database is behind the app. Run ${stale}`, p_detail: "", p_page: "/trip", p_agent: navigator.userAgent.slice(0, 200) }).then(() => {}, () => {});
+  }, [stale]);
   // the first visit counts as a look, so a new joiner isn't told the whole trip is news
   useEffect(() => {
     let at = localStorage.getItem(`seen:${id}`);
@@ -236,24 +263,27 @@ export default function TripPage() {
   );
 
   const members = allMembers.filter((m) => !m.removed_at);
-  const waiting = pending.filter((p) => !p.op).map(pendingToExpense);
-  const replaced = hiddenByQueue(pending); // old versions of expenses with an edit or delete waiting
+  const queued = pending.filter((p) => !p.error); // refused ones don't count until they are fixed
+  const waiting = queued.filter((p) => !p.op).map(pendingToExpense);
+  const replaced = hiddenByQueue(queued); // old versions of expenses with an edit or delete waiting
   const expenses = [...waiting, ...allExpenses.filter((x) => !x.deleted_at && !replaced.has(x.id))];
   // payments marked while offline count straight away; they're sent when the connection is back
-  const waitingPayments: SettlementRow[] = pending.filter((p) => p.op === "settle").map((p) => ({
+  const waitingPayments: SettlementRow[] = queued.filter((p) => p.op === "settle").map((p) => ({
     id: `pending:${p.ref}`, from_member: p.args.p_from as string, to_member: p.args.p_to as string, cents: p.args.p_cents as number, created_at: p.queuedAt, undone_at: null }));
   const liveSettlements = [...waitingPayments, ...settlements.filter((s) => !s.undone_at)];
   const cur = trip.currency;
-  const bal = balances(
+  const added = balances(
     allMembers.map((m) => m.id),
     expenses.map(toMoney),
     liveSettlements.map((s) => ({ from: s.from_member, to: s.to_member, cents: s.cents })),
   );
+  // the database adds them up (trip_balances); the phone's own sum covers what that hasn't seen: offline, unsent items, a live update
+  const bal = dbBal && dbBal.e === allExpenses && dbBal.s === settlements && queued.length === 0 ? { ...added, ...dbBal.bal } : added;
   const liveShares = expenses.map(toMoney);
   const plan = direct
     ? directDebts(liveShares, liveSettlements.map((s) => ({ from: s.from_member, to: s.to_member, cents: s.cents })))
     : settleUp(bal);
-  const link = `${location.origin}/join/${trip.invite_code}`;
+  const link = `${location.origin}/join#${trip.invite_code}`; // after the #, the code isn't sent to any server
   const nameOf = (mid: string) => allMembers.find((m) => m.id === mid)?.name ?? "?";
   const whoUid = (uid: string) => allMembers.find((m) => m.user_id === uid)?.name ?? "Someone";
 
@@ -270,16 +300,23 @@ export default function TripPage() {
     return allMembers.filter((m) => !m.removed_at || on.has(m.id));
   };
   const card = "rounded-2xl bg-surface p-4 shadow-sm";
-  const openAdd = () => { setForm({ editing: null }); };
-  const addButton = !anon && !trip.locked_at && (
-    <button onClick={openAdd} aria-label="Add expense" className="fixed bottom-[5rem] right-4 z-30 grid size-14 place-items-center rounded-full bg-primary text-on-primary shadow-lg">
-      <svg aria-hidden viewBox="0 0 24 24" className="size-7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
-    </button>
-  );
+  const canAdd = !anon && !trip.locked_at;
+  const next = members.length > 1 && expenses.length > 0 ? nextToPay(members.map((m) => m.id), bal, expenses) : "";
+  const requeued = () => setPending(loadOutbox(localStorage, id));
+  const retry = (p: Pending) => { setOutboxError(localStorage, id, p.ref, undefined); requeued(); load(); };
+  // open what was refused in the form again: as an edit if the expense it changed is still there, otherwise as a new one
+  const fix = (p: Pending) => {
+    const was = allExpenses.find((x) => x.id === p.args.p_id && !x.deleted_at);
+    const row = pendingToExpense(p);
+    setForm(was ? { editing: { ...row, id: was.id, root_id: was.root_id, recurring_id: was.recurring_id, receipt_path: was.receipt_path, receipt_paths: was.receipt_paths }, ref: p.ref }
+      : { editing: row, duplicate: true, keepDate: true, ref: p.ref, gone: !!p.args.p_id });
+  };
+  const series = form?.editing && !form.duplicate ? recurring.find((r) => r.id === form.editing!.recurring_id && !r.stopped_at) ?? null : null;
 
   return (
-    <main data-hue={trip.hue ?? undefined} style={trip.hue !== null && trip.hue !== undefined ? ({ "--hue": trip.hue } as React.CSSProperties) : undefined} className="mx-auto w-full max-w-md space-y-4 px-4 pb-40 pt-4 lg:max-w-5xl">
+    <main data-hue={trip.hue ?? undefined} style={trip.hue !== null && trip.hue !== undefined ? ({ "--hue": trip.hue } as React.CSSProperties) : undefined} className="mx-auto w-full max-w-md space-y-4 px-4 pb-28 pt-4 lg:max-w-5xl">
       <PullToRefresh onRefresh={load} />
+      <Badge n={fresh.length} />
       <header className="flex items-center gap-3">
         <Link aria-label="Back to my trips" href="/" className="grid size-10 shrink-0 place-items-center rounded-full bg-surface text-xl shadow-sm">‹</Link>
         {(trip.emoji || trip.hue !== null) && <span className="grid size-10 shrink-0 place-items-center rounded-full text-xl text-white" style={{ background: coverColour(trip.hue) }} aria-hidden>{trip.emoji || initial(trip.name)}</span>}
@@ -294,6 +331,9 @@ export default function TripPage() {
       {notice && <p role="alert" className="rounded-2xl bg-notice p-3 text-sm text-notice-fg">{notice} <button className="underline" onClick={() => setNotice("")}>Dismiss</button></p>}
       {trip.locked_at && <p role="status" className="rounded-2xl bg-muted-strong p-3 text-sm">🔒 Locked: everyone is settled up. The trip creator can unlock it under More.</p>}
       {anon && <EmailSignIn reason="Sign in with your email to add or change anything" />}
+      {stale && <p role="alert" className="rounded-2xl bg-notice p-3 text-sm text-notice-fg [overflow-wrap:anywhere]">The database is behind the app, so some things won&apos;t work yet. In Supabase, open the SQL editor and run <b>{stale}</b> from supabase/migrations.</p>}
+      {joined && <InstallSteps onClose={() => setJoined(false)} />}
+      <Refused items={pending.filter((p) => p.error)} onRetry={retry} onEdit={fix} onDiscard={(p) => { removeFromOutbox(localStorage, id, p.ref); requeued(); }} />
 
       {fresh.length > 0 && (
         <div role="status" className="rounded-2xl bg-muted p-3 text-sm">
@@ -316,6 +356,7 @@ export default function TripPage() {
               })()}</p>
               <p className="mt-1 text-4xl font-bold leading-[1.1]" style={{ fontSize: "min(2.25rem, 9vw)" }}><CountUp cents={meId ? Math.abs(myBal) : total} cur={cur} /></p>
               <p className="mt-2 text-sm opacity-90">{expenses.length === 0 ? "No spending yet" : <>{fmt(total, cur)} spent across {expenses.length} expense{expenses.length === 1 ? "" : "s"}</>}</p>
+              {meId && expenses.length > 0 && <button type="button" onClick={() => setWhy(meId)} className="mt-3 min-h-[44px] rounded-xl border border-on-primary px-4 text-sm font-medium">See why</button>}
             </section>
   
             {expenses.length === 0 ? (
@@ -324,16 +365,19 @@ export default function TripPage() {
                 <p className="mt-1 text-sm text-subtle">Add the first expense and everyone&apos;s balance will show up here.</p>
               </section>
             ) : (
-              <><SettleUp direct={direct} onDirect={setDirect} plan={plan} settlements={liveSettlements} members={allMembers} meId={meId} cur={cur} tripId={id} onChange={() => { setPending(loadOutbox(localStorage, id)); return load(); }} /></>
+              <><SettleUp direct={direct} onDirect={setDirect} plan={plan} settlements={liveSettlements} members={allMembers} meId={meId} cur={cur} tripId={id} tripName={trip.name} onChange={() => { setPending(loadOutbox(localStorage, id)); return load(); }} /></>
             )}
   
             {expenses.length > 0 && (
               <section className={card}>
                 <h2 className="mb-2 font-semibold">Who owes what</h2>
+                {next && <p className="mb-1 text-sm text-subtle [overflow-wrap:anywhere]">Who pays next? <b className="text-foreground">{next === meId ? "You" : nameOf(next)}</b>, {(bal[next] ?? 0) < 0 ? `furthest behind on ${next === meId ? "your" : "their"} share` : `who ${next === meId ? "have" : "has"} paid least so far`}.</p>}
+                <p className="text-sm text-subtle">Tap a name to see what makes up their balance.</p>
                 <ul className="divide-y divide-line">
                   {/* someone who left but still has money outstanding stays listed, or their balance would seem to vanish */}
                   {allMembers.filter((m) => !m.removed_at || bal[m.id]).map((m) => (
-                    <li key={m.id} className="flex items-center gap-3 py-2.5">
+                    <li key={m.id}>
+                      <button type="button" onClick={() => setWhy(m.id)} className="flex w-full items-center gap-3 py-2.5 text-left">
                       <Avatar id={m.id} name={m.name} />
                       {/* an amount that doesn't fit beside the name drops under it, instead of squeezing the name into pieces */}
                       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 [&>:last-child]:ml-auto">
@@ -346,6 +390,7 @@ export default function TripPage() {
                         return <span className="text-right text-sm tabular-nums text-subtle">{b === 0 ? "settled up" : b > 0 ? `is owed ${fmt(b, cur)}` : `owes ${fmt(-b, cur)}`}</span>;
                       })()}
                       </div>
+                      </button>
                     </li>
                   ))}
                 </ul>
@@ -354,7 +399,7 @@ export default function TripPage() {
   </div>}
           {(tab === "expenses" || wide) && <div>
 
-        <ExpenseList expenses={expenses} allRows={allExpenses} readOnly={!!trip.locked_at} members={allMembers} comments={comments} meId={meId} cur={cur} tripId={id} settledBefore={cutoff} startOn={trip.start_on}
+        <ExpenseList expenses={expenses} allRows={allExpenses} readOnly={!!trip.locked_at} canAdd={canAdd} members={allMembers} comments={comments} meId={meId} cur={cur} tripId={id} settledBefore={cutoff} startOn={trip.start_on}
           onEdit={(x) => setForm({ editing: x })} onDuplicate={(x) => setForm({ editing: x, duplicate: true })} onChange={load} />
           </div>}
         </div>
@@ -407,32 +452,48 @@ export default function TripPage() {
           {!anon && !trip.locked_at && <AddPerson tripId={id} onAdded={load} members={members} />}
           {!anon && <Notifications />}
           {!anon && <StorageMeter />}
-          {!anon && <Settings tripId={id} trip={trip} members={members} allMembers={allMembers} expenses={expenses} allRows={allExpenses} settlements={liveSettlements}
-            recurring={recurring} meId={meId} onChange={load} />}
+          {!anon && <Settings tripId={id} trip={trip} members={members} allMembers={allMembers} expenses={expenses} settlements={liveSettlements}
+            recurring={recurring} meId={meId} onChange={load} onEditSeries={(x) => setForm({ editing: x, seriesOn: true })} />}
           {!anon && <Account />}
         </>
       )}
 
-      {(tab === "balances" || tab === "expenses") && addButton}
-
       <nav aria-label="Trip sections" className="fixed inset-x-0 bottom-0 z-30 border-t bg-surface pb-[env(safe-area-inset-bottom)]">
-        <ul className="mx-auto grid max-w-md grid-cols-5">
-          {TABS.map((t) => (
-            <li key={t.id}>
-              <button onClick={() => { setTab(t.id); window.scrollTo({ top: 0 }); }} aria-current={tab === t.id ? "page" : undefined}
-                className={`flex w-full flex-col items-center gap-0.5 py-2 text-xs font-medium ${tab === t.id ? "text-primary" : "text-subtle"}`}>
-                <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={t.icon} /></svg>
-                {t.label}
-              </button>
-            </li>
+        <ul className={`mx-auto grid max-w-md ${canAdd ? "grid-cols-6" : "grid-cols-5"}`}>
+          {TABS.map((t, i) => (
+            <Fragment key={t.id}>
+              {i === 2 && canAdd && (
+                <li className="grid place-items-center">
+                  <button onClick={() => setForm({ editing: null })} aria-label="Add expense" className="grid size-12 place-items-center rounded-full bg-primary text-on-primary shadow">
+                    <svg aria-hidden viewBox="0 0 24 24" className="size-7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+                  </button>
+                </li>
+              )}
+              <li>
+                <button onClick={() => { setTab(t.id); window.scrollTo({ top: 0 }); }} aria-current={tab === t.id ? "page" : undefined}
+                  className={`flex w-full flex-col items-center gap-0.5 py-2 text-[11px] font-medium min-[360px]:text-xs ${tab === t.id ? "text-primary" : "text-subtle"}`}>
+                  <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={t.icon} /></svg>
+                  {t.label}
+                </button>
+              </li>
+            </Fragment>
           ))}
         </ul>
       </nav>
 
+      {why && (
+        <Sheet title={why === meId ? "Your balance" : `${nameOf(why)}'s balance`} onClose={() => setWhy("")} tall>
+          <Why member={why} you={why === meId} expenses={expenses} settlements={liveSettlements} balance={bal[why] ?? 0} name={nameOf} cur={cur} />
+        </Sheet>
+      )}
+
       {form && (
-        <Sheet title={form.duplicate ? "Duplicate expense" : form.editing ? "Edit expense" : "Add expense"} onClose={() => setForm(null)} tall>
-          <ExpenseForm key={`${form.duplicate ? "dup:" : ""}${form.editing?.id ?? "new"}`} tripId={id} tripCurrency={cur} localCurrency={trip.local_currency} tripStart={trip.start_on} tripEnd={trip.end_on} members={formMembers(form.duplicate ? null : form.editing)} meId={meId}
-            editing={form.editing} duplicate={form.duplicate} history={allExpenses} onDone={() => { setForm(null); setPending(loadOutbox(localStorage, id)); load(); }} />
+        <Sheet title={form.ref ? "Fix expense" : form.duplicate ? "Duplicate expense" : form.editing ? "Edit expense" : "Add expense"} onClose={() => setForm(null)} tall>
+          {form.gone && <p role="status" className="mb-3 rounded-xl bg-notice p-2 text-sm text-notice-fg">The expense this was changing has since been changed or removed, so this saves as a new one. Check the list first.</p>}
+          <ExpenseForm key={`${form.duplicate ? "dup:" : ""}${form.editing?.id ?? "new"}`} tripId={id} tripCurrency={cur} localCurrency={trip.local_currency} localRate={trip.local_rate} tripStart={trip.start_on} tripEnd={trip.end_on} members={formMembers(form.duplicate ? null : form.editing)} meId={meId} myUid={myUid}
+            editing={form.editing} duplicate={form.duplicate} keepDate={form.keepDate} series={series} seriesOn={form.seriesOn} history={allExpenses}
+            onStored={() => { if (form.ref) { removeFromOutbox(localStorage, id, form.ref); requeued(); } }}
+            onDone={() => { setForm(null); requeued(); load(); }} />
         </Sheet>
       )}
     </main>

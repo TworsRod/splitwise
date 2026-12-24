@@ -48,3 +48,22 @@ test("groupByDay groups by date with a total, and leaves unsaved expenses out of
   assert.deepEqual(g.map((x) => [x.key, x.items.length, x.total]), [["2026-12-03", 1, 100], ["2026-12-02", 3, 750]]);
   assert.deepEqual(groupByDay(rows, false).map((x) => x.key), ["2026-12-02", "2026-12-03"]);
 });
+
+test("the same bill logged by someone else that day is spotted", async () => {
+  const { sameBill } = await import("./expenseView.ts");
+  const row = { amount_cents: 1200, currency: "SGD", spent_on: "2026-12-02", created_by: "ana", deleted_at: null as string | null };
+  const me = { amount_cents: 1200, currency: "SGD", spent_on: "2026-12-02" };
+  assert.equal(sameBill([row], me, "rod"), row);
+  assert.equal(sameBill([row], me, "ana"), undefined); // my own entries are the other warning
+  assert.equal(sameBill([{ ...row, deleted_at: "x" }], me, "rod"), undefined);
+  assert.equal(sameBill([row], { ...me, currency: "VND" }, "rod"), undefined);
+  assert.equal(sameBill([row], { ...me, spent_on: "2026-12-03" }, "rod"), undefined);
+});
+
+test("next to pay: the one who owes most, then whoever has put in least", async () => {
+  const { nextToPay } = await import("./expenseView.ts");
+  const rows = [e("a", 3000, {}), e("b", 1000, {})];
+  assert.equal(nextToPay(["a", "b", "c"], { a: 2000, b: -500, c: -1500 }, rows), "c");
+  assert.equal(nextToPay(["a", "b", "c"], { a: 0, b: 0, c: 0 }, rows), "c");
+  assert.equal(nextToPay(["a", "b"], {}, rows), "b");
+});

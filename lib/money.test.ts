@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { splitEqual, splitByWeights, splitToWeights, convert, balances, directDebts, settleUp, settleUpGreedy, itemSubtotals, type Expense } from "./money.ts";
+import { splitEqual, splitByWeights, splitToWeights, convert, balances, breakdown, directDebts, settleUp, settleUpGreedy, itemSubtotals, type Expense } from "./money.ts";
 
 test("10.00 three ways = 334/333/333", () => {
   assert.deepEqual(splitEqual(1000, 3), [334, 333, 333]);
@@ -160,4 +160,17 @@ test("editing a split: the boxes give the same shares back", () => {
   const cents = splitByWeights(12345, [3, 3, 1]);
   assert.deepEqual(splitByWeights(12345, splitToWeights("shares", cents, 12345, 2)), cents);
   assert.equal(splitToWeights("percent", cents, 12345, 2).reduce((a, b) => a + b, 0).toFixed(2), "100.00");
+});
+
+test("a balance breaks down into the expenses and payments behind it", () => {
+  const exp: Expense[] = [
+    { paidBy: "A", shares: { A: 3000, B: 3000, C: 3000 } },
+    { paidBy: "B", shares: { B: 1500, C: 1500 } },
+    { paidBy: "A", shares: { A: 500, C: 500 }, payers: { B: 600, C: 400 } },
+    { paidBy: "C", shares: { C: 200 } },
+  ];
+  const paid = [{ from: "C", to: "A", cents: 1000 }];
+  const bal = balances(["A", "B", "C"], exp, paid);
+  for (const m of ["A", "B", "C"]) assert.equal(breakdown(m, exp, paid).reduce((a, x) => a + x.cents, 0), bal[m]);
+  assert.deepEqual(breakdown("B", exp, paid).map((x) => x.cents), [-3000, 1500, 600]);
 });

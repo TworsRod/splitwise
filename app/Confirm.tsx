@@ -13,7 +13,7 @@ export function useConfirm(): [(message: string, yes?: string, danger?: boolean)
   const close = (ok: boolean) => { done.current?.(ok); done.current = null; setQ(null); };
   const dialog = q && (
     <Sheet title="Are you sure?" onClose={() => close(false)}>
-      <p className="mb-4 text-sm">{q.message}</p>
+      <p className="mb-4 text-sm [overflow-wrap:anywhere]">{q.message}</p>
       <div className="flex gap-2">
         <button onClick={() => close(false)} className="min-h-[44px] flex-1 rounded-xl border">Cancel</button>
         <button onClick={() => close(true)} className={`min-h-[44px] flex-1 rounded-xl font-semibold ${q.danger ? "bg-negative text-on-negative" : "bg-primary text-on-primary"}`}>{q.yes}</button>

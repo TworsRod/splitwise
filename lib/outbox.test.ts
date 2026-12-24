@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addToOutbox, flushOutbox, isNetworkError, plain, loadOutbox, pendingToExpense, type Pending } from "./outbox.ts";
+import { addToOutbox, flushOutbox, isNetworkError, plain, loadOutbox, pendingToExpense, setOutboxError, type Pending } from "./outbox.ts";
 
 const fake = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };
 const item = (ref: string): Pending => ({ ref, tripId: "t", queuedAt: "2026-01-01T00:00:00Z",
@@ -18,10 +18,20 @@ test("a network failure keeps the rest queued", async () => {
   const r = await flushOutbox(s, "t", async () => { throw new TypeError("Failed to fetch"); });
   assert.equal(r.offline, true); assert.equal(loadOutbox(s, "t").length, 2);
 });
-test("a server rejection is dropped and reported, the rest still go", async () => {
+test("a refused save is kept with the reason, not sent again until retried; the rest still go", async () => {
   const s = fake(); addToOutbox(s, item("1")); addToOutbox(s, item("2"));
-  const r = await flushOutbox(s, "t", async (p) => ({ error: p.ref === "1" ? { message: "not a member" } : null }));
-  assert.equal(r.sent, 1); assert.equal(r.rejected.length, 1); assert.equal(loadOutbox(s, "t").length, 0);
+  const send = async (p: Pending) => ({ error: p.ref === "1" ? { message: "not a member" } : null });
+  const r = await flushOutbox(s, "t", send);
+  assert.equal(r.sent, 1); assert.equal(r.rejected.length, 0);
+  assert.deepEqual(loadOutbox(s, "t").map((p) => [p.ref, p.error]), [["1", "not a member"]]);
+  assert.equal((await flushOutbox(s, "t", send)).sent, 0); // left alone
+  setOutboxError(s, "t", "1", undefined);
+  assert.equal((await flushOutbox(s, "t", async () => ({ error: null }))).sent, 1); assert.equal(loadOutbox(s, "t").length, 0);
+});
+test("a refused delete is dropped and reported", async () => {
+  const s = fake(); addToOutbox(s, { ...item("1"), op: "delete" });
+  const r = await flushOutbox(s, "t", async () => ({ error: { message: "this trip is locked" } }));
+  assert.deepEqual(r.rejected, ["1: this trip is locked"]); assert.equal(loadOutbox(s, "t").length, 0);
 });
 test("a server that is down or busy keeps the item; an already-saved one counts as sent", async () => {
   const s = fake(); addToOutbox(s, item("1"));

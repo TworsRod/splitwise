@@ -4,17 +4,21 @@ on:
     branches: [main]
   pull_request:
 
+# the workflow only needs to read the code
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       # the build talks to a fake Supabase (see e2e/fake.ts), never the real one
       NEXT_PUBLIC_SUPABASE_URL: https://mock.supabase.co
       NEXT_PUBLIC_SUPABASE_ANON_KEY: test
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
@@ -25,7 +29,7 @@ jobs:
       - run: npm run build
       - run: node scripts/bundle-budget.mjs # the app's JavaScript must stay under its size budget
       - run: npx tsc --noEmit
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium webkit
       - run: npm run e2e -- --trace off
 
   # every migration, in order, on a real Postgres, then checks of the money and permission rules (tests/sql)
@@ -33,7 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # the runner image no longer ships Postgres, so install it and use whichever version apt gives us (the script needs 15+)
       - run: sudo apt-get update && sudo apt-get install -y postgresql
       - run: PG_BIN="$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1)" tests/sql/run.sh

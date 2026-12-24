@@ -14,7 +14,7 @@ export default function ThemePicker() {
       <div className="flex rounded-xl bg-muted p-1">
         {OPTIONS.map((o) => (
           <button key={o.value} role="radio" aria-checked={t === o.value} onClick={() => { setT(o.value); setTheme(o.value); }}
-            className={`min-h-[36px] rounded-lg px-3 ${t === o.value ? "bg-surface font-semibold shadow-sm" : "text-subtle"}`}>{o.label}</button>
+            className={`min-h-[44px] rounded-lg px-3 ${t === o.value ? "bg-surface font-semibold shadow-sm" : "text-subtle"}`}>{o.label}</button>
         ))}
       </div>
     </div>

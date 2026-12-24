@@ -25,7 +25,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
       className={`${outfit.variable} ${dmSans.variable} h-full antialiased`}
     >
-      <head><script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} /></head>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
+        {/* start connecting to the database while the page's own code is still loading */}
+        <link rel="preconnect" href={process.env.NEXT_PUBLIC_SUPABASE_URL} crossOrigin="anonymous" />
+      </head>
       <body className="min-h-full flex flex-col">{children}<RegisterSW /><Haptics /><ErrorReporter /></body>
     </html>
   );

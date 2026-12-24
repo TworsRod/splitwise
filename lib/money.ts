@@ -56,6 +56,18 @@ export function balances(members: string[], expenses: Expense[], settlements: Se
   return bal;
 }
 
+/** What makes up one person's balance: each expense and payment that moves it, with the signed amount. Adds up to balances()[m]. */
+export function breakdown<E extends Expense, S extends Settlement>(m: string, expenses: E[], settlements: S[] = []) {
+  const out: ({ cents: number; expense: E; paid: number; share: number; payment?: undefined } | { cents: number; payment: S; expense?: undefined })[] = [];
+  for (const e of expenses) {
+    const paid = e.payers ? e.payers[m] ?? 0 : e.paidBy === m ? Object.values(e.shares).reduce((a, b) => a + b, 0) : 0;
+    const share = e.shares[m] ?? 0;
+    if (paid || share) out.push({ expense: e, paid, share, cents: paid - share });
+  }
+  for (const s of settlements) if (s.from === m || s.to === m) out.push({ payment: s, cents: s.from === m ? s.cents : -s.cents });
+  return out;
+}
+
 /** Quick fallback: match the biggest debtor with the biggest creditor. Not always the fewest payments. */
 export function settleUpGreedy(bal: Record<string, number>): Settlement[] {
   const b = { ...bal };
