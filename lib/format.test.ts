@@ -28,6 +28,9 @@ test("with no signal, the last rate for that pair is reused and labelled", async
     assert.equal(offline?.rate, 0.000053);
     assert.ok(offline?.cachedOn);
     assert.equal(await fetchRateCached("USD", "SGD", undefined, store), null); // nothing remembered for another pair
+    globalThis.fetch = (async () => new Response(JSON.stringify({ eur: { sgd: 1.4 } }))) as typeof fetch;
+    await fetchRateCached("EUR", "SGD", "2020-01-01", store);
+    assert.equal(mem.has("rate:EUR>SGD"), false); // a past day's rate isn't kept as if it were current
   } finally { globalThis.fetch = real; }
 });
 
@@ -39,12 +42,16 @@ test("moneyParts splits currency and number, with a real minus", async () => {
   assert.deepEqual(moneyParts(5000, "JPY"), { cur: "JPY", num: "5,000" });
 });
 
-import { roundTo, roundUnit } from "./format.ts";
+import { roundPlan, roundTo, roundUnit } from "./format.ts";
 test("payments round to a sensible step per currency", () => {
   assert.equal(roundTo(1337, roundUnit("SGD")), 1335);
   assert.equal(roundTo(1338, roundUnit("SGD")), 1340);
   assert.equal(roundTo(123456, roundUnit("VND")), 123000);
   assert.equal(roundTo(12, roundUnit("SGD")), 10);
+});
+test("one person's rounded payments add up to their rounded total", () => {
+  const plan = [{ from: "a", to: "b", cents: 133300 }, { from: "a", to: "c", cents: 133300 }, { from: "d", to: "b", cents: 20000 }];
+  assert.deepEqual(roundPlan(plan, 100000).map((p) => p.cents), [100000, 200000]);
 });
 
 test("currency decimals match the database's currency_digits(), whatever the browser's own data says", async () => {

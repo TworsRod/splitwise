@@ -29,3 +29,13 @@ test("a payment this phone recorded is mine even when the other person paid", ()
   assert.equal(mineOf(["r1"]), true);
   assert.equal(mineOf([]), false);
 });
+
+test("removed comments stay hidden, undone payments say so, and an edit is added only once", () => {
+  const ev = buildEvents({
+    ...base,
+    expenses: [x({ deleted_at: "2026-01-02T10:00:00Z" }), x({ id: "e2", root_id: "e1", created_at: "2026-01-02T10:00:00Z" })],
+    settlements: [{ from_member: "m2", to_member: "m1", cents: 500, created_at: "2026-01-05T10:00:00Z", undone_at: "2026-01-06T10:00:00Z" }],
+    comments: [{ member_id: "m1", body: "oops", created_at: "2026-01-03T10:00:00Z", removed_at: "2026-01-04T10:00:00Z" }],
+  });
+  assert.deepEqual(ev.map((e) => e.text), ['Undone: Ben paid Ana $5', 'Ben paid Ana $5', 'Ana edited "Dinner"', 'Ana added "Dinner"']);
+});

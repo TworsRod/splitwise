@@ -43,3 +43,22 @@ test("a missing line is flagged", () => {
   const r = parseReceipt("Beer 6.00\nTotal 14.00");
   assert.match(checkTotal(r), /receipt total is 14\.00 but these add up to 6\.00/);
 });
+test("currency signs and words around prices", () => {
+  const r = parseReceipt("Latte S$ 5.50\nCroissant 4,20 €\nFarm eggs 6.00\nRamen ¥950.00", 2);
+  assert.deepEqual(r.items, [{ name: "Latte", amount: "5.50" }, { name: "Croissant", amount: "4.20" }, { name: "Farm eggs", amount: "6.00" }, { name: "Ramen", amount: "950.00" }]);
+  assert.deepEqual(parseReceipt("Pho 65.000đ\nCa phe 30,000 VND", 0).items.map((i) => i.amount), ["65000", "30000"]);
+  assert.deepEqual(parseReceipt("おにぎり ¥80\nTable 12\nTel: 6123 4567\n12/12/2026", 0).items, [{ name: "おにぎり", amount: "80" }]);
+});
+test("discounts are taken off, not added as items", () => {
+  const r = parseReceipt("Steak 30.00\nMember discount -3.00\nVoucher 2.00\nTotal 25.00");
+  assert.deepEqual(r.items, [{ name: "Steak", amount: "30.00" }]);
+  assert.equal(r.discount, "5.00");
+  assert.match(checkTotal(r), /discount of 5\.00.*adds up to the receipt total \(25\.00\)/);
+  assert.equal(parseReceipt("Fish - 12.00").items.length, 1); // a spaced dash is a separator, not a minus
+});
+test("tax summaries and included tax don't change the sums, and foreign totals are recognised", () => {
+  const r = parseReceipt("Pasta 12,00\nTotale 12,00\nTotal GST 0.99\nGST incl. 0.99\nContanti 20,00\nBar 20,00\nResto 8,00");
+  assert.deepEqual([r.items.length, r.tax, r.total], [1, "", "12.00"]);
+  assert.equal(parseReceipt("Bar snacks 8.00").items.length, 1);
+  assert.equal(parseReceipt("Kuboos 0.250", 3).items[0].amount, "0.250"); // three-decimal currencies
+});

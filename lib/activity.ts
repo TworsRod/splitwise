@@ -1,8 +1,8 @@
 // The Activity list: who added, edited, removed, paid and commented, newest first.
 export type Ev = { at: string; text: string; mine: boolean };
 type Exp = { id: string; root_id: string | null; created_at: string; created_by: string; deleted_at: string | null; description: string };
-type Pay = { from_member: string; to_member: string; cents: number; created_at: string; client_ref?: string | null };
-type Com = { member_id: string; body: string; created_at: string };
+type Pay = { from_member: string; to_member: string; cents: number; created_at: string; undone_at?: string | null; client_ref?: string | null };
+type Com = { member_id: string; body: string; created_at: string; removed_at?: string | null };
 
 export function buildEvents(o: {
   expenses: Exp[]; settlements: Pay[]; comments: Com[]; meId: string; myUid: string; myPayRefs?: string[]; // payments this phone recorded, whoever paid
@@ -12,14 +12,19 @@ export function buildEvents(o: {
   for (const y of [...o.expenses].sort((a, b) => a.created_at.localeCompare(b.created_at))) { const k = y.root_id ?? y.id; families.set(k, [...(families.get(k) ?? []), y]); }
   return [
     ...o.expenses.flatMap((x): Ev[] => [
-      { at: x.created_at, text: `${o.byUid(x.created_by)} added "${x.description}"`, mine: x.created_by === o.myUid },
+      // only the first version was "added"; later ones show as edits below
+      ...(families.get(x.root_id ?? x.id)![0] === x ? [{ at: x.created_at, text: `${o.byUid(x.created_by)} added "${x.description}"`, mine: x.created_by === o.myUid }] : []),
       ...(x.deleted_at ? [(() => {
         // an edit leaves the old version deleted and a newer one in the same family; with no newer one it was deleted
         const next = (families.get(x.root_id ?? x.id) ?? []).find((y) => y.id !== x.id && y.created_at >= x.created_at);
         return next ? { at: x.deleted_at, text: `${o.byUid(next.created_by)} edited "${x.description}"`, mine: next.created_by === o.myUid } : { at: x.deleted_at, text: `"${x.description}" was removed`, mine: false };
       })()] : []),
     ]),
-    ...o.settlements.map((s): Ev => ({ at: s.created_at, text: `${o.byMember(s.from_member)} paid ${o.byMember(s.to_member)} ${o.money(s.cents)}`, mine: s.from_member === o.meId || !!s.client_ref && !!o.myPayRefs?.includes(s.client_ref) })),
-    ...o.comments.map((c): Ev => ({ at: c.created_at, text: `${o.byMember(c.member_id)} commented: "${c.body}"`, mine: c.member_id === o.meId })),
+    ...o.settlements.flatMap((s): Ev[] => {
+      const mine = s.from_member === o.meId || !!s.client_ref && !!o.myPayRefs?.includes(s.client_ref);
+      const what = `${o.byMember(s.from_member)} paid ${o.byMember(s.to_member)} ${o.money(s.cents)}`;
+      return [{ at: s.created_at, text: what, mine }, ...(s.undone_at ? [{ at: s.undone_at, text: `Undone: ${what}`, mine }] : [])];
+    }),
+    ...o.comments.filter((c) => !c.removed_at).map((c): Ev => ({ at: c.created_at, text: `${o.byMember(c.member_id)} commented: "${c.body}"`, mine: c.member_id === o.meId })),
   ].sort((a, b) => b.at.localeCompare(a.at));
 }

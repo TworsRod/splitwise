@@ -6,7 +6,7 @@ const CurrencyPicker = dynamic(() => import("../../CurrencyPicker"), { loading: 
 import Money from "../../Money";
 import { supabase } from "@/lib/supabase";
 import { addToOutbox, isNetworkError, removeFromOutbox } from "@/lib/outbox";
-import { digits, fetchRate, fmt, roundTo, roundUnit, toMinor } from "@/lib/format";
+import { digits, fetchRate, fmt, roundPlan, roundUnit, toMinor } from "@/lib/format";
 import { normaliseMobile, paynowPayload } from "@/lib/paynow";
 import type { Settlement } from "@/lib/money";
 import type { Member, SettlementRow } from "@/lib/types";
@@ -27,7 +27,7 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
   useEffect(() => { try { setRound(localStorage.getItem("roundPay") === "1"); } catch { /* optional */ } }, []);
   const unit = roundUnit(cur);
   const full = planIn;
-  const plan = round ? full.map((p) => ({ ...p, cents: roundTo(p.cents, unit) })).filter((p) => p.cents > 0) : full;
+  const plan = round ? roundPlan(full, unit) : full;
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- never show the last currency's rate under this one's name

@@ -59,7 +59,8 @@ export async function fetchRate(from: string, to: string, date?: string): Promis
   if (from === to) return 1;
   for (const src of rateSources(from, to, date)) {
     try {
-      const r = await fetch(src.url);
+      // a source that hangs on a weak signal mustn't block the next one
+      const r = await fetch(src.url, AbortSignal.timeout ? { signal: AbortSignal.timeout(6000) } : undefined);
       if (!r.ok) continue;
       const rate = src.pick(await r.json() as never);
       if (typeof rate === "number" && rate > 0) return rate;
@@ -77,7 +78,11 @@ export async function fetchRateCached(from: string, to: string, date?: string, s
   const key = `rate:${from}>${to}`;
   const live = await fetchRate(from, to, date);
   try {
-    if (live) { store?.setItem(key, JSON.stringify({ rate: live, on: new Date().toLocaleDateString("en-CA") })); return { rate: live }; }
+    if (live) {
+      // only today's rate is remembered: an old date's rate must not come back later labelled as current
+      if (!(date && date < new Date().toISOString().slice(0, 10))) store?.setItem(key, JSON.stringify({ rate: live, on: new Date().toLocaleDateString("en-CA") }));
+      return { rate: live };
+    }
     const c = JSON.parse(store?.getItem(key) ?? "null");
     if (c && c.rate > 0) return { rate: c.rate, cachedOn: c.on };
   } catch { /* storage unavailable or unreadable: behave like no cache */ }
@@ -88,3 +93,12 @@ export async function fetchRateCached(from: string, to: string, date?: string, s
 export const roundUnit = (cur: string) =>
   Math.round((({ VND: 1000, IDR: 1000, KRW: 100 } as Record<string, number>)[cur] ?? (cashDigits(cur) === 0 ? 10 : 0.05)) * 10 ** digits(cur));
 export const roundTo = (minor: number, unit: number) => Math.round(minor / unit) * unit;
+/** Rounds each payer's running total, so several payments from one person don't drift more than half a step from what they owe. */
+export function roundPlan<P extends { from: string; cents: number }>(plan: P[], unit: number): P[] {
+  const sum: Record<string, number> = {};
+  return plan.map((p) => {
+    const before = roundTo(sum[p.from] ?? 0, unit);
+    sum[p.from] = (sum[p.from] ?? 0) + p.cents;
+    return { ...p, cents: roundTo(sum[p.from], unit) - before };
+  }).filter((p) => p.cents > 0);
+}

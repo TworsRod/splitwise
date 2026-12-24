@@ -25,15 +25,17 @@ const dayMs = (d: string) => Date.parse(`${d}T00:00:00Z`);
 export const daysBetween = (a: string, b: string) => Math.max(1, Math.round((dayMs(b) - dayMs(a)) / 864e5) + 1);
 
 /**
- * How many days the trip has run so far, for "per day" figures. Starts on the trip's start date (or the first expense) and
- * ends today, the trip's end date or the last expense, whichever fits: a trip with no end date that went quiet stops counting.
+ * How many days the trip has run so far, for "per day" figures. Starts on the trip's start date once it has begun (flights
+ * booked weeks earlier don't stretch it), else the first expense, and ends today, the trip's end date or the last expense,
+ * whichever fits: a trip with no end date that went quiet stops counting.
  */
 export function daysSoFar(dates: string[], start: string | null, end: string | null, today: string): number {
   const earliest = dates.reduce((a, b) => (a < b ? a : b));
   const lastSpend = dates.reduce((a, b) => (a > b ? a : b));
-  const from = start && start < earliest ? start : earliest;
-  let to = end ? (today < end ? today : end) : daysBetween(lastSpend, today) <= 3 ? today : lastSpend;
-  if (to < lastSpend) to = lastSpend;
+  const from = start && start <= today ? start : earliest;
+  const latest = lastSpend > from ? lastSpend : from;
+  let to = end ? (today < end ? today : end) : daysBetween(latest, today) <= 3 ? today : latest;
+  if (to < latest) to = latest;
   return daysBetween(from, to);
 }
 
