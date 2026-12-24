@@ -3,13 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/copy-tesseract.mjs",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test lib/money.test.ts lib/stats.test.ts lib/csv.test.ts lib/paynow.test.ts lib/outbox.test.ts lib/receiptParse.test.ts lib/format.test.ts lib/currencies.test.ts lib/lastTrip.test.ts lib/expenseView.test.ts lib/amountInput.test.ts lib/avatar.test.ts lib/tripLook.test.ts lib/errorReport.test.ts lib/restore.test.ts lib/changes.test.ts lib/filter.test.ts lib/backup.test.ts lib/categories.test.ts lib/activity.test.ts app/play/sound.test.ts lib/xlsx.test.ts lib/rows.test.ts lib/sw.test.ts",
+    "test": "node --test lib/money.test.ts lib/stats.test.ts lib/csv.test.ts lib/paynow.test.ts lib/outbox.test.ts lib/receiptParse.test.ts lib/format.test.ts lib/currencies.test.ts lib/lastTrip.test.ts lib/expenseView.test.ts lib/amountInput.test.ts lib/avatar.test.ts lib/tripLook.test.ts lib/errorReport.test.ts lib/restore.test.ts lib/changes.test.ts lib/filter.test.ts lib/backup.test.ts lib/categories.test.ts lib/activity.test.ts app/play/sound.test.ts lib/xlsx.test.ts lib/rows.test.ts lib/sw.test.ts lib/invite.test.ts lib/schema.test.ts",
     "e2e": "playwright test",
-    "prebuild": "node scripts/stamp-sw.mjs",
+    "prebuild": "node scripts/stamp-sw.mjs && node scripts/copy-tesseract.mjs",
     "test:sql": "tests/sql/run.sh"
   },
   "dependencies": {
@@ -25,6 +26,7 @@
     "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.63.0",
     "@tailwindcss/turbopack": "4.3.3",
+    "@tesseract.js-data/eng": "^1.0.0",
     "@types/node": "^20",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19",

@@ -12,6 +12,7 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    "public/tesseract/**", // the receipt scanner's own files, copied in at build time
   ]),
 ]);
 

@@ -11,7 +11,8 @@ import { addZeros, cleanTyped, groupDigits, zerosKey } from "@/lib/amountInput";
 import { buildHistory, quickPicks, suggest, type Hist } from "@/lib/suggest";
 import CurrencyPicker from "../../CurrencyPicker";
 import { haptic } from "@/lib/haptics";
-import type { ExpenseRow, Member } from "@/lib/types";
+import type { ExpenseRow, Member, RecurringRow } from "@/lib/types";
+import { dayLabel, sameBill } from "@/lib/expenseView";
 import { checkTotal, parseReceipt } from "@/lib/receiptParse";
 import { addToOutbox, isNetworkError, plain } from "@/lib/outbox";
 import { clampDay, parseTag } from "@/lib/tripLook";
@@ -43,9 +44,11 @@ const MODES = [
 type ItemRow = { name: string; amount: string; people: Record<string, boolean> };
 type Saved = { items: { name: string; cents: number; people: string[] }[]; tax: number; tip: number; sc?: number; gst?: number };
 
-export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripStart, tripEnd, members, meId, editing, duplicate, history, onDone }: {
-  tripId: string; tripCurrency: string; localCurrency: string | null; tripStart: string | null; tripEnd: string | null; members: Member[]; meId: string;
-  editing: ExpenseRow | null; duplicate?: boolean; history: ExpenseRow[]; onDone: () => void;
+export default function ExpenseForm({ tripId, tripCurrency, localCurrency, localRate, tripStart, tripEnd, members, meId, myUid, editing, duplicate, keepDate, series, seriesOn, history, onDone }: {
+  tripId: string; tripCurrency: string; localCurrency: string | null; localRate?: number | null; tripStart: string | null; tripEnd: string | null; members: Member[]; meId: string; myUid: string;
+  editing: ExpenseRow | null; duplicate?: boolean; keepDate?: boolean; history: ExpenseRow[]; onDone: () => void;
+  series?: RecurringRow | null; // the repeat this expense belongs to, while it is still running
+  seriesOn?: boolean; // opened from the Repeating list, so "future repeats too" starts ticked
 }) {
   const src = editing; // what the form starts from
   const e = duplicate ? null : editing; // what is being changed: a copy saves as a brand-new expense
@@ -54,7 +57,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
   const [currency, setCurrency] = useState(src?.currency ?? localCurrency ?? tripCurrency);
   const [rate, setRate] = useState(src ? String(src.rate) : (localCurrency ?? tripCurrency) === tripCurrency ? "1" : ""); // empty until the live rate arrives, so a foreign amount is never saved at 1:1
   const mem = useMemo(() => loadDefaults(tripId), [tripId]);
-  const [spentOn, setSpentOn] = useState(e?.spent_on ?? clampDay(dayIso(), tripStart, tripEnd)); // a new expense starts inside the trip dates
+  const [spentOn, setSpentOn] = useState(e?.spent_on ?? (keepDate ? src?.spent_on : null) ?? clampDay(dayIso(), tripStart, tripEnd)); // a new expense starts inside the trip dates
   const [paidBy, setPaidBy] = useState(members.some((m) => m.id === src?.paid_by) ? src!.paid_by : members.some((m) => m.id === mem.paidBy) ? mem.paidBy! : meId);
   // several people paid: each puts in an amount (in this expense's currency); they must add up to the total
   const srcPayers = src?.expense_payers && src.expense_payers.length > 1 ? src.expense_payers : null;
@@ -86,7 +89,8 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
     setScanning(true); setScanMsg("Reading the receipt… the first time this downloads the reader (about 5 MB).");
     try {
       const { recognize } = await import("tesseract.js");
-      const { data } = await recognize(await shrinkImage(f), "eng");
+      // the reader comes from this app (scripts/copy-tesseract.mjs), and the service worker keeps it for next time
+      const { data } = await recognize(await shrinkImage(f), "eng", { workerPath: "/tesseract/worker.min.js", corePath: "/tesseract", langPath: "/tesseract", workerBlobURL: false });
       const r = parseReceipt(data.text, cashDigits(currency)); // receipts in rupiah or forint have no cents
       if (r.items.length === 0) { setScanMsg("Couldn't find any prices. Try a flatter, brighter photo, or type the items in."); return; }
       setRows(r.items.map((i) => ({ ...blank(), name: i.name, amount: i.amount })));
@@ -115,6 +119,8 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
   const [category, setCategory] = useState(src?.category ?? "food");
   const [note, setNote] = useState(src?.note ?? "");
   const [repeat, setRepeat] = useState("");
+  const [future, setFuture] = useState(!!seriesOn);
+  const [freq, setFreq] = useState(series?.frequency ?? "monthly");
   const oldPaths = src?.receipt_paths?.length ? src.receipt_paths : src?.receipt_path ? [src.receipt_path] : [];
   const { keep, setKeep, files, setFiles } = useReceiptPhotos(!!e, duplicate, oldPaths);
   const [err, setErrRaw] = useState("");
@@ -125,12 +131,16 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
   const attempt = useRef({ key: "", ref: "" });
   const pickCurrency = (c: string) => { rateTyped.current = false; setCurrency(c); };
 
+  // the trip's own rate (what the money changer gave), used instead of looking one up
+  const tripRate = localRate && currency === localCurrency && currency !== tripCurrency ? String(Number(localRate)) : "";
+
   // the rate follows the date of the expense; editing an old expense keeps its saved rate until you change the date or currency
   useEffect(() => {
     if (rateTyped.current || currency.length !== 3) return;
     // back on the saved currency and date: back to the saved rate, not whatever the other currency left behind
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the rate follows the currency and date
     if (editing && currency === editing.currency && spentOn === editing.spent_on) { setRate(String(editing.rate)); setRateNote(""); return; }
+    if (tripRate) { setRate(tripRate); setRateNote(""); return; }
     let live = true;
     setRate(currency === tripCurrency ? "1" : "");
     setRateNote("Looking up today's rate…");
@@ -139,7 +149,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
       if (r) { setRate(String(r.rate)); setRateNote(r.cachedOn ? `No connection. Using the last rate this phone saw for ${currency} (from ${r.cachedOn}). Change it if you know a better one.` : ""); } else setRateNote(`Couldn't look up ${currency} to ${tripCurrency} (no connection, or an unknown currency). Type the rate you got.`);
     });
     return () => { live = false; };
-  }, [currency, tripCurrency, editing, spentOn]);
+  }, [currency, tripCurrency, editing, spentOn, tripRate]);
 
   const itemMinor = rows.reduce((a, r) => a + (toMinor(r.amount, currency) ?? 0), 0);
   const pct = (t: string) => (t.trim() === "" ? 0 : /^\d*\.?\d+$/.test(t.trim()) ? Number(t) : NaN);
@@ -154,8 +164,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
   // a green "Saved" moment on the button before the sheet closes
   const finish = () => { setSaved2(true); setTimeout(onDone, 450); };
 
-  async function submit(ev: React.FormEvent) {
-    ev.preventDefault();
+  async function save() {
     setErr("");
     const itemised = mode === "itemised";
     const minor = itemised ? itemisedTotal : toMinor(amount, currency);
@@ -215,7 +224,11 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
       }
     }
     const sig = [tripId, minor, currency, description.toLowerCase(), mainPayer].join("|");
-    if (!dupAsk && !e && !duplicate && !savedId && recentSig(sig)) { setDupAsk(true); return setErr("You added exactly this less than 2 minutes ago. Tap Add anyway if it's a second one."); }
+    if (!dupAsk && !e && !duplicate && !savedId) {
+      if (recentSig(sig)) { setDupAsk(true); return setErr("You added exactly this less than 2 minutes ago. Tap Add anyway if it's a second one."); }
+      const other = sameBill(history, { amount_cents: minor, currency, spent_on: spentOn }, myUid);
+      if (other) { setDupAsk(true); return setErr(`${members.find((m) => m.user_id === other.created_by)?.name ?? "Someone"} already added ${fmt(minor, currency)} on ${dayLabel(spentOn)} ("${other.description}"). Tap Add anyway if yours is a different bill.`); }
+    }
     saveHist([{ description, category }]);
     setBusy(true);
     const args = {
@@ -242,7 +255,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
     const { data: newId, error } = res;
     if (error && isNetworkError(error.message)) {
       // photos and repeating can't wait on the phone, so saving without them would quietly lose them
-      if (files.length || repeat || (e && keep.length !== oldPaths.length)) { setBusy(false); return setErr("You're offline, and changing photos or repeating needs a connection. Undo that change to save now, or try again when you're back online."); }
+      if (files.length || repeat || (series && future) || (e && keep.length !== oldPaths.length)) { setBusy(false); return setErr("You're offline, and changing photos or repeating needs a connection. Undo that change to save now, or try again when you're back online."); }
       // no signal: keep it on this phone and send it when the connection returns (an edit waits the same way, and the list already shows it)
       if (!queue()) { setBusy(false); return setErr("Couldn't save: there's no signal and this phone's storage is full. Free up some space, or try again with a signal."); }
       remember();
@@ -266,11 +279,16 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
       }
     } catch (x) {
       setBusy(false);
-      return setErr(`Expense saved, but the receipt didn't upload: ${plain((x as Error).message)}`);
+      const why = (x as Error).message; // the database refuses the upload once the trip or the day is full
+      return setErr(`Expense saved, but the receipt didn't upload: ${/row-level security|policy/i.test(why) ? "the photo limit is reached (100 MB per trip, 60 new photos a day)." : plain(why)}`);
     }
     if (repeat && !e) {
       const rec = await supabase.rpc("make_recurring", { p_expense: newId, p_frequency: repeat, p_ends: null });
       if (rec.error) { setBusy(false); return setErr(`Expense saved, but repeating failed: ${plain(rec.error.message)}`); }
+    }
+    if (series && future) {
+      const u = await supabase.rpc("update_recurring", { p_recurring: series.id, p_expense: newId, p_frequency: freq === series.frequency ? null : freq });
+      if (u.error) { setBusy(false); return setErr(`This expense is saved, but future repeats weren't changed: ${plain(u.error.message)}`); }
     }
     remember();
     setBusy(false);
@@ -313,22 +331,35 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
     setAmount(amount === "0" ? k : amount + k);
   }
 
+  // what's wrong with the first screen, if anything
+  function amountProblem() {
+    const d = digits(currency);
+    if (!itemised && !toMinor(amount, currency)) return "Enter an amount above zero.";
+    // e.g. 12.50 typed, then switched to dong: don't quietly round it
+    if ((amount.split(".")[1]?.length ?? 0) > d) return d ? `${currency} only has ${d} decimal places. Check the amount.` : `${currency} has no decimals. Check the amount.`;
+    return Number(rate) > 0 ? "" : "Enter a valid exchange rate.";
+  }
+
+  // when the usual split is already right, the first screen can save
+  const quickWho = members.filter((m) => inc[m.id]).length;
+  const quick = !e && mode === "equal" && !several && quickWho > 0;
+  function quickSave() {
+    setErr("");
+    const p = amountProblem();
+    if (p) return setErr(p);
+    save();
+  }
+
   function next() {
     setErr("");
-    const d = digits(currency);
-    if (step === 0) {
-      if (!itemised && !toMinor(amount, currency)) return setErr("Enter an amount above zero.");
-      // e.g. 12.50 typed, then switched to dong: don't quietly round it
-      if ((amount.split(".")[1]?.length ?? 0) > d) return setErr(d ? `${currency} only has ${d} decimal places. Check the amount.` : `${currency} has no decimals. Check the amount.`);
-      if (!(Number(rate) > 0)) return setErr("Enter a valid exchange rate.");
-    }
+    if (step === 0) { const p = amountProblem(); if (p) return setErr(p); }
     // the server's limits, checked here so a saved-for-later expense isn't rejected afterwards
     if (step === 1 && !(spentOn >= dayIso(3650) && spentOn <= dayIso(-400))) return setErr("Pick a valid date.");
     setStep(step + 1);
   }
 
   return (
-    <form onSubmit={(ev) => { if (step < 2) { ev.preventDefault(); next(); } else submit(ev); }} className="space-y-4"
+    <form onSubmit={(ev) => { ev.preventDefault(); if (step < 2) next(); else save(); }} className="space-y-4"
       // "return" on the phone keyboard in a split or item box must not save the expense before it's finished
       onKeyDown={(k) => { if (k.key === "Enter" && step === 2 && (k.target as HTMLElement).tagName === "INPUT") k.preventDefault(); }}>
       <ol className="flex gap-1" aria-label="Steps">
@@ -373,7 +404,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
               {Number(rate) > 0 && (itemised ? itemisedTotal : toMinor(amount, currency)) ? <p className="font-semibold tabular-nums">≈ {fmt(convertMinor((itemised ? itemisedTotal : toMinor(amount, currency))!, currency, tripCurrency, Number(rate)), tripCurrency)}</p> : null}
               {rateNote
                 ? <p role="status" className="rounded-xl bg-notice p-2 text-notice-fg">{rateNote}</p>
-                : <p className="text-subtle">Rate filled in for you. Change it if your card used a different one.</p>}
+                : <p className="text-subtle">{rate === tripRate ? "The trip's own rate. Change it if you paid by card." : "Rate filled in for you. Change it if your card used a different one."}</p>}
             </div>
           )}
           <label className={lbl}>What for?
@@ -525,6 +556,21 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
               ))}
             </ul>
           )}
+          {series && e && (
+            <div className="space-y-2 rounded-xl border p-3 text-sm">
+              <label className="flex min-h-[44px] items-center gap-3"><input type="checkbox" className="size-5 shrink-0" checked={future} onChange={(x) => setFuture(x.target.checked)} /> Change future repeats too</label>
+              {future && (
+                <label className="block">How often
+                  <select className={`${input} mt-1`} value={freq} onChange={(x) => setFreq(x.target.value)}>
+                    <option value="daily">Every day</option>
+                    <option value="weekly">Every week</option>
+                    <option value="monthly">Every month</option>
+                  </select>
+                </label>
+              )}
+              <p className="text-subtle">Repeats already added stay as they are.</p>
+            </div>
+          )}
           <details className="rounded-xl border p-3 text-sm">
             <summary className="cursor-pointer font-medium">Note, tags, photos, repeat{keep.length + files.length ? ` · ${keep.length + files.length} photo${keep.length + files.length === 1 ? "" : "s"} ✓` : ""}{tags.length ? ` · ${tags.length} tag${tags.length === 1 ? "" : "s"}` : ""}</summary>
             <div className="mt-3 space-y-3">
@@ -547,7 +593,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
                 {keep.map((p, i) => <p key={p} className="mt-1">Saved photo {i + 1} <button type="button" className="ml-2 underline" onClick={() => setKeep(keep.filter((x) => x !== p))}>Remove</button></p>)}
                 {files.map((f, i) => <p key={i} className="mt-1 truncate">{f.name} <button type="button" className="ml-2 underline" onClick={() => setFiles(files.filter((_, j) => j !== i))}>Remove</button></p>)}
                 {keep.length + files.length < 3 && (
-                  <input className="mt-1 block w-full" type="file" accept="image/*" multiple aria-label="Add receipt photos"
+                  <input className="mt-1 block min-h-[44px] w-full file:mr-3 file:min-h-[44px] file:rounded-xl file:border file:bg-input-bg file:px-3" type="file" accept="image/*" multiple aria-label="Add receipt photos"
                     onChange={(x) => { const picked = [...(x.target.files ?? [])]; x.target.value = ""; setFiles([...files, ...picked].slice(0, 3 - keep.length)); }} />
                 )}
               </div>
@@ -567,6 +613,11 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
       )}
 
       {err && <p role="alert" className="text-sm text-negative">{err}</p>}
+      {step === 0 && quick && (
+        <button type="button" disabled={busy || saved2} onClick={quickSave} className="min-h-[44px] w-full rounded-xl border border-primary px-4 py-2 text-sm font-semibold text-primary [overflow-wrap:anywhere] disabled:opacity-50">
+          {saved2 ? "Saved ✓" : busy ? "Saving…" : `${dupAsk ? "Add anyway" : "Save now"} · paid by ${paidBy === meId ? "you" : members.find((m) => m.id === paidBy)?.name ?? "?"}${quickWho > 1 ? `, split ${quickWho} ways` : ""}`}
+        </button>
+      )}
       <div className="flex gap-2">
         {step > 0 && <button type="button" className="min-h-[48px] rounded-xl border px-5 font-medium" onClick={() => { setErr(""); setStep(step - 1); }}>Back</button>}
         {step < 2

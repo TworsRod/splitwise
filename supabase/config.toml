@@ -1,3 +1,7 @@
 # The database trigger calls notify without a sign-in token, so this check must stay off.
 [functions.notify]
 verify_jwt = false
+
+# The Drive backup script has no sign-in either; the function checks its secret instead.
+[functions.backup-photos]
+verify_jwt = false

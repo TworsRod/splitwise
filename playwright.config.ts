@@ -6,13 +6,13 @@ export default defineConfig({
   timeout: 30_000,
   workers: 1,
   reporter: [["list"]],
-  use: {
-    baseURL: "http://localhost:3199",
-    ...devices["iPhone 13"],
-    browserName: "chromium",
+  use: { baseURL: "http://localhost:3199", ...devices["iPhone 13"] },
+  projects: [
     // PW_CHROMIUM lets a machine that already has a browser installed use it
-    launchOptions: process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {},
-  },
+    { name: "chromium", use: { browserName: "chromium", launchOptions: process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {} } },
+    // Safari's engine, as on the iPhones the app is used on. CI only: it needs its own browser download.
+    ...(process.env.CI ? [{ name: "webkit", use: { browserName: "webkit" as const } }] : []),
+  ],
   webServer: {
     command: "npx next start -p 3199",
     url: "http://localhost:3199",

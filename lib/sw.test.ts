@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 // Runs the service worker's page handler against a pretend network and cache.
-function load(net: () => Promise<Response>, stored: Record<string, Response>) {
+function load(net: () => Promise<Response>, stored: Record<string, Response>, path = "/trip/1", mode = "navigate") {
   const listeners: Record<string, (e: unknown) => void> = {};
   const timers: (() => void)[] = [];
   const put: string[] = [];
@@ -12,7 +12,7 @@ function load(net: () => Promise<Response>, stored: Record<string, Response>) {
     { addEventListener: (n: string, f: (e: unknown) => void) => (listeners[n] = f), location: { origin: "https://app.test" } },
     { open: async () => cache, match: cache.match }, net, (f: () => void) => timers.push(f));
   let answer!: Promise<Response>, saving!: Promise<unknown>;
-  listeners.fetch({ request: { url: "https://app.test/trip/1", method: "GET", mode: "navigate", headers: new Headers() },
+  listeners.fetch({ request: { url: `https://app.test${path}`, method: "GET", mode, headers: new Headers() },
     respondWith: (p: Promise<Response>) => (answer = p), waitUntil: (p: Promise<unknown>) => (saving = p) });
   return { answer, saving, timers, put };
 }
@@ -40,4 +40,12 @@ test("no signal falls back to the saved page, then the start page", async () => 
   const off = () => Promise.reject(new TypeError("Failed to fetch"));
   assert.equal(await text(load(off, { "https://app.test/trip/1": new Response("old") }).answer), "old");
   assert.equal(await text(load(off, { "/": new Response("home") }).answer), "home");
+});
+test("the receipt scanner's files are fetched once, then served from the phone", async () => {
+  const off = () => Promise.reject(new TypeError("Failed to fetch"));
+  const saved = { "https://app.test/tesseract/worker.min.js": new Response("engine") };
+  assert.equal(await text(load(off, saved, "/tesseract/worker.min.js", "same-origin").answer), "engine");
+  const first = load(async () => new Response("engine"), {}, "/tesseract/worker.min.js", "same-origin");
+  assert.equal(await text(first.answer), "engine");
+  assert.deepEqual(first.put, ["https://app.test/tesseract/worker.min.js"]);
 });

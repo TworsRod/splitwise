@@ -68,8 +68,10 @@ function Restore() {
       const me = plan.people.find((p) => p.id === meId)!;
       const { data: code, error } = await supabase.rpc("create_trip", { trip_name: `${plan.name} (restored)`, trip_currency: plan.currency, my_name: me.name });
       if (error) throw error;
-      const t = await supabase.from("trips").select("id").eq("invite_code", code).single();
-      const newTrip = t.data!.id as string;
+      // joining your own trip again gives back its id, without putting the invite code in a web address
+      const t = await supabase.rpc("join_trip_as", { code, my_name: me.name });
+      if (t.error) throw t.error;
+      const newTrip = t.data as string;
       let failed = 0, firstErr = "";
       const attempt = async (p: PromiseLike<{ error: { message: string } | null }>) => {
         const r = await p;
@@ -101,7 +103,7 @@ function Restore() {
     <details className="pt-2">
       <summary className="cursor-pointer text-subtle">Restore a trip from a backup file</summary>
       <div className="mt-2 space-y-2">
-        <input type="file" accept="application/json,.json" aria-label="Backup file" onChange={async (e) => {
+        <input className="block min-h-[44px] w-full file:mr-3 file:min-h-[44px] file:rounded-xl file:border file:bg-input-bg file:px-3" type="file" accept="application/json,.json" aria-label="Backup file" onChange={async (e) => {
           const f = e.target.files?.[0]; setMsg(""); setTripId(""); setMeId(""); setFile(null);
           if (!f) return;
           try { const j = JSON.parse(await f.text()); if (!Array.isArray(j.trips)) throw new Error("not a backup"); setFile(j); if (j.trips.length === 1) setTripId(j.trips[0].id); }

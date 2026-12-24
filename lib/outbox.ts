@@ -4,7 +4,8 @@
 import type { ExpenseRow } from "./types.ts";
 
 // op is "settle" for a payment marked offline (args are record_settlement's), "delete" for a queued delete (args.p_id is the expense, args.p_description is for messages); anything else is a save (new or an edit when args.p_id is set).
-export type Pending = { ref: string; tripId: string; queuedAt: string; args: Record<string, unknown>; op?: "delete" | "settle" };
+// `error` is set when the server refused it: it then stays on the phone, out of the totals, until it is retried, edited or discarded.
+export type Pending = { ref: string; tripId: string; queuedAt: string; args: Record<string, unknown>; op?: "delete" | "settle"; error?: string };
 type Store = Pick<Storage, "getItem" | "setItem"> & Partial<Pick<Storage, "length" | "key" | "removeItem">>;
 const key = (tripId: string) => `outbox:${tripId}`;
 
@@ -27,6 +28,10 @@ export function addToOutbox(store: Store, p: Pending): boolean {
 export function removeFromOutbox(store: Store, tripId: string, ref: string) {
   save(store, tripId, loadOutbox(store, tripId).filter((p) => p.ref !== ref));
 }
+/** Marks an item as refused (with why), or clears the mark so the next send tries it again. */
+export function setOutboxError(store: Store, tripId: string, ref: string, error: string | undefined) {
+  save(store, tripId, loadOutbox(store, tripId).map((p) => (p.ref === ref ? { ...p, error } : p)));
+}
 
 export function isNetworkError(message: string | undefined) {
   return !!message && /failed to fetch|network|load failed|fetch failed|offline/i.test(message);
@@ -40,7 +45,7 @@ type Send = (p: Pending) => Promise<{ error: { message: string } | null; status?
 const flushing = new Map<string, Promise<Flushed>>();
 
 // Sends the queue in order. Stops when the server can't be reached or is in trouble (keep the rest for later);
-// an item the server rejects for another reason is dropped and reported, so it can't block the queue.
+// an item the server rejects for another reason is set aside with the reason (a refused delete is dropped and reported), so it can't block the queue.
 // One send at a time per trip: two refreshes at once would otherwise send the same waiting item twice.
 export function flushOutbox(store: Store, tripId: string, send: Send): Promise<Flushed> {
   let run = flushing.get(tripId);
@@ -52,7 +57,7 @@ async function flush(store: Store, tripId: string, send: Send): Promise<Flushed>
   let sent = 0; const rejected: string[] = [];
   const tried = new Set<string>();
   // re-read every time: something may have been added or discarded while the last one was sending
-  for (let p; (p = loadOutbox(store, tripId).find((x) => !tried.has(x.ref))); ) {
+  for (let p; (p = loadOutbox(store, tripId).find((x) => !tried.has(x.ref) && !x.error)); ) {
     tried.add(p.ref);
     let res;
     try { res = await send(p); } catch { return { sent, rejected, offline: true }; }
@@ -60,9 +65,13 @@ async function flush(store: Store, tripId: string, send: Send): Promise<Flushed>
     if (res.error && (isNetworkError(res.error.message) || [0, 401, 408, 429].includes(status) || status >= 500)) return { sent, rejected, offline: true };
     // not signed in with an email: keep everything, nothing is lost
     if (res.error && /sign in with your email/i.test(res.error.message)) return { sent, rejected, offline: false, needsSignIn: true };
-    removeFromOutbox(store, tripId, p.ref);
     // a duplicate of our own ref means it was already saved
-    if (res.error && !/duplicate key.*client_ref/i.test(res.error.message)) rejected.push(`${String(p.args.p_description)}: ${res.error.message}`); else sent++;
+    const refused = res.error && !/duplicate key.*client_ref/i.test(res.error.message) ? res.error.message : null;
+    // what was typed is worth keeping; a refused delete has nothing to fix
+    if (refused && p.op !== "delete") setOutboxError(store, tripId, p.ref, refused);
+    else removeFromOutbox(store, tripId, p.ref);
+    if (refused && p.op === "delete") rejected.push(`${String(p.args.p_description)}: ${refused}`);
+    if (!refused) sent++;
   }
   return { sent, rejected, offline: false };
 }

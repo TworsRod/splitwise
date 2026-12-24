@@ -1,6 +1,6 @@
 // The Activity list: who added, edited, removed, paid and commented, newest first.
 export type Ev = { at: string; text: string; mine: boolean };
-type Exp = { id: string; root_id: string | null; created_at: string; created_by: string; deleted_at: string | null; description: string };
+type Exp = { id: string; root_id: string | null; created_at: string; created_by: string; deleted_at: string | null; deleted_by?: string | null; description: string };
 type Pay = { from_member: string; to_member: string; cents: number; created_at: string; undone_at?: string | null; client_ref?: string | null };
 type Com = { member_id: string; body: string; created_at: string; removed_at?: string | null };
 
@@ -21,12 +21,14 @@ export function buildEvents(o: {
   for (const y of [...o.expenses].sort((a, b) => a.created_at.localeCompare(b.created_at))) { const k = y.root_id ?? y.id; families.set(k, [...(families.get(k) ?? []), y]); }
   return [
     ...o.expenses.flatMap((x): Ev[] => [
-      // only the first version was "added"; later ones show as edits below
-      ...(families.get(x.root_id ?? x.id)![0] === x ? [{ at: x.created_at, text: `${o.byUid(x.created_by)} added "${x.description}"`, mine: x.created_by === o.myUid }] : []),
+      // only the first version was "added" (the others carry its id as root_id, and it may not be loaded); later ones show as edits below
+      ...(!x.root_id ? [{ at: x.created_at, text: `${o.byUid(x.created_by)} added "${x.description}"`, mine: x.created_by === o.myUid }] : []),
       ...(x.deleted_at ? [(() => {
         // an edit leaves the old version deleted and a newer one in the same family; with no newer one it was deleted
         const next = (families.get(x.root_id ?? x.id) ?? []).find((y) => y.id !== x.id && y.created_at >= x.created_at);
-        return next ? { at: x.deleted_at, text: `${o.byUid(next.created_by)} edited "${x.description}"`, mine: next.created_by === o.myUid } : { at: x.deleted_at, text: `"${x.description}" was removed`, mine: !!o.myRefs?.includes(x.id) };
+        if (next) return { at: x.deleted_at, text: `${o.byUid(next.created_by)} edited "${x.description}"`, mine: next.created_by === o.myUid };
+        // who removed it is recorded since 0030; older removals have no name
+        return { at: x.deleted_at, text: x.deleted_by ? `${o.byUid(x.deleted_by)} removed "${x.description}"` : `"${x.description}" was removed`, mine: x.deleted_by === o.myUid || !!o.myRefs?.includes(x.id) };
       })()] : []),
     ]),
     ...o.settlements.flatMap((s): Ev[] => {

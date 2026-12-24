@@ -18,4 +18,5 @@ test("at most a few per visit", () => {
 });
 test("invite codes and ids are removed from reports", () => {
   assert.equal(redact("at https://x.app/join/abc123def:4:2 in /trip/00000000-0000-4000-8000-000000000001"), "at https://x.app/join/:code in /trip/:id");
+  assert.equal(redact("fetch https://x.app/join#abc123def failed"), "fetch https://x.app/join#:code failed");
 });

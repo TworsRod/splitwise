@@ -50,3 +50,11 @@ test("removed comments stay hidden, undone payments say so, and an edit is added
   });
   assert.deepEqual(ev.map((e) => e.text), ['Undone: Ben paid Ana $5', 'Ben paid Ana $5', 'Ana edited "Dinner"', 'Ana added "Dinner"']);
 });
+
+test("a removal names who did it, and an edited expense whose first version isn't loaded isn't 'added' again", () => {
+  const ev = buildEvents({ ...base, settlements: [], comments: [], expenses: [
+    x({ id: "e3", description: "Taxi", deleted_at: "2026-01-04T10:00:00Z", deleted_by: "u2" }),
+    x({ id: "e2", root_id: "gone", created_at: "2026-01-02T10:00:00Z" }),
+  ] });
+  assert.deepEqual(ev.map((e) => [e.text, e.mine]), [['Ben removed "Taxi"', false], ['Ana added "Taxi"', true]]);
+});

@@ -15,6 +15,7 @@ import { addToOutbox, isNetworkError, plain, removeFromOutbox } from "@/lib/outb
 import { dayBlock, dayLabel, groupByDay, myPosition, paidLabel } from "@/lib/expenseView";
 import { tripDay } from "@/lib/tripLook";
 import type { CommentRow, ExpenseRow, Member } from "@/lib/types";
+import { part } from "./tripQueries";
 
 export default function ExpenseList({ expenses, allRows, readOnly, members, comments, meId, cur, tripId, settledBefore, startOn, onEdit, onDuplicate, onChange }: {
   expenses: ExpenseRow[]; allRows: ExpenseRow[]; readOnly: boolean; members: Member[]; comments: CommentRow[]; meId: string; cur: string; tripId: string; settledBefore: string | null; startOn: string | null;
@@ -93,7 +94,7 @@ export default function ExpenseList({ expenses, allRows, readOnly, members, comm
         </div>
       )}
       {expenses.length > 0 && <Hint id="swipe">Swipe an expense left to edit or delete it. Tap it for details.</Hint>}
-      {expenses.length === 0 && <div className="rounded-2xl bg-surface p-6 text-center shadow-sm"><p className="font-semibold">No expenses yet</p><p className="mt-1 text-sm text-subtle">Tap Add expense to log the first one.</p></div>}
+      {expenses.length === 0 && <div className="rounded-2xl bg-surface p-6 text-center shadow-sm"><p className="font-semibold">No expenses yet</p><p className="mt-1 text-sm text-subtle">Tap + below to log the first one.</p></div>}
       {expenses.length > 0 && shown.length === 0 && <p className="text-sm text-subtle">No expenses match.</p>}
       {(() => {
         const isNew = (x: ExpenseRow) => !settledBefore || x.id.startsWith("pending:") || x.created_at > settledBefore;
@@ -183,7 +184,8 @@ function Trash({ rows, members, cur, onChange }: { rows: ExpenseRow[]; members: 
       <ul className="mt-2 space-y-2">
         {trashed.map((x) => (
           <li key={x.id} className="flex items-center justify-between gap-2 rounded-xl border p-2">
-            <span className="min-w-0 [overflow-wrap:anywhere]">{x.description} · {fmt(x.amount_trip_cents, cur)} · {paidLabel(x, (id) => members.find((m) => m.id === id)?.name ?? "?")}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{x.description} · {fmt(x.amount_trip_cents, cur)} · {paidLabel(x, (id) => members.find((m) => m.id === id)?.name ?? "?")}
+              {x.deleted_by && <span className="text-subtle"> · removed by {members.find((m) => m.user_id === x.deleted_by)?.name ?? "someone"}</span>}</span>
             <button className="shrink-0 rounded-xl border px-3 py-1.5" onClick={async () => {
               const { error } = await supabase.rpc("restore_expense", { p_id: x.id });
               if (error) setErr(plain(error.message)); else { setErr(""); onChange(); }
@@ -224,6 +226,16 @@ function ExpenseCard({ withDate, readOnly, x, cur, versions, tripId, meId, membe
   };
   const [open, setOpen] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  // the trip loads only recent old versions, so the full list is asked for when History opens
+  const [all, setAll] = useState<ExpenseRow[] | null>(null);
+  const [histErr, setHistErr] = useState("");
+  const history = all ?? versions;
+  const toggleHistory = async () => {
+    setShowHistory(!showHistory);
+    if (showHistory || all) return;
+    const r = await part(tripId).versions(x.root_id ?? x.id);
+    if (r.error) setHistErr("Couldn't load the older versions just now."); else { setHistErr(""); setAll(r.data as ExpenseRow[]); }
+  };
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState("");
@@ -281,14 +293,15 @@ function ExpenseCard({ withDate, readOnly, x, cur, versions, tripId, meId, membe
         <button className={btn} onClick={onDuplicate}>Duplicate</button>
         <button className={btn} disabled={readOnly} onClick={del}>Delete</button>
         <button className={btn} onClick={() => setOpen(!open)}>Comments{comments.length ? ` (${comments.length})` : ""}</button>
-        {versions.length > 1 && <button className={btn} onClick={() => setShowHistory(!showHistory)}>History ({versions.length})</button>}
+        {(x.root_id || versions.length > 1) && <button className={btn} onClick={toggleHistory}>History{history.length > 1 ? ` (${history.length})` : ""}</button>}
       </div>
       </>}
       {showHistory && (
         <ul className="mt-2 space-y-2 border-t pt-2 text-sm">
+          {histErr && <li role="alert" className="text-negative">{histErr}</li>}
           {(() => {
-            const asc = [...versions].sort((a, b) => a.created_at.localeCompare(b.created_at));
-            return asc.map((v, i) => ({ v, what: i === 0 ? ["Added"] : changes(asc[i - 1], v, name) })).reverse().map(({ v, what }) => (
+            const asc = [...history].sort((a, b) => a.created_at.localeCompare(b.created_at));
+            return asc.map((v, i) => ({ v, what: i > 0 ? changes(asc[i - 1], v, name) : [v.root_id ? "An earlier change" : "Added"] })).reverse().map(({ v, what }) => (
               <li key={v.id}>
                 <span className="text-subtle">{new Date(v.created_at).toLocaleString()}{v.id === x.id ? " (current)" : ""}</span>
                 <ul className="mt-0.5">

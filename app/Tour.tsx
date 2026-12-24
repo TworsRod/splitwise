@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 
 const STEPS = [
   ["Start or join a trip", "Make a trip, then share its invite link or QR code. Friends open it and pick their name."],
-  ["Add expenses as you go", "Tap Add expense, then say who paid and who shared it. It works with no signal and sends when you're back online."],
+  ["Add expenses as you go", "Tap the + at the bottom, then say who paid and who shared it. It works with no signal and sends when you're back online."],
   ["Settle up at the end", "Balances update for everyone as you add things. Settle up shows the fewest payments that clear it all."],
 ];
 

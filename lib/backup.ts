@@ -27,4 +27,5 @@ export function expensesCsv(d: Everything): string {
   return toCsv(rows);
 }
 
-export const backupJson = (d: Everything) => JSON.stringify({ exported_at: new Date().toISOString(), app: "trip-expenses", ...d }, null, 2);
+// invite codes are left out: a backup file gets shared around, and the code lets anyone into the trip
+export const backupJson = (d: Everything) => JSON.stringify({ exported_at: new Date().toISOString(), app: "trip-expenses", ...d, trips: d.trips.map((t) => ({ ...t, invite_code: undefined })) }, null, 2);

@@ -1,5 +1,5 @@
 // Sends web-push notifications. GET returns the public key phones need to subscribe.
-// POST {kind, id} comes from a database trigger; each new expense or payment is only ever announced once.
+// POST {kind, id} comes from a database trigger (with its secret header); each new expense or payment is only ever announced once.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
 
@@ -24,14 +24,22 @@ const money = (c: number, cur: string) => {
   return `${cur} ${(c / 10 ** d).toFixed(d)}`;
 };
 
+// The database sends a secret that only it and this function can read (migration 0030).
+async function fromDatabase(req: Request) {
+  const got = await db.from("notify_secret").select("secret").eq("id", 1).maybeSingle();
+  if (got.error) return ["42P01", "PGRST205"].includes(got.error.code); // no table yet: 0030 hasn't been run
+  return got.data?.secret === req.headers.get("x-notify-secret");
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   const k = await keys();
   if (req.method === "GET") return Response.json({ publicKey: k.public_key }, { headers: cors });
+  if (!(await fromDatabase(req))) return new Response("not allowed", { status: 401, headers: cors });
 
   const { kind, id } = await req.json().catch(() => ({}));
   if (!["expenses", "settlements"].includes(kind) || typeof id !== "string") return new Response("bad request", { status: 400, headers: cors });
-  // Anyone can call this address, so announce only a real row added in the last ten minutes that still stands.
+  // Announce only a real row added in the last ten minutes that still stands.
   const row = (await db.from(kind).select("*").eq("id", id).maybeSingle()).data;
   if (!row || Date.now() - Date.parse(row.created_at) > 600_000) return new Response("gone", { status: 404, headers: cors });
   if (row.deleted_at || row.undone_at || row.root_id) return Response.json({ skipped: "not a new one" }, { headers: cors });
