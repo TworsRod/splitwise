@@ -55,6 +55,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
   const card = "rounded-2xl bg-surface p-4 shadow-sm";
 
   async function run(p: PromiseLike<{ error: { message: string } | null }>, ok = "Saved.") {
+    setMsg(""); // so a second "Saved." gets its own four seconds
     const { error } = await p;
     if (error) { setErr(plain(error.message)); setMsg(""); } else { setErr(""); setMsg(ok); onChange(); }
   }
