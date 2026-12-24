@@ -5,7 +5,7 @@ import type { ExpenseRow } from "./types.ts";
 
 // op is "settle" for a payment marked offline (args are record_settlement's), "delete" for a queued delete (args.p_id is the expense, args.p_description is for messages); anything else is a save (new or an edit when args.p_id is set).
 export type Pending = { ref: string; tripId: string; queuedAt: string; args: Record<string, unknown>; op?: "delete" | "settle" };
-type Store = Pick<Storage, "getItem" | "setItem">;
+type Store = Pick<Storage, "getItem" | "setItem"> & Partial<Pick<Storage, "length" | "key" | "removeItem">>;
 const key = (tripId: string) => `outbox:${tripId}`;
 
 export function loadOutbox(store: Store, tripId: string): Pending[] {
@@ -13,7 +13,17 @@ export function loadOutbox(store: Store, tripId: string): Pending[] {
 }
 function save(store: Store, tripId: string, list: Pending[]) { store.setItem(key(tripId), JSON.stringify(list)); }
 
-export function addToOutbox(store: Store, p: Pending) { save(store, p.tripId, [...loadOutbox(store, p.tripId), p]); }
+// false when the phone won't store it (storage full or blocked): the caller has to save it another way, or say it didn't.
+export function addToOutbox(store: Store, p: Pending): boolean {
+  const list = [...loadOutbox(store, p.tripId), p];
+  try { save(store, p.tripId, list); return true; } catch { /* full */ }
+  try {
+    // the saved copies of trips can be fetched again, an unsent expense can't, so they make room
+    for (const k of Array.from({ length: store.length ?? 0 }, (_, i) => store.key!(i)!)) if (k.startsWith("snap:")) store.removeItem!(k);
+    save(store, p.tripId, list);
+    return true;
+  } catch { return false; }
+}
 export function removeFromOutbox(store: Store, tripId: string, ref: string) {
   save(store, tripId, loadOutbox(store, tripId).filter((p) => p.ref !== ref));
 }

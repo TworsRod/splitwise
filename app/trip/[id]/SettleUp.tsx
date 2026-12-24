@@ -56,7 +56,8 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
     let res: { error: { message: string } | null };
     try { res = await supabase.rpc("record_settlement", { p_trip: tripId, p_from: from, p_to: to, p_cents: cents, p_ref: ref }); } catch (x) { res = { error: { message: (x as Error).message } }; }
     if (res.error && isNetworkError(res.error.message)) {
-      addToOutbox(localStorage, { ref, tripId, queuedAt: new Date().toISOString(), op: "settle", args: { p_trip: tripId, p_from: from, p_to: to, p_cents: cents, p_description: `${name(from)} paid ${name(to)}` } });
+      if (!addToOutbox(localStorage, { ref, tripId, queuedAt: new Date().toISOString(), op: "settle", args: { p_trip: tripId, p_from: from, p_to: to, p_cents: cents, p_description: `${name(from)} paid ${name(to)}` } }))
+        return setErr("Couldn't save: there's no signal and this phone's storage is full.");
       setErr(""); await onChange();
     } else if (res.error) setErr(res.error.message); else { setErr(""); await onChange(); }
   }

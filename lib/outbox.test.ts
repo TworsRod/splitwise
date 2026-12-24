@@ -46,3 +46,12 @@ test("not signed in keeps the whole queue", async () => {
   const r = await flushOutbox(s, "t", async () => ({ error: { message: "Sign in with your email to do this" } }));
   assert.equal(r.needsSignIn, true); assert.equal(loadOutbox(s, "t").length, 2);
 });
+test("a full phone drops saved trip copies to keep an unsent expense, and says so if it still can't", () => {
+  const m = new Map([["snap:a", "x".repeat(2000)], ["myName", "Rod"]]);
+  const store = { getItem: (k: string) => m.get(k) ?? null, removeItem: (k: string) => void m.delete(k), key: (i: number) => [...m.keys()][i] ?? null, get length() { return m.size; },
+    setItem: (k: string, v: string) => { const others = [...m].reduce((n, [key, val]) => n + (key === k ? 0 : val.length), 0); if (others + v.length > JSON.stringify([item("1")]).length + 100) throw new Error("QuotaExceededError"); m.set(k, v); } };
+  assert.equal(addToOutbox(store, item("1")), true);
+  assert.deepEqual([...m.keys()], ["myName", "outbox:t"]);
+  assert.equal(addToOutbox(store, item("2")), false); // nothing left to drop
+  assert.equal(loadOutbox(store, "t").length, 1);
+});

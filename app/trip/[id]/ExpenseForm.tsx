@@ -83,7 +83,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
   const [scanMsg, setScanMsg] = useState("");
   // Reads a receipt photo on this phone (nothing is uploaded). The reader is loaded only when someone taps scan.
   async function scan(f: File) {
-    setScanning(true); setScanMsg("Reading the receipt… the first time this downloads the reader (about 10 MB).");
+    setScanning(true); setScanMsg("Reading the receipt… the first time this downloads the reader (about 5 MB).");
     try {
       const { recognize } = await import("tesseract.js");
       const { data } = await recognize(await shrinkImage(f), "eng");
@@ -211,7 +211,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
     }
     const sig = [tripId, minor, currency, description.toLowerCase(), mainPayer].join("|");
     if (!dupAsk && !e && !duplicate && !savedId && recentSig(sig)) { setDupAsk(true); return setErr("You added exactly this less than 2 minutes ago. Tap Add anyway if it's a second one."); }
-    noteSig(sig); saveHist([{ description, category }]);
+    saveHist([{ description, category }]);
     setBusy(true);
     const ref = crypto.randomUUID(); // lets a retried save return the same expense instead of a duplicate
     const args = {
@@ -221,9 +221,10 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
       p_category: category, p_note: note, p_items: itemsJson, p_tags: tags, p_payers: payers,
     };
     // an itemised bill says nothing about who to tick next time
-    const remember = () => saveDefaults(tripId, { paidBy, skip: itemised ? mem.skip : members.filter((m) => !inc[m.id]).map((m) => m.id), mode: itemised ? undefined : mode });
-    if (!e && !savedId && files.length === 0 && !repeat) { // instant: show it as "waiting to sync" and let the trip page send it in the background
-      addToOutbox(localStorage, { ref, tripId, queuedAt: new Date().toISOString(), args });
+    const remember = () => { noteSig(sig); saveDefaults(tripId, { paidBy, skip: itemised ? mem.skip : members.filter((m) => !inc[m.id]).map((m) => m.id), mode: itemised ? undefined : mode }); };
+    const queue = () => addToOutbox(localStorage, { ref, tripId, queuedAt: new Date().toISOString(), args });
+    // instant: show it as "waiting to sync" and let the trip page send it in the background (a full phone saves it directly instead)
+    if (!e && !savedId && files.length === 0 && !repeat && queue()) {
       remember();
       setBusy(false);
       return finish();
@@ -232,15 +233,17 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
     try { res = await supabase.rpc("save_expense_v4", { ...args, p_ref: ref }); } catch (x) { res = { data: null, error: { message: (x as Error).message } }; }
     const { data: newId, error } = res;
     if (error && isNetworkError(error.message)) {
-      if (e && files.length) { setBusy(false); return setErr("You're offline. A new receipt photo needs a connection; save without it, or try again when you're back online."); }
+      // photos and repeating can't wait on the phone, so saving without them would quietly lose them
+      if (files.length || repeat || (e && keep.length !== oldPaths.length)) { setBusy(false); return setErr("You're offline, and changing photos or repeating needs a connection. Undo that change to save now, or try again when you're back online."); }
       // no signal: keep it on this phone and send it when the connection returns (an edit waits the same way, and the list already shows it)
-      addToOutbox(localStorage, { ref, tripId, queuedAt: new Date().toISOString(), args });
+      if (!queue()) { setBusy(false); return setErr("Couldn't save: there's no signal and this phone's storage is full. Free up some space, or try again with a signal."); }
       remember();
       setBusy(false);
       return finish();
     }
     if (error) { setBusy(false); return setErr(error.message); }
     setSavedId(newId);
+    noteSig(sig);
     try {
       const paths = [...keep]; // an edit keeps the old receipts you didn't remove
       for (const f of files) {
@@ -325,6 +328,11 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
           <li key={s} aria-current={i === step ? "step" : undefined} className={`flex-1 rounded-full py-1 text-center text-xs font-medium ${i === step ? "bg-primary text-on-primary" : i < step ? "bg-muted-strong" : "bg-muted text-subtle"}`}>{i + 1}. {s}</li>
         ))}
       </ol>
+
+      {files.some((x) => x.name === "shared-receipt.jpg") && (
+        <p role="status" className="rounded-xl bg-notice p-2 text-sm text-notice-fg">A photo shared into the app is attached to this expense.{" "}
+          <button type="button" className="underline" onClick={() => setFiles(files.filter((x) => x.name !== "shared-receipt.jpg"))}>Remove it</button></p>
+      )}
 
       {step === 0 && (
         <div className="space-y-4">
