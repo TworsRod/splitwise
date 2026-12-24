@@ -28,7 +28,8 @@ export function useLiveTrip(id: string, reload: () => void, set: {
         }));
       } catch { reload(); }
     };
-    const refresh = (name: string) => { changed.add(name); clearTimeout(timer); timer = setTimeout(run, 250); };
+    let queue = Promise.resolve(); // one fetch at a time, so a slow old reply can't overwrite a newer one
+    const refresh = (name: string) => { changed.add(name); clearTimeout(timer); timer = setTimeout(() => { queue = queue.then(run); }, 250); };
     // a fresh name each time: reusing one that is still closing would get no updates
     const ch = supabase.channel(`trip-${id}-${Math.random().toString(36).slice(2)}`);
     for (const [table, filter] of [["expenses", `trip_id=eq.${id}`], ["settlements", `trip_id=eq.${id}`], ["members", `trip_id=eq.${id}`],
