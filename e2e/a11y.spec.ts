@@ -28,22 +28,12 @@ test("no serious accessibility problems on home, a trip, and the add-expense she
   await expect(rod.getByRole("heading", { name: /Bali/ })).toBeVisible();
   await check(rod, "trip balances");
   // opened from the keyboard: Safari doesn't focus a button that is only tapped
-  // TEMPORARY: log where focus goes, to see why WebKit doesn't give it back
-  await rod.evaluate(() => {
-    const w = window as unknown as { log: string[] }; w.log = [];
-    const name = (e: Element | null) => (e ? `${e.tagName.toLowerCase()}[${e.getAttribute("aria-label") ?? e.getAttribute("placeholder") ?? (e.textContent ?? "").slice(0, 16)}]${e.isConnected ? "" : " gone"}` : "null");
-    addEventListener("focusin", (e) => w.log.push(`in ${name(e.target as Element)}${(e.target as Element).tagName === "INPUT" ? ` :: ${(new Error().stack ?? "").split("\n").slice(1, 6).join(" < ")}` : ""}`), true);
-    addEventListener("focusout", (e) => w.log.push(`out ${name(e.target as Element)}`), true);
-    addEventListener("keydown", (e) => w.log.push(`key ${e.key} at ${name(document.activeElement)}`), true);
-  });
   await rod.getByRole("button", { name: "Add expense" }).focus();
   await rod.keyboard.press("Enter");
   await expect(rod.getByLabel("What for?")).toBeVisible();
   await check(rod, "add expense sheet");
   // Escape closes the sheet and focus goes back to the button that opened it
   await rod.keyboard.press("Escape");
-  await rod.waitForTimeout(500);
-  console.log("focus log:", JSON.stringify(await rod.evaluate(() => ({ log: (window as unknown as { log: string[] }).log, dialogs: document.querySelectorAll('[role="dialog"]').length, now: document.activeElement?.tagName }))));
   await expect(rod.getByRole("button", { name: "Add expense" })).toBeFocused();
 });
 

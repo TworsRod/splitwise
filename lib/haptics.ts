@@ -18,6 +18,9 @@ function tap(ms: number) {
       i.type = "checkbox"; i.setAttribute("switch", ""); i.tabIndex = -1;
       sw.appendChild(i); document.body.appendChild(sw);
     }
+    const had = document.activeElement as HTMLElement | null;
     sw.click();
+    // some engines move focus to the switch: give it back to whatever was being used
+    if (had && document.activeElement !== had) had.focus({ preventScroll: true });
   } catch { /* haptics are optional */ }
 }
