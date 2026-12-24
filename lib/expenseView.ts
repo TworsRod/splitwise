@@ -20,6 +20,12 @@ export const paidLabel = (e: Payable, name: (id: string) => string) => {
   return ids.length > 2 ? `${name(ids[0])} and ${ids.length - 1} others` : ids.map(name).join(" and ");
 };
 
+/** For exports, where "Alex and 2 others" loses information: every payer, with amounts when several paid. */
+export const paidByText = (e: Payable, name: (id: string) => string, money: (cents: number) => string) => {
+  const p = Object.entries(payersOf(e));
+  return p.length > 1 ? p.map(([id, c]) => `${name(id)} ${money(c)}`).join("; ") : name(p[0][0]);
+};
+
 /** What this expense means for me: I lent (paid, others owe me), I borrowed (someone paid for me), or I'm not involved. */
 export function myPosition(e: Ex, me: string): { kind: "lent" | "borrowed" | "none"; cents: number } {
   const mine = e.expense_shares.find((s) => s.member_id === me)?.cents ?? 0;

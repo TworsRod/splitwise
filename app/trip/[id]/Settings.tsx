@@ -1,5 +1,5 @@
 "use client";
-import { newCategoryKey } from "@/lib/categories";
+import { categoryName, newCategoryKey } from "@/lib/categories";
 import { useConfirm } from "../../Confirm";
 import Avatar from "../../Avatar";
 import dynamic from "next/dynamic";
@@ -12,7 +12,7 @@ import { supabase } from "@/lib/supabase";
 import { toCsv } from "@/lib/csv";
 import { xlsx } from "@/lib/xlsx";
 import { digits, fmt, toMinor } from "@/lib/format";
-import { paidLabel } from "@/lib/expenseView";
+import { paidByText } from "@/lib/expenseView";
 import { coverColour } from "@/lib/tripLook";
 import type { ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
 
@@ -54,14 +54,14 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
     const expenseRows: (string | number)[][] = [
       ["Date", "Description", "Category", "Paid by", "Amount", "Currency", `Amount (${trip.currency})`, "Split between", "Note"],
       ...expenses.map((e) => [
-        e.spent_on, e.description, e.category, paidLabel(e, n), minor(e.amount_cents, e.currency), e.currency,
+        e.spent_on, e.description, categoryName(e.category), paidByText(e, n, (c) => (c / 10 ** digits(trip.currency)).toFixed(digits(trip.currency))), minor(e.amount_cents, e.currency), e.currency,
         minor(e.amount_trip_cents, trip.currency),
         e.expense_shares.map((s) => `${n(s.member_id)} ${(s.cents / 10 ** digits(trip.currency)).toFixed(digits(trip.currency))}`).join("; "), e.note ?? "",
       ]),
     ];
     const payRows: (string | number)[][] = [
       ["Date", "Payment", `Amount (${trip.currency})`],
-      ...settlements.map((s) => [s.created_at.slice(0, 10), `${n(s.from_member)} paid ${n(s.to_member)}`, minor(s.cents, trip.currency)]),
+      ...settlements.map((s) => [new Date(s.created_at).toLocaleDateString("en-CA"), `${n(s.from_member)} paid ${n(s.to_member)}`, minor(s.cents, trip.currency)]), // the phone's date, not UTC
     ];
     return { expenseRows, payRows };
   }

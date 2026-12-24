@@ -16,10 +16,16 @@ const d: Everything = {
 test("the CSV lists live expenses with names, not ids", () => {
   const lines = expensesCsv(d).split("\r\n");
   assert.equal(lines.length, 2);
-  assert.equal(lines[1], "Hanoi,2026-12-01,Pho,food,Rod,500000,VND,25.00,SGD,Rod 12.50; Ana 12.50,");
+  assert.equal(lines[1], 'Hanoi,2026-12-01,Pho,Food,Rod,500000,VND,25.00,SGD,"Rod 12.50; Ana 12.50",');
 });
 test("the JSON keeps everything, including deleted versions", () => {
   const j = JSON.parse(backupJson(d));
   assert.equal(j.expenses.length, 2);
   assert.ok(j.exported_at);
+});
+test("the CSV names every payer and the trip's own categories", () => {
+  const e = { trip_id: "t", spent_on: "2026-12-02", description: "Gift", category: "c_gifts", paid_by: "m1", amount_cents: 300, currency: "SGD", amount_trip_cents: 300,
+    expense_shares: [{ member_id: "m1", cents: 300 }], expense_payers: [{ member_id: "m1", cents: 200 }, { member_id: "m2", cents: 100 }] };
+  const csv = expensesCsv({ ...d, trips: [{ id: "t", name: "T", currency: "SGD", custom_categories: [{ k: "c_gifts", l: "🎁 Gifts" }] }], expenses: [e] });
+  assert.equal(csv.split("\r\n")[1], 'T,2026-12-02,Gift,Gifts,"Rod 2.00; Ana 1.00",3.00,SGD,3.00,SGD,Rod 3.00,');
 });
