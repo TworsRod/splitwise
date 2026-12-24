@@ -17,8 +17,8 @@ import { tripDay } from "@/lib/tripLook";
 import type { CommentRow, ExpenseRow, Member } from "@/lib/types";
 import { part } from "./tripQueries";
 
-export default function ExpenseList({ expenses, allRows, readOnly, members, comments, meId, cur, tripId, settledBefore, startOn, onEdit, onDuplicate, onChange }: {
-  expenses: ExpenseRow[]; allRows: ExpenseRow[]; readOnly: boolean; members: Member[]; comments: CommentRow[]; meId: string; cur: string; tripId: string; settledBefore: string | null; startOn: string | null;
+export default function ExpenseList({ expenses, allRows, readOnly, canAdd, members, comments, meId, cur, tripId, settledBefore, startOn, onEdit, onDuplicate, onChange }: {
+  expenses: ExpenseRow[]; allRows: ExpenseRow[]; readOnly: boolean; canAdd: boolean; members: Member[]; comments: CommentRow[]; meId: string; cur: string; tripId: string; settledBefore: string | null; startOn: string | null;
   onEdit: (e: ExpenseRow) => void; onDuplicate: (e: ExpenseRow) => void; onChange: () => void;
 }) {
   const [showSettled, setShowSettled] = useState(false);
@@ -94,7 +94,7 @@ export default function ExpenseList({ expenses, allRows, readOnly, members, comm
         </div>
       )}
       {expenses.length > 0 && <Hint id="swipe">Swipe an expense left to edit or delete it. Tap it for details.</Hint>}
-      {expenses.length === 0 && <div className="rounded-2xl bg-surface p-6 text-center shadow-sm"><p className="font-semibold">No expenses yet</p><p className="mt-1 text-sm text-subtle">Tap + below to log the first one.</p></div>}
+      {expenses.length === 0 && <div className="rounded-2xl bg-surface p-6 text-center shadow-sm"><p className="font-semibold">No expenses yet</p>{canAdd && <p className="mt-1 text-sm text-subtle">Tap + below to log the first one.</p>}</div>}
       {expenses.length > 0 && shown.length === 0 && <p className="text-sm text-subtle">No expenses match.</p>}
       {(() => {
         const isNew = (x: ExpenseRow) => !settledBefore || x.id.startsWith("pending:") || x.created_at > settledBefore;
@@ -130,7 +130,7 @@ export default function ExpenseList({ expenses, allRows, readOnly, members, comm
               </Fragment>))}</ul>;
         return (
           <>
-            {groups(recent.slice(0, limit))}
+            {recent.length > 0 && groups(recent.slice(0, limit))}
             {settledBefore && expenses.length > 0 && (
               <div className="mt-5 rounded-2xl border border-dashed p-4 text-center text-sm">
                 <p className="font-medium">All bills before {new Date(settledBefore).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })} have been settled up.</p>

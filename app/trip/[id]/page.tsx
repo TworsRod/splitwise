@@ -356,7 +356,7 @@ export default function TripPage() {
               })()}</p>
               <p className="mt-1 text-4xl font-bold leading-[1.1]" style={{ fontSize: "min(2.25rem, 9vw)" }}><CountUp cents={meId ? Math.abs(myBal) : total} cur={cur} /></p>
               <p className="mt-2 text-sm opacity-90">{expenses.length === 0 ? "No spending yet" : <>{fmt(total, cur)} spent across {expenses.length} expense{expenses.length === 1 ? "" : "s"}</>}</p>
-              {meId && expenses.length > 0 && <button type="button" onClick={() => setWhy(meId)} className="mt-3 min-h-[44px] rounded-full border border-on-primary px-4 text-sm font-medium">See why</button>}
+              {meId && expenses.length > 0 && <button type="button" onClick={() => setWhy(meId)} className="mt-3 min-h-[44px] rounded-xl border border-on-primary px-4 text-sm font-medium">See why</button>}
             </section>
   
             {expenses.length === 0 ? (
@@ -371,7 +371,7 @@ export default function TripPage() {
             {expenses.length > 0 && (
               <section className={card}>
                 <h2 className="mb-2 font-semibold">Who owes what</h2>
-                {next && <p className="mb-1 text-sm text-subtle [overflow-wrap:anywhere]">Who pays next? <b className="text-foreground">{next === meId ? "You" : nameOf(next)}</b>, {(bal[next] ?? 0) < 0 ? "furthest behind on their share" : "who has paid least so far"}.</p>}
+                {next && <p className="mb-1 text-sm text-subtle [overflow-wrap:anywhere]">Who pays next? <b className="text-foreground">{next === meId ? "You" : nameOf(next)}</b>, {(bal[next] ?? 0) < 0 ? `furthest behind on ${next === meId ? "your" : "their"} share` : `who ${next === meId ? "have" : "has"} paid least so far`}.</p>}
                 <p className="text-sm text-subtle">Tap a name to see what makes up their balance.</p>
                 <ul className="divide-y divide-line">
                   {/* someone who left but still has money outstanding stays listed, or their balance would seem to vanish */}
@@ -399,7 +399,7 @@ export default function TripPage() {
   </div>}
           {(tab === "expenses" || wide) && <div>
 
-        <ExpenseList expenses={expenses} allRows={allExpenses} readOnly={!!trip.locked_at} members={allMembers} comments={comments} meId={meId} cur={cur} tripId={id} settledBefore={cutoff} startOn={trip.start_on}
+        <ExpenseList expenses={expenses} allRows={allExpenses} readOnly={!!trip.locked_at} canAdd={canAdd} members={allMembers} comments={comments} meId={meId} cur={cur} tripId={id} settledBefore={cutoff} startOn={trip.start_on}
           onEdit={(x) => setForm({ editing: x })} onDuplicate={(x) => setForm({ editing: x, duplicate: true })} onChange={load} />
           </div>}
         </div>
@@ -471,7 +471,7 @@ export default function TripPage() {
               )}
               <li>
                 <button onClick={() => { setTab(t.id); window.scrollTo({ top: 0 }); }} aria-current={tab === t.id ? "page" : undefined}
-                  className={`flex w-full flex-col items-center gap-0.5 py-2 text-xs font-medium ${tab === t.id ? "text-primary" : "text-subtle"}`}>
+                  className={`flex w-full flex-col items-center gap-0.5 py-2 text-[11px] font-medium min-[360px]:text-xs ${tab === t.id ? "text-primary" : "text-subtle"}`}>
                   <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={t.icon} /></svg>
                   {t.label}
                 </button>
@@ -489,7 +489,7 @@ export default function TripPage() {
 
       {form && (
         <Sheet title={form.ref ? "Fix expense" : form.duplicate ? "Duplicate expense" : form.editing ? "Edit expense" : "Add expense"} onClose={() => setForm(null)} tall>
-          {form.gone && <p className="mb-3 rounded-xl bg-notice p-2 text-sm text-notice-fg">The expense this was changing has since been changed or removed, so this saves as a new one. Check the list first.</p>}
+          {form.gone && <p role="status" className="mb-3 rounded-xl bg-notice p-2 text-sm text-notice-fg">The expense this was changing has since been changed or removed, so this saves as a new one. Check the list first.</p>}
           <ExpenseForm key={`${form.duplicate ? "dup:" : ""}${form.editing?.id ?? "new"}`} tripId={id} tripCurrency={cur} localCurrency={trip.local_currency} localRate={trip.local_rate} tripStart={trip.start_on} tripEnd={trip.end_on} members={formMembers(form.duplicate ? null : form.editing)} meId={meId} myUid={myUid}
             editing={form.editing} duplicate={form.duplicate} keepDate={form.keepDate} series={series} seriesOn={form.seriesOn} history={allExpenses}
             onStored={() => { if (form.ref) { removeFromOutbox(localStorage, id, form.ref); requeued(); } }}

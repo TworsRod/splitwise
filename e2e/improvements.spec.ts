@@ -53,6 +53,10 @@ test("a pasted invite link joins, one tap saves, and a balance explains itself",
   await rod.getByLabel("Amount", { exact: true }).fill("30");
   await rod.getByRole("button", { name: /^Save now/ }).click();
   await expect(rod.getByRole("dialog").getByRole("alert")).toContainText("Ana already added");
+  await rod.getByLabel("Amount", { exact: true }).fill("31"); // a different bill now: no warning left over
+  await expect(rod.getByRole("dialog").getByRole("alert")).toHaveCount(0);
+  await expect(rod.getByRole("button", { name: /^Save now/ })).toBeVisible();
+  await rod.getByLabel("Amount", { exact: true }).fill("30");
   await rod.getByRole("button", { name: /^Add anyway · paid by/ }).click();
   await expect.poll(() => fake.tables.expenses.length).toBe(2);
 
@@ -112,6 +116,9 @@ test("one rate for the trip, and editing a repeat changes the whole series", asy
 
   await rod.getByRole("button", { name: "More", exact: true }).click();
   await rod.getByLabel("I changed (SGD)").fill("100");
+  await rod.getByLabel("and got (VND)").fill("2.000.000");
+  await rod.getByRole("button", { name: "Use this rate" }).click();
+  await expect(rod.getByRole("alert").filter({ hasText: "without thousands dots" })).toBeVisible();
   await rod.getByLabel("and got (VND)").fill("2000000");
   await rod.getByRole("button", { name: "Use this rate" }).click();
   await expect.poll(() => fake.tables.trips[0].local_rate).toBe(0.00005);

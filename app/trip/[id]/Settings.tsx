@@ -195,7 +195,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
                     <span className="min-w-0 [overflow-wrap:anywhere]">{r.description} · {fmt(r.amount_cents, r.currency)} {r.frequency} · next {r.next_on}</span>
                     <span className="flex shrink-0 gap-2">
                       {latest && !trip.locked_at && <button className="min-h-[44px] underline" aria-label={`Edit the repeating ${r.description}`} onClick={() => onEditSeries(latest)}>Edit</button>}
-                      <button className="min-h-[44px] underline" onClick={() => run(supabase.rpc("stop_recurring", { p_id: r.id }), "Stopped.")}>Stop</button>
+                      <button className="min-h-[44px] underline" onClick={async () => { if (await ask(`Stop repeating "${r.description}"? The ones already added stay.`, "Stop repeating")) run(supabase.rpc("stop_recurring", { p_id: r.id }), "Stopped."); }}>Stop</button>
                     </span>
                   </li>
                 );
@@ -321,13 +321,15 @@ function ReceiptSpace({ tripId, locked, card, btn }: { tripId: string; locked: b
 function TripRate({ tripId, home, local, rate, card, btn, run }: { tripId: string; home: string; local: string; rate: number | null; card: string; btn: string; run: (p: PromiseLike<{ error: { message: string } | null }>, ok?: string) => void }) {
   const [paid, setPaid] = useState("");
   const [got, setGot] = useState("");
+  const [bad, setBad] = useState("");
   const set = (p_rate: number | null, ok: string) => run(supabase.rpc("set_local_rate", { p_trip: tripId, p_rate }), ok);
   const input = "mt-1 w-full rounded-xl border bg-input-bg p-2";
   return (
     <form className={`${card} space-y-2`} onSubmit={(e) => {
       e.preventDefault();
       const a = parseAmount(paid), b = parseAmount(got);
-      if (a > 0 && b > 0) { set(Number((a / b).toPrecision(8)), "Saved."); setPaid(""); setGot(""); }
+      if (!(a > 0 && b > 0)) return setBad("Type both amounts as numbers above zero, like 100 and 2000000, without thousands dots.");
+      setBad(""); set(Number((a / b).toPrecision(8)), "Saved."); setPaid(""); setGot("");
     }}>
       <h3 className="font-semibold">Your money changer rate (optional)</h3>
       <p className="text-subtle">{rate ? `In use: ${home} 1 = ${local} ${Number((1 / Number(rate)).toPrecision(6)).toLocaleString("en")}.` : `New ${local} expenses use the day's rate. Changed cash already? Enter what you got and they'll use that instead.`}</p>
@@ -335,7 +337,8 @@ function TripRate({ tripId, home, local, rate, card, btn, run }: { tripId: strin
         <label className="min-w-0 flex-1">I changed ({home})<input className={input} inputMode="decimal" required value={paid} onChange={(e) => setPaid(e.target.value)} /></label>
         <label className="min-w-0 flex-1">and got ({local})<input className={input} inputMode="decimal" required value={got} onChange={(e) => setGot(e.target.value)} /></label>
       </div>
-      <div className="flex gap-2">
+      {bad && <p role="alert" className="text-negative">{bad}</p>}
+      <div className="flex flex-wrap gap-2">
         <button className={btn}>Use this rate</button>
         {rate ? <button type="button" className={btn} onClick={() => set(null, "Back to the day's rate.")}>Use the day&apos;s rate</button> : null}
       </div>

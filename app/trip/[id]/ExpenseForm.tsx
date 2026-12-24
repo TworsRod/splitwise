@@ -79,7 +79,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, local
   );
   const [rateNote, setRateNote] = useState("");
   const [autoDesc, setAutoDesc] = useState(false); // the title was filled in from a category or quick pick, so the next pick may replace it
-  const [dupAsk, setDupAsk] = useState(false);
+  const [asked, setAsked] = useState<{ key: string; msg: string } | null>(null); // the "added twice?" warning, and the bill it was about
   // eslint-disable-next-line react-hooks/exhaustive-deps -- read once when the form opens
   const hist = useMemo(() => buildHistory(history.filter((h) => !h.deleted_at), loadHist()), []);
   const [scanning, setScanning] = useState(false);
@@ -160,6 +160,9 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, local
   const itemisedTotal = toMinor(amount, currency) ?? 0;
   const extrasMinor = itemisedTotal - itemMinor;
 
+  // the warning holds for that bill only: change the amount, currency or date and it is checked afresh
+  const dupKey = `${amount}|${currency}|${spentOn}`;
+  const dupAsk = asked?.key === dupKey;
   const [saved2, setSaved2] = useState(false);
   // a green "Saved" moment on the button before the sheet closes
   const finish = () => { setSaved2(true); setTimeout(onDone, 450); };
@@ -225,9 +228,10 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, local
     }
     const sig = [tripId, minor, currency, description.toLowerCase(), mainPayer].join("|");
     if (!dupAsk && !e && !duplicate && !savedId) {
-      if (recentSig(sig)) { setDupAsk(true); return setErr("You added exactly this less than 2 minutes ago. Tap Add anyway if it's a second one."); }
+      const warn = (msg: string) => { setAsked({ key: dupKey, msg }); haptic(3); };
+      if (recentSig(sig)) return warn("You added exactly this less than 2 minutes ago. Tap Add anyway if it's a second one.");
       const other = sameBill(history, { amount_cents: minor, currency, spent_on: spentOn }, myUid);
-      if (other) { setDupAsk(true); return setErr(`${members.find((m) => m.user_id === other.created_by)?.name ?? "Someone"} already added ${fmt(minor, currency)} on ${dayLabel(spentOn)} ("${other.description}"). Tap Add anyway if yours is a different bill.`); }
+      if (other) return warn(`${members.find((m) => m.user_id === other.created_by)?.name ?? "Someone"} already added ${fmt(minor, currency)} on ${dayLabel(spentOn)} ("${other.description}"). Tap Add anyway if yours is a different bill.`);
     }
     saveHist([{ description, category }]);
     setBusy(true);
@@ -616,9 +620,9 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, local
         </div>
       )}
 
-      {err && <p role="alert" className="text-sm text-negative">{err}</p>}
+      {(err || (dupAsk && !busy && !saved2)) && <p role="alert" className="text-sm text-negative">{err || asked!.msg}</p>}
       {step === 0 && quick && (
-        <button type="button" disabled={busy || saved2} onClick={quickSave} className="min-h-[44px] w-full rounded-xl border border-primary px-4 py-2 text-sm font-semibold text-primary [overflow-wrap:anywhere] disabled:opacity-50">
+        <button type="button" disabled={busy || saved2} onClick={quickSave} className={`min-h-[44px] w-full rounded-xl border px-4 py-2 text-sm font-semibold [overflow-wrap:anywhere] ${saved2 ? "border-positive bg-positive text-on-primary" : "border-primary text-primary disabled:opacity-50"}`}>
           {saved2 ? "Saved ✓" : busy ? "Saving…" : `${dupAsk ? "Add anyway" : "Save now"} · paid by ${paidBy === meId ? "you" : members.find((m) => m.id === paidBy)?.name ?? "?"}${quickWho > 1 ? `, split ${quickWho} ways` : onlyOne ? `, all on ${onlyOne.id === meId ? "you" : onlyOne.name}` : ""}`}
         </button>
       )}
