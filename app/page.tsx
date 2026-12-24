@@ -69,7 +69,7 @@ export default function Home() {
   const [error, setError] = useState("");
   const [loadErr, setLoadErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const { ready } = useAuth();
+  const { user, ready } = useAuth();
   const bal = useTripBalances();
 
   // the trip list from last time shows at once; the fresh one replaces it
@@ -174,7 +174,7 @@ export default function Home() {
           </ul>
         </details>
       )}
-      {ready ? <QuickSplit /> : loadErr ? null : <p className="rounded-xl bg-notice p-3 text-sm text-notice-fg">You&apos;re not signed in with your email, so your trips aren&apos;t showing. Sign in above with the email you used before to see them, or to start a trip. Joining a friend&apos;s trip works the same way.</p>}
+      {ready ? <QuickSplit /> : loadErr || !user ? null : <p className="rounded-xl bg-notice p-3 text-sm text-notice-fg">You&apos;re not signed in with your email, so your trips aren&apos;t showing. Sign in above with the email you used before to see them, or to start a trip. Joining a friend&apos;s trip works the same way.</p>}
       {loadErr && <ErrorCard title="Can't load your trips" hint={loadErr} onRetry={() => location.reload()} />}
       {ready && (
         <>

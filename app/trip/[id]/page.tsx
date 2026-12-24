@@ -142,7 +142,8 @@ export default function TripPage() {
       // repeating expenses are added in the background; the list refreshes itself if any appeared
       if (!caught.current && !user.is_anonymous && !t.data.locked_at && (r.data ?? []).some((x) => !x.stopped_at)) {
         caught.current = true;
-        supabase.rpc("catch_up_recurring", { p_trip: id }).then(() => part(id).expenses()).then((x) => { if (x.data) { setAllExpenses(x.data as ExpenseRow[]); try { const s = JSON.parse(localStorage.getItem(`snap:${id}`) ?? "null"); if (s) { s.expenses = x.data; localStorage.setItem(`snap:${id}`, JSON.stringify(s)); } } catch { /* offline copy just won't update */ } } }, () => {});
+        // refetch only when something was actually added
+        supabase.rpc("catch_up_recurring", { p_trip: id }).then((c) => (c.data ? part(id).expenses() : null)).then((x) => { if (x?.data) { setAllExpenses(x.data as ExpenseRow[]); try { const s = JSON.parse(localStorage.getItem(`snap:${id}`) ?? "null"); if (s) { s.expenses = x.data; localStorage.setItem(`snap:${id}`, JSON.stringify(s)); } } catch { /* offline copy just won't update */ } } }, () => {});
       }
       const snap: Snap = { trip: cc.data ? { ...t.data, custom_categories: parseCustom(cc.data.custom_categories) } : t.data, members: m.data ?? [], expenses: (e.data as ExpenseRow[]) ?? [], settlements: st.data ?? [],
         comments: c.data ?? [], recurring: r.data ?? [], uid: user.id };
@@ -324,10 +325,11 @@ export default function TripPage() {
               <section className={card}>
                 <h2 className="mb-2 font-semibold">Who owes what</h2>
                 <ul className="divide-y divide-line">
-                  {members.map((m) => (
+                  {/* someone who left but still has money outstanding stays listed, or their balance would seem to vanish */}
+                  {allMembers.filter((m) => !m.removed_at || bal[m.id]).map((m) => (
                     <li key={m.id} className="flex items-center gap-3 py-2.5">
                       <Avatar id={m.id} name={m.name} />
-                      <span className="flex-1">{m.name}{m.id === meId && <span className="text-subtle"> (you)</span>}{m.is_placeholder && <span className="text-xs text-subtle"> · not joined yet</span>}</span>
+                      <span className="flex-1">{m.name}{m.id === meId && <span className="text-subtle"> (you)</span>}{m.removed_at ? <span className="text-xs text-subtle"> · left the trip</span> : m.is_placeholder && <span className="text-xs text-subtle"> · not joined yet</span>}</span>
                       {(() => {
                         const d = m.id === meId ? 0 : between(plan, meId, m.id);
                         if (d > 0) return <span className="text-right tabular-nums text-positive"><span className="block text-xs">owes you</span>{fmt(d, cur)}</span>;

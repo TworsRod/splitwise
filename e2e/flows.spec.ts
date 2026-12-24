@@ -592,3 +592,27 @@ test("Sky Skip: tap starts it, swipes and keys move, it ends, and the card sits 
   await rod.getByRole("img", { name: "Sky Skip game" }).click();
   await expect(rod.getByText("Tap to hop")).toBeVisible();
 });
+
+test("a payment marked with no signal is sent when it's back, and a trip past 1,000 expenses still adds up", async ({ browser }) => {
+  const fake = newFake();
+  const rod = await person(browser, fake, "u-rod");
+  const at = "2026-12-01T00:00:00Z";
+  fake.tables.trips.push({ id: "t1", name: "Long", currency: "SGD", invite_code: "codelong", archived_at: null, budget_cents: null, local_currency: null, locked_at: null, start_on: null, end_on: null, emoji: null, hue: null, custom_categories: [] });
+  fake.tables.members.push(...["rod", "ana"].map((n) => ({ id: `m-${n}`, trip_id: "t1", user_id: `u-${n}`, name: n === "rod" ? "Rod" : "Ana", is_placeholder: false, removed_at: null, paynow: null, created_at: at })));
+  // Ana paid 1,001 times 2.00, split equally: Rod owes 1,001.00, the last dollar coming from the second page
+  for (let i = 0; i < 1001; i++) fake.tables.expenses.push({ id: `e${String(i).padStart(4, "0")}`, trip_id: "t1", description: `Item ${i}`, paid_by: "m-ana", amount_cents: 200, currency: "SGD", rate: 1, amount_trip_cents: 200, split_mode: "equal",
+    spent_on: "2026-12-01", created_at: at, category: "food", note: null, items: null, root_id: null, recurring_id: null, created_by: "u-ana", deleted_at: null, receipt_path: null, receipt_paths: [], tags: [],
+    expense_shares: [{ member_id: "m-rod", cents: 100 }, { member_id: "m-ana", cents: 100 }], expense_payers: [] });
+  await rod.goto("/trip/t1");
+  await expect(rod.getByText(/1,001\.00/).first()).toBeVisible();
+
+  await rod.getByText(/All payments/).click();
+  fake.offline = true;
+  await rod.getByRole("button", { name: "Mark paid" }).click();
+  await rod.getByRole("button", { name: "OK" }).click();
+  await expect(rod.getByText("You're all settled up")).toBeVisible(); // counted straight away
+  expect(fake.tables.settlements).toHaveLength(0);
+  fake.offline = false;
+  await rod.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(() => fake.tables.settlements.map((x) => x.cents)).toEqual([100100]);
+});
