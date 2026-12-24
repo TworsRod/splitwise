@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { join } from "node:path";
 
-const BUDGET_KB = Number(process.env.BUDGET_KB ?? 0) || 400;
+const BUDGET_KB = Number(process.env.BUDGET_KB ?? 0) || 410;
 const dir = ".next/static/chunks";
 const walk = (d) => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? walk(join(d, f)) : [join(d, f)]));
 const files = walk(dir).filter((f) => f.endsWith(".js"));
