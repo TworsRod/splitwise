@@ -55,6 +55,16 @@ test("a pasted invite link joins, one tap saves, and a balance explains itself",
   await expect(rod.getByRole("dialog").getByRole("alert")).toContainText("Ana already added");
   await rod.getByRole("button", { name: /^Add anyway · paid by/ }).click();
   await expect.poll(() => fake.tables.expenses.length).toBe(2);
+
+  // when only one person is ticked, the one-tap button says whose bill it is
+  await rod.getByRole("button", { name: "Add expense" }).click();
+  await rod.getByLabel("Amount", { exact: true }).fill("9");
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("checkbox", { name: "Rod" }).uncheck();
+  await rod.getByRole("button", { name: "Back" }).click();
+  await rod.getByRole("button", { name: "Back" }).click();
+  await expect(rod.getByRole("button", { name: "Save now · paid by you, all on Ana" })).toBeVisible();
 });
 
 test("an expense the server refuses stays on the phone until it is fixed", async ({ browser }) => {
@@ -78,6 +88,22 @@ test("an expense the server refuses stays on the phone until it is fixed", async
   await rod.getByRole("button", { name: /^Save now/ }).click();
   await expect.poll(() => fake.tables.expenses.length).toBe(1);
   await expect(box).toHaveCount(0);
+
+  // saved, but a later step fails: the "Not saved" copy must still go, or Retry would add it twice
+  fake.refuse = "save_expense_v4";
+  await rod.getByRole("button", { name: "Add expense" }).click();
+  await rod.getByLabel("Amount", { exact: true }).fill("7");
+  await rod.getByRole("button", { name: /^Save now/ }).click();
+  await box.getByRole("button", { name: "Edit" }).click();
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByText("Note, tags, photos, repeat").click();
+  await rod.getByLabel("Repeat").selectOption("weekly");
+  fake.refuse = "make_recurring";
+  await rod.getByRole("dialog").getByRole("button", { name: /^Save / }).click();
+  await expect(rod.getByRole("dialog").getByRole("alert")).toContainText("Expense saved, but repeating failed");
+  await expect(box).toHaveCount(0);
+  await expect.poll(() => fake.tables.expenses.length).toBe(2);
 });
 
 test("one rate for the trip, and editing a repeat changes the whole series", async ({ browser }) => {

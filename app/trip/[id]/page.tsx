@@ -492,7 +492,8 @@ export default function TripPage() {
           {form.gone && <p className="mb-3 rounded-xl bg-notice p-2 text-sm text-notice-fg">The expense this was changing has since been changed or removed, so this saves as a new one. Check the list first.</p>}
           <ExpenseForm key={`${form.duplicate ? "dup:" : ""}${form.editing?.id ?? "new"}`} tripId={id} tripCurrency={cur} localCurrency={trip.local_currency} localRate={trip.local_rate} tripStart={trip.start_on} tripEnd={trip.end_on} members={formMembers(form.duplicate ? null : form.editing)} meId={meId} myUid={myUid}
             editing={form.editing} duplicate={form.duplicate} keepDate={form.keepDate} series={series} seriesOn={form.seriesOn} history={allExpenses}
-            onDone={() => { if (form.ref) removeFromOutbox(localStorage, id, form.ref); setForm(null); requeued(); load(); }} />
+            onStored={() => { if (form.ref) { removeFromOutbox(localStorage, id, form.ref); requeued(); } }}
+            onDone={() => { setForm(null); requeued(); load(); }} />
         </Sheet>
       )}
     </main>

@@ -44,9 +44,9 @@ const MODES = [
 type ItemRow = { name: string; amount: string; people: Record<string, boolean> };
 type Saved = { items: { name: string; cents: number; people: string[] }[]; tax: number; tip: number; sc?: number; gst?: number };
 
-export default function ExpenseForm({ tripId, tripCurrency, localCurrency, localRate, tripStart, tripEnd, members, meId, myUid, editing, duplicate, keepDate, series, seriesOn, history, onDone }: {
+export default function ExpenseForm({ tripId, tripCurrency, localCurrency, localRate, tripStart, tripEnd, members, meId, myUid, editing, duplicate, keepDate, series, seriesOn, history, onStored, onDone }: {
   tripId: string; tripCurrency: string; localCurrency: string | null; localRate?: number | null; tripStart: string | null; tripEnd: string | null; members: Member[]; meId: string; myUid: string;
-  editing: ExpenseRow | null; duplicate?: boolean; keepDate?: boolean; history: ExpenseRow[]; onDone: () => void;
+  editing: ExpenseRow | null; duplicate?: boolean; keepDate?: boolean; history: ExpenseRow[]; onStored: () => void; onDone: () => void;
   series?: RecurringRow | null; // the repeat this expense belongs to, while it is still running
   seriesOn?: boolean; // opened from the Repeating list, so "future repeats too" starts ticked
 }) {
@@ -246,6 +246,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, local
     const queue = () => addToOutbox(localStorage, { ref, tripId, queuedAt: new Date().toISOString(), args });
     // instant: show it as "waiting to sync" and let the trip page send it in the background (a full phone saves it directly instead)
     if (!e && !savedId && files.length === 0 && !repeat && queue()) {
+      onStored();
       remember();
       setBusy(false);
       return finish();
@@ -258,12 +259,14 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, local
       if (files.length || repeat || (series && future) || (e && keep.length !== oldPaths.length)) { setBusy(false); return setErr("You're offline, and changing photos or repeating needs a connection. Undo that change to save now, or try again when you're back online."); }
       // no signal: keep it on this phone and send it when the connection returns (an edit waits the same way, and the list already shows it)
       if (!queue()) { setBusy(false); return setErr("Couldn't save: there's no signal and this phone's storage is full. Free up some space, or try again with a signal."); }
+      onStored();
       remember();
       setBusy(false);
       return finish();
     }
     if (error) { setBusy(false); return setErr(error.message); }
     setSavedId(newId);
+    onStored(); // it's on the server now, even if a photo or the repeat below fails
     noteSig(sig);
     try {
       const paths = [...keep]; // an edit keeps the old receipts you didn't remove
@@ -343,6 +346,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, local
   // when the usual split is already right, the first screen can save
   const quickWho = members.filter((m) => inc[m.id]).length;
   const quick = !e && mode === "equal" && !several && quickWho > 0;
+  const onlyOne = quickWho === 1 && members.length > 1 ? members.find((m) => inc[m.id]) : undefined;
   function quickSave() {
     setErr("");
     const p = amountProblem();
@@ -615,7 +619,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, local
       {err && <p role="alert" className="text-sm text-negative">{err}</p>}
       {step === 0 && quick && (
         <button type="button" disabled={busy || saved2} onClick={quickSave} className="min-h-[44px] w-full rounded-xl border border-primary px-4 py-2 text-sm font-semibold text-primary [overflow-wrap:anywhere] disabled:opacity-50">
-          {saved2 ? "Saved ✓" : busy ? "Saving…" : `${dupAsk ? "Add anyway" : "Save now"} · paid by ${paidBy === meId ? "you" : members.find((m) => m.id === paidBy)?.name ?? "?"}${quickWho > 1 ? `, split ${quickWho} ways` : ""}`}
+          {saved2 ? "Saved ✓" : busy ? "Saving…" : `${dupAsk ? "Add anyway" : "Save now"} · paid by ${paidBy === meId ? "you" : members.find((m) => m.id === paidBy)?.name ?? "?"}${quickWho > 1 ? `, split ${quickWho} ways` : onlyOne ? `, all on ${onlyOne.id === meId ? "you" : onlyOne.name}` : ""}`}
         </button>
       )}
       <div className="flex gap-2">

@@ -61,7 +61,7 @@ function saveData(secret) {
 // Copies receipt photos that aren't in the "receipts" subfolder yet. Nothing there is ever deleted.
 function savePhotos(secret) {
   const folder = DriveApp.getFolderById(FOLDER_ID);
-  const found = folder.getFoldersByName('receipts');
+  const found = folder.searchFolders("title = 'receipts' and trashed = false"); // never a copy that's in the bin
   const photos = found.hasNext() ? found.next() : folder.createFolder('receipts');
   const have = [];
   const files = photos.getFiles();

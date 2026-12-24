@@ -50,7 +50,7 @@ export default function JoinTrip({ code }: { code: string }) {
   return (
     <main className="mx-auto w-full max-w-md space-y-4 p-4">
       <h1 className="text-2xl font-bold [overflow-wrap:anywhere]">You&apos;re invited{preview ? ` to ${preview.name}` : ""}</h1>
-      {user && !ready && <EmailSignIn reason="First, sign in with your email" />}
+      {user && !ready && <EmailSignIn reason="First, sign in with your email" back={`/join/${code}`} />}
       {user && !ready && <p className="text-sm text-subtle">You&apos;ll come straight back to this invite, then pick who you are.</p>}
       {ready && <form onSubmit={join} className="space-y-3">
         {preview && preview.unclaimed.length > 0 && (

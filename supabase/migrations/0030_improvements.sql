@@ -115,6 +115,7 @@ create table public.notify_secret (
 );
 alter table public.notify_secret enable row level security; -- no policies: the trigger and the function's own key only
 revoke all on public.notify_secret from anon, authenticated;
+grant select on public.notify_secret to service_role; -- the notify function; newer projects don't grant this by themselves
 insert into public.notify_secret (id) values (1);
 
 create or replace function public.ping_notify() returns trigger
