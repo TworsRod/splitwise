@@ -8,7 +8,7 @@ import { balances, directDebts, settleUp } from "@/lib/money";
 import { fmt } from "@/lib/format";
 import Avatar from "../../Avatar";
 import ErrorCard from "../../ErrorCard";
-import { flushOutbox, hiddenByQueue, isNetworkError, loadOutbox, pendingToExpense, type Pending } from "@/lib/outbox";
+import { flushOutbox, hiddenByQueue, isNetworkError, loadOutbox, pendingToExpense, plain, type Pending } from "@/lib/outbox";
 import type { CommentRow, ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
 import Account from "../../Account";
 import { isLaunch, setLast } from "@/lib/lastTrip";
@@ -58,12 +58,12 @@ function AddPerson({ tripId, members, onAdded }: { tripId: string; members: Memb
     <form className="space-y-2 rounded-2xl bg-surface p-4 text-sm shadow-sm" onSubmit={async (e) => {
       e.preventDefault();
       const { error } = await supabase.rpc("add_placeholder", { p_trip: tripId, p_name: name });
-      if (error) return setErr(error.message);
+      if (error) return setErr(plain(error.message));
       setName(""); setErr(""); onAdded();
     }}>
       <p>Add them by name so you can split costs with them now. When they open the invite link they pick their name and take over.</p>
       <div className="flex gap-2">
-        <input className="flex-1 rounded-xl border p-2" required placeholder="Friend's name" value={name} onChange={(e) => setName(e.target.value)} />
+        <input className="min-w-0 flex-1 rounded-xl border p-2" required placeholder="Friend's name" value={name} onChange={(e) => setName(e.target.value)} />
         <button className="rounded-xl bg-primary px-3 text-on-primary">Add</button>
         <button type="button" className="rounded-xl border px-3" onClick={() => setOpen(false)}>Done</button>
       </div>
@@ -290,7 +290,7 @@ export default function TripPage() {
       </header>
 
       {trip.archived_at && <p className={`${card} text-sm`}>This trip is archived. Restore it under More.</p>}
-      {offline && <p role="status" className="rounded-2xl bg-notice p-3 text-sm text-notice-fg">You&apos;re offline. New expenses, edits, deletes and payments wait on this phone and send when you&apos;re back. Comments, photos and settings need a connection.</p>}
+      {offline && <p role="status" className="rounded-2xl bg-notice p-3 text-sm text-notice-fg">You&apos;re offline. New expenses, expense edits, deletes and Mark paid wait on this phone and send when you&apos;re back. Changing or undoing a payment, restoring, comments, photos and settings need a connection.</p>}
       {notice && <p role="alert" className="rounded-2xl bg-notice p-3 text-sm text-notice-fg">{notice} <button className="underline" onClick={() => setNotice("")}>Dismiss</button></p>}
       {trip.locked_at && <p role="status" className="rounded-2xl bg-muted-strong p-3 text-sm">🔒 Locked: everyone is settled up. The trip creator can unlock it under More.</p>}
       {anon && <EmailSignIn reason="Sign in with your email to add or change anything" />}
@@ -314,7 +314,7 @@ export default function TripPage() {
                 if (mine.length === 1 && mine[0].cents === Math.abs(myBal)) return myBal < 0 ? `You owe ${nameOf(mine[0].to)}` : `${nameOf(mine[0].from)} owes you`;
                 return myBal < 0 ? "You owe in total" : "You're owed in total";
               })()}</p>
-              <p className="mt-1 text-[min(2.25rem,9vw)] font-bold leading-[1.1]"><CountUp cents={meId ? Math.abs(myBal) : total} cur={cur} /></p>
+              <p className="mt-1 text-4xl font-bold leading-[1.1]" style={{ fontSize: "min(2.25rem, 9vw)" }}><CountUp cents={meId ? Math.abs(myBal) : total} cur={cur} /></p>
               <p className="mt-2 text-sm opacity-90">{expenses.length === 0 ? "No spending yet" : <>{fmt(total, cur)} spent across {expenses.length} expense{expenses.length === 1 ? "" : "s"}</>}</p>
             </section>
   
@@ -335,7 +335,9 @@ export default function TripPage() {
                   {allMembers.filter((m) => !m.removed_at || bal[m.id]).map((m) => (
                     <li key={m.id} className="flex items-center gap-3 py-2.5">
                       <Avatar id={m.id} name={m.name} />
-                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{m.name}{m.id === meId && <span className="text-subtle"> (you)</span>}{m.removed_at ? <span className="text-xs text-subtle"> · left the trip</span> : m.is_placeholder && <span className="text-xs text-subtle"> · not joined yet</span>}</span>
+                      {/* an amount that doesn't fit beside the name drops under it, instead of squeezing the name into pieces */}
+                      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 [&>:last-child]:ml-auto">
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{m.name}{m.id === meId && <span className="text-subtle"> (you)</span>}{m.removed_at ? <span className="text-xs text-subtle"> · left the trip</span> : m.is_placeholder && <span className="text-xs text-subtle"> · not joined yet</span>}</span>
                       {(() => {
                         const d = m.id === meId ? 0 : between(plan, meId, m.id);
                         if (d > 0) return <span className="text-right tabular-nums text-positive"><span className="block text-xs">owes you</span>{fmt(d, cur)}</span>;
@@ -343,6 +345,7 @@ export default function TripPage() {
                         const b = bal[m.id];
                         return <span className="text-right text-sm tabular-nums text-subtle">{b === 0 ? "settled up" : b > 0 ? `is owed ${fmt(b, cur)}` : `owes ${fmt(-b, cur)}`}</span>;
                       })()}
+                      </div>
                     </li>
                   ))}
                 </ul>

@@ -15,7 +15,7 @@ function Bars({ rows, cur }: { rows: [string, number][]; cur: string }) {
     <ul className="space-y-1">
       {rows.map(([k, v]) => (
         <li key={k}>
-          <div className="flex justify-between"><span>{k}</span><span>{fmt(v, cur)}</span></div>
+          <div className="flex justify-between gap-2"><span className="min-w-0 [overflow-wrap:anywhere]">{k}</span><span className="shrink-0">{fmt(v, cur)}</span></div>
           <div className="h-2 rounded-xl bg-muted-strong"><div className="h-2 rounded-xl bg-primary" style={{ width: `${(v / max) * 100}%` }} /></div>
         </li>
       ))}
@@ -70,7 +70,7 @@ export default function Stats({ expenses, members, cur, budget, startOn, endOn }
                       <details className="group">
                         <summary className="flex cursor-pointer list-none items-center gap-3 py-1">
                           <span className="size-3 shrink-0 rounded-full" style={{ background: swatch(i) }} aria-hidden />
-                          <span className="min-w-0 flex-1"><span className="flex items-center gap-1.5 font-semibold"><span className="text-subtle"><CatIcon k={k} className="size-4" /></span>{categoryName(k)}</span><span className="block text-xs text-subtle">{pct}% · {items.length} expense{items.length === 1 ? "" : "s"}</span></span>
+                          <span className="min-w-0 flex-1"><span className="flex items-center gap-1.5 font-semibold"><span className="text-subtle"><CatIcon k={k} className="size-4" /></span><span className="min-w-0 [overflow-wrap:anywhere]">{categoryName(k)}</span></span><span className="block text-xs text-subtle">{pct}% · {items.length} expense{items.length === 1 ? "" : "s"}</span></span>
                           <Money cents={v} cur={cur} className="font-semibold" />
                           <span className="opacity-40 transition-transform group-open:rotate-90" aria-hidden>›</span>
                         </summary>

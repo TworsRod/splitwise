@@ -11,7 +11,7 @@ import { haptic } from "@/lib/haptics";
 import { allCategories } from "@/lib/categories";
 import { fmt } from "@/lib/format";
 import { activeCount, filterExpenses, noFilters, type Filters } from "@/lib/filter";
-import { addToOutbox, isNetworkError, removeFromOutbox } from "@/lib/outbox";
+import { addToOutbox, isNetworkError, plain, removeFromOutbox } from "@/lib/outbox";
 import { dayBlock, dayLabel, groupByDay, myPosition, paidLabel } from "@/lib/expenseView";
 import { tripDay } from "@/lib/tripLook";
 import type { CommentRow, ExpenseRow, Member } from "@/lib/types";
@@ -63,8 +63,8 @@ export default function ExpenseList({ expenses, allRows, readOnly, members, comm
             </div>
             <div className="space-y-3">
               <div className="flex gap-2">
-                <label className="flex-1">From<input type="date" className="mt-1 w-full rounded-xl border bg-input-bg p-2" value={f.from} onChange={(e) => set("from", e.target.value)} /></label>
-                <label className="flex-1">To<input type="date" className="mt-1 w-full rounded-xl border bg-input-bg p-2" value={f.to} onChange={(e) => set("to", e.target.value)} /></label>
+                <label className="min-w-0 flex-1">From<input type="date" className="mt-1 w-full rounded-xl border bg-input-bg p-2" value={f.from} onChange={(e) => set("from", e.target.value)} /></label>
+                <label className="min-w-0 flex-1">To<input type="date" className="mt-1 w-full rounded-xl border bg-input-bg p-2" value={f.to} onChange={(e) => set("to", e.target.value)} /></label>
               </div>
               <div className="flex gap-2">
                 <label className="flex-1">Smallest ({cur})<input inputMode="decimal" className="mt-1 w-full rounded-xl border bg-input-bg p-2" value={f.min} onChange={(e) => set("min", e.target.value)} /></label>
@@ -150,12 +150,12 @@ export default function ExpenseList({ expenses, allRows, readOnly, members, comm
         </div>
       )}
       {!problem && undo && (
-        <div role="status" className="fixed inset-x-4 bottom-28 z-40 mx-auto flex max-w-md items-center justify-between rounded-2xl bg-foreground px-4 py-3 text-background shadow-lg">
-          <span>Deleted &quot;{undo.row.description}&quot;{undo.queued ? " (will sync when you're back online)" : ""}</span>
-          <button className="font-semibold underline" onClick={async () => {
+        <div role="status" className="fixed inset-x-4 bottom-28 z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl bg-foreground px-4 py-3 text-background shadow-lg">
+          <span className="min-w-0 [overflow-wrap:anywhere]">Deleted &quot;{undo.row.description}&quot;{undo.queued ? " (will sync when you're back online)" : ""}</span>
+          <button className="shrink-0 font-semibold underline" onClick={async () => {
             const u = undo; setUndo(null);
             if (u.queued) removeFromOutbox(localStorage, tripId, u.queued);
-            else { const { error } = await supabase.rpc("restore_expense", { p_id: u.row.id }); if (error) setProblem(`Couldn't undo: ${error.message}. You can restore it under Recently deleted.`); }
+            else { const { error } = await supabase.rpc("restore_expense", { p_id: u.row.id }); if (error) setProblem(`Couldn't undo: ${plain(error.message).replace(/\.$/, "")}. You can restore it under Recently deleted.`); }
             onChange();
           }}>Undo</button>
         </div>
@@ -183,10 +183,10 @@ function Trash({ rows, members, cur, onChange }: { rows: ExpenseRow[]; members: 
       <ul className="mt-2 space-y-2">
         {trashed.map((x) => (
           <li key={x.id} className="flex items-center justify-between gap-2 rounded-xl border p-2">
-            <span>{x.description} · {fmt(x.amount_trip_cents, cur)} · {paidLabel(x, (id) => members.find((m) => m.id === id)?.name ?? "?")}</span>
-            <button className="rounded-xl border px-3 py-1.5" onClick={async () => {
+            <span className="min-w-0 [overflow-wrap:anywhere]">{x.description} · {fmt(x.amount_trip_cents, cur)} · {paidLabel(x, (id) => members.find((m) => m.id === id)?.name ?? "?")}</span>
+            <button className="shrink-0 rounded-xl border px-3 py-1.5" onClick={async () => {
               const { error } = await supabase.rpc("restore_expense", { p_id: x.id });
-              if (error) setErr(error.message); else { setErr(""); onChange(); }
+              if (error) setErr(plain(error.message)); else { setErr(""); onChange(); }
             }}>Restore</button>
           </li>
         ))}
@@ -268,7 +268,7 @@ function ExpenseCard({ withDate, readOnly, x, cur, versions, tripId, meId, membe
         </div>
       </div>
       {moreOpen && <>
-      {x.note && <p className="mt-1 text-sm">{x.note}</p>}
+      {x.note && <p className="mt-1 text-sm [overflow-wrap:anywhere]">{x.note}</p>}
       {x.currency !== cur && <p className="mt-1 text-sm text-subtle">Rate used: 1 {x.currency} = {Number(x.rate)} {cur}, looked up for {x.spent_on} unless it was typed in. Edit the expense to change it.</p>}
       <div className="mt-2 flex flex-wrap gap-2 text-sm">
         {(x.receipt_paths?.length ? x.receipt_paths : x.receipt_path ? [x.receipt_path] : []).map((path, i, all) => (
@@ -305,7 +305,7 @@ function ExpenseCard({ withDate, readOnly, x, cur, versions, tripId, meId, membe
             <p key={c.id} className="[overflow-wrap:anywhere]">
               <b>{name(c.member_id)}</b> {c.body}
               {c.member_id === meId && (
-                <button className="ml-2 underline text-subtle" onClick={async () => { const { error } = await supabase.rpc("remove_comment", { p_id: c.id }); if (error) return setErr(error.message); setErr(""); onChange(); }}>remove</button>
+                <button className="ml-2 underline text-subtle" onClick={async () => { const { error } = await supabase.rpc("remove_comment", { p_id: c.id }); if (error) return setErr(plain(error.message)); setErr(""); onChange(); }}>remove</button>
               )}
             </p>
           ))}
@@ -315,7 +315,7 @@ function ExpenseCard({ withDate, readOnly, x, cur, versions, tripId, meId, membe
             setSending(true); // a slow connection mustn't post it twice
             const { error } = await supabase.rpc("add_comment", { p_trip: tripId, p_root: x.root_id ?? x.id, p_body: text });
             setSending(false);
-            if (error) return setErr(error.message);
+            if (error) return setErr(plain(error.message));
             setText(""); setErr(""); onChange();
           }}>
             <input className="flex-1 rounded-xl border p-2" maxLength={500} placeholder="Add a comment" aria-label="Add a comment" value={text} onChange={(e) => setText(e.target.value)} />

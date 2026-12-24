@@ -40,7 +40,7 @@ test("create a trip, add a foreign-currency expense, a friend joins and everythi
   const code = fake.tables.trips[0].invite_code;
   const ana = await person(browser, fake, "u-ana");
   await ana.goto(`/join/${code}`);
-  await ana.getByPlaceholder("Your name").fill("Ana");
+  await ana.getByLabel("Your name").fill("Ana");
   await ana.getByRole("button", { name: "Join trip" }).click();
   await expect(ana.getByRole("heading", { name: /Hanoi/ })).toBeVisible();
   await ana.getByRole("button", { name: "Expenses", exact: true }).click();
@@ -177,6 +177,13 @@ test("logging is quick: zeros key and commas for big currencies, category fills 
   await rod.getByRole("button", { name: "Coffee", exact: true }).click();
   await expect(rod.getByLabel("What for?")).toHaveValue("Coffee");
 
+  // a tap on the dim area above the currency list closes the list only, not the whole form
+  await rod.getByRole("button", { name: /^Currency:/ }).click();
+  await expect(rod.getByLabel("Search currencies")).toBeVisible();
+  await rod.mouse.click(10, 10);
+  await expect(rod.getByLabel("Search currencies")).toBeHidden();
+  await expect(rod.getByLabel("What for?")).toHaveValue("Coffee");
+
   // a whole-number currency gets a zeros key, and the amount shows commas as you type
   await rod.getByRole("button", { name: /^Currency:/ }).click();
   await rod.getByLabel("Search currencies").fill("dong");
@@ -199,6 +206,8 @@ test("logging is quick: zeros key and commas for big currencies, category fills 
 test("the theme picker overrides the phone, and a Home Screen shortcut opens the add form", async ({ browser }) => {
   const fake = newFake();
   const rod = await person(browser, fake, "u-rod");
+  const errors: string[] = [];
+  rod.on("pageerror", (e) => errors.push(e.message));
   await rod.goto("/");
   await rod.getByRole("button", { name: "New trip" }).click();
   await rod.getByLabel("Trip name").fill("Bali");
@@ -206,19 +215,30 @@ test("the theme picker overrides the phone, and a Home Screen shortcut opens the
   await rod.getByRole("button", { name: "Create trip" }).click();
   await expect(rod.getByRole("heading", { name: /Bali/ })).toBeVisible();
 
+  const thereAndBack = async () => {
+    await rod.getByRole("link", { name: "Back to my trips" }).click();
+    await expect(rod.getByRole("heading", { name: "Trips" })).toBeVisible();
+    await rod.getByRole("link", { name: /Bali/ }).click();
+    await expect(rod.getByRole("heading", { name: /Bali/ })).toBeVisible();
+  };
   await rod.getByRole("button", { name: "More", exact: true }).click();
   await rod.getByRole("radio", { name: "Dark" }).click();
   await expect(rod.locator("html")).toHaveAttribute("data-theme", "dark");
   // changing page after picking a theme used to crash: the app had removed a tag Next.js looks after
-  await rod.getByRole("link", { name: "Back to my trips" }).click();
-  await expect(rod.getByRole("heading", { name: "Trips" })).toBeVisible();
-  await rod.getByRole("link", { name: /Bali/ }).click();
-  await expect(rod.getByRole("heading", { name: /Bali/ })).toBeVisible();
+  await thereAndBack();
   await rod.reload();
   await expect(rod.locator("html")).toHaveAttribute("data-theme", "dark"); // remembered
+  // the tag added before the page loads has to stay ours too: React took it over and removed it on the next page
+  await thereAndBack();
+  await expect(rod.locator("meta#theme-colour")).toHaveAttribute("content", "#060a08");
+  await rod.reload();
+  await rod.getByRole("button", { name: "More", exact: true }).click();
+  await rod.getByRole("radio", { name: "Light" }).click();
+  await thereAndBack();
   await rod.getByRole("button", { name: "More", exact: true }).click();
   await rod.getByRole("radio", { name: "Auto" }).click();
   await expect(rod.locator("html")).not.toHaveAttribute("data-theme", /.+/);
+  expect(errors).toEqual([]);
 
   // the "Add expense" shortcut lands on the form, and clears itself from the address
   const shortcut = await rod.context().newPage();

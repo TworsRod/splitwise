@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addToOutbox, flushOutbox, isNetworkError, loadOutbox, pendingToExpense, type Pending } from "./outbox.ts";
+import { addToOutbox, flushOutbox, isNetworkError, plain, loadOutbox, pendingToExpense, type Pending } from "./outbox.ts";
 
 const fake = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };
 const item = (ref: string): Pending => ({ ref, tripId: "t", queuedAt: "2026-01-01T00:00:00Z",
@@ -54,4 +54,9 @@ test("a full phone drops saved trip copies to keep an unsent expense, and says s
   assert.deepEqual([...m.keys()], ["myName", "outbox:t"]);
   assert.equal(addToOutbox(store, item("2")), false); // nothing left to drop
   assert.equal(loadOutbox(store, "t").length, 1);
+});
+
+test("network errors are put in plain words, others are left alone", () => {
+  for (const raw of ["TypeError: Failed to fetch", "TypeError: Load failed"]) assert.match(plain(raw), /^No connection/);
+  assert.equal(plain("the amount must be more than zero"), "the amount must be more than zero");
 });

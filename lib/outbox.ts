@@ -32,6 +32,9 @@ export function isNetworkError(message: string | undefined) {
   return !!message && /failed to fetch|network|load failed|fetch failed|offline/i.test(message);
 }
 
+// "TypeError: Failed to fetch" means nothing to a person: say what happened instead
+export const plain = (message: string) => (isNetworkError(message) ? "No connection. Try again when you're back online." : message);
+
 type Flushed = { sent: number; rejected: string[]; offline: boolean; needsSignIn?: boolean };
 type Send = (p: Pending) => Promise<{ error: { message: string } | null; status?: number }>;
 const flushing = new Map<string, Promise<Flushed>>();

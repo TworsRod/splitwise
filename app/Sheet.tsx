@@ -30,9 +30,10 @@ export default function Sheet({ title, onClose, children, tall }: { title: strin
     return () => { window.removeEventListener("keydown", key); document.body.style.overflow = prev; if (opener?.isConnected) opener.focus(); };
   }, [opener]);
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={title}>
+    // m-0: a parent's space-y margin would otherwise lift the sheet off the bottom
+    <div className="fixed inset-0 z-50 m-0 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={title}>
       <div aria-hidden className="absolute inset-0 bg-black/50" onClick={onClose} />
-      <div ref={box} tabIndex={-1} style={{ transform: `translateY(${dy}px)`, transition: from === null ? "transform .25s ease" : "none" }} className={`relative flex outline-none w-full max-w-md flex-col rounded-t-3xl bg-surface shadow-xl sm:rounded-3xl ${tall ? "h-[94dvh]" : "max-h-[90dvh]"}`}>
+      <div ref={box} tabIndex={-1} style={{ transform: dy ? `translateY(${dy}px)` : undefined, transition: from === null ? "transform .25s ease" : "none" }} className={`relative flex outline-none w-full max-w-md flex-col rounded-t-3xl bg-surface shadow-xl sm:rounded-3xl ${tall ? "h-[94dvh]" : "max-h-[90dvh]"}`}>
         <div className="touch-none px-5 pb-2 pt-2"
           onTouchStart={(t) => { setFrom(t.touches[0].clientY); }}
           onTouchMove={(t) => { if (from !== null) setDy(Math.max(0, t.touches[0].clientY - from)); }}

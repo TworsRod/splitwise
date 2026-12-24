@@ -10,6 +10,7 @@ import Account from "./Account";
 import { useTripBalances } from "./useTripBalances";
 import Money from "./Money";
 import { coverColour } from "@/lib/tripLook";
+import { plain } from "@/lib/outbox";
 import Sheet from "./Sheet";
 import Hint from "./Hint";
 import Tour from "./Tour";
@@ -43,7 +44,7 @@ function QuickSplit() {
               if (p.error) throw p.error;
               localStorage.setItem("myName", me);
               router.push(`/trip/${t.data!.id}`);
-            } catch (x) { setErr((x as Error).message); }
+            } catch (x) { setErr(plain((x as Error).message)); }
           }}>
             <p className="text-sm text-subtle">A two-person tab you can keep adding to over time, outside any trip.</p>
             <label className="block text-sm font-medium">Your name<input className="mt-1 w-full rounded-xl border bg-input-bg p-3" required value={me} onChange={(e) => setMe(e.target.value)} /></label>
@@ -96,7 +97,7 @@ export default function Home() {
         let list: Trip[] = [];
         try { list = JSON.parse(localStorage.getItem("homeTrips") ?? "[]"); } catch { /* unreadable copy */ }
         if (resume(list)) return;
-        setTrips(list); setLoadErr(e.message);
+        setTrips(list); setLoadErr(plain(e.message));
       });
     // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
     setMe(localStorage.getItem("myName") ?? "");
@@ -117,7 +118,7 @@ export default function Home() {
       if (local.length === 3) await supabase.rpc("set_local_currency", { p_trip: t.data!.id, p_currency: local });
       router.push(`/trip/${t.data!.id}`);
     } catch (err) {
-      setError((err as Error).message);
+      setError(plain((err as Error).message));
       setBusy(false);
     }
   }
@@ -170,7 +171,7 @@ export default function Home() {
           <summary className="cursor-pointer text-subtle">Archived trips</summary>
           <ul className="mt-2 space-y-2">
             {trips.filter((t) => t.archived_at).map((t) => (
-              <li key={t.id}><Link className="block rounded-xl bg-surface p-3 text-subtle shadow-sm" href={`/trip/${t.id}`}>{t.name}</Link></li>
+              <li key={t.id}><Link className="block rounded-xl bg-surface p-3 text-subtle shadow-sm [overflow-wrap:anywhere]" href={`/trip/${t.id}`}>{t.name}</Link></li>
             ))}
           </ul>
         </details>

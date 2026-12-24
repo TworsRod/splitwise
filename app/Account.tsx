@@ -8,7 +8,7 @@ import ThemePicker from "./ThemePicker";
 import Backup from "./Backup";
 import HelpCard from "./HelpCard";
 import { forgetPhoneData } from "@/lib/lastTrip";
-import { loadOutbox } from "@/lib/outbox";
+import { loadOutbox, plain } from "@/lib/outbox";
 
 // Sign out of this phone only (it works with no signal too), and take its notifications and saved trips with it.
 async function signOutHere() {
@@ -39,7 +39,7 @@ export default function Account() {
       <button className="underline" onClick={async () => {
         if (!(await ask("Remove your name from every trip and sign out? The group's numbers stay, but your name becomes \"Former member\" and you lose access. You need a zero balance everywhere first.", "Delete my data"))) return;
         const { error } = await supabase.rpc("forget_me");
-        if (error) { setErr(error.message); return; }
+        if (error) { setErr(plain(error.message)); return; }
         await signOutHere();
       }}>Delete my data</button>
     </p>

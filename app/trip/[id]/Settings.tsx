@@ -9,6 +9,7 @@ import Link from "next/link";
 import PlayCard from "../../PlayCard";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { plain } from "@/lib/outbox";
 import { toCsv } from "@/lib/csv";
 import { xlsx } from "@/lib/xlsx";
 import { digits, fmt, parseAmount, toMinor } from "@/lib/format";
@@ -49,7 +50,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
 
   async function run(p: PromiseLike<{ error: { message: string } | null }>, ok = "Saved.") {
     const { error } = await p;
-    if (error) { setErr(error.message); setMsg(""); } else { setErr(""); setMsg(ok); onChange(); }
+    if (error) { setErr(plain(error.message)); setMsg(""); } else { setErr(""); setMsg(ok); onChange(); }
   }
 
   // one builder for both files: CSV gets text amounts, Excel gets real numbers it can add up
@@ -178,8 +179,8 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
             <ul className="space-y-1">
               {recurring.filter((r) => !r.stopped_at).map((r) => (
                 <li key={r.id} className="flex items-center justify-between gap-2">
-                  <span>{r.description} · {fmt(r.amount_cents, r.currency)} {r.frequency} · next {r.next_on}</span>
-                  <button className="underline" onClick={() => run(supabase.rpc("stop_recurring", { p_id: r.id }), "Stopped.")}>Stop</button>
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{r.description} · {fmt(r.amount_cents, r.currency)} {r.frequency} · next {r.next_on}</span>
+                  <button className="shrink-0 underline" onClick={() => run(supabase.rpc("stop_recurring", { p_id: r.id }), "Stopped.")}>Stop</button>
                 </li>
               ))}
             </ul>
@@ -190,7 +191,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
           <button className={btn} onClick={async () => {
             if (!(await ask("Make a new invite link? The old link will stop working for new people (everyone already in stays in).", "Make new link", false))) return;
             const { data, error } = await supabase.rpc("regenerate_invite", { p_trip: tripId });
-            if (error) { setErr(error.message); return; }
+            if (error) { setErr(plain(error.message)); return; }
             setLink(`${location.origin}/join/${data}`); setErr(""); onChange();
           }}>New invite link</button>
           {link && <p className="break-all">New link: {link}</p>}
@@ -202,11 +203,11 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
           <button className={btn} onClick={exportCsv}>Download as CSV</button>
           <button className={btn} onClick={async () => {
             const { error } = await supabase.rpc("set_archived", { p_trip: tripId, p_archived: !trip.archived_at });
-            if (error) setErr(error.message); else if (!trip.archived_at) router.push("/"); else onChange();
+            if (error) setErr(plain(error.message)); else if (!trip.archived_at) router.push("/"); else onChange();
           }}>{trip.archived_at ? "Restore trip" : "Archive trip"}</button>
         </div>
-        {msg && <p className="text-positive">{msg}</p>}
-        {err && <p className="text-negative">{err}</p>}
+        {/* stays above the bottom bar, so the result of a Save higher up the page is seen */}
+        {(msg || err) && <p role={err ? "alert" : "status"} className={`sticky bottom-[calc(env(safe-area-inset-bottom)+5rem)] z-10 rounded-xl bg-surface p-3 shadow-lg ${err ? "text-negative" : "text-positive"}`}>{err || msg}</p>}
       </div>
     </div>
   );
@@ -267,7 +268,7 @@ function ReceiptSpace({ tripId, allRows, locked, card, btn }: { tripId: string; 
   async function check() {
     setMsg("");
     const r = await supabase.storage.from("receipts").list(tripId, { limit: 1000 });
-    if (r.error) return setMsg(r.error.message);
+    if (r.error) return setMsg(plain(r.error.message));
     const used = new Set(allRows.flatMap((x) => [...(x.receipt_paths ?? []), ...(x.receipt_path ? [x.receipt_path] : [])]));
     const files = (r.data ?? []).filter((f) => f.id).map((f) => ({ path: `${tripId}/${f.name}`, size: Number(f.metadata?.size ?? 0), at: f.created_at ?? "" }));
     const hourAgo = new Date(Date.now() - 36e5).toISOString(); // a photo just uploaded may not be linked yet
@@ -276,7 +277,7 @@ function ReceiptSpace({ tripId, allRows, locked, card, btn }: { tripId: string; 
   async function clear() {
     const want = info!.unused.map((u) => u.path);
     const r = await supabase.storage.from("receipts").remove(want);
-    if (r.error) return setMsg(r.error.message);
+    if (r.error) return setMsg(plain(r.error.message));
     setMsg(r.data.length === want.length ? `Deleted ${want.length} unused photo${want.length === 1 ? "" : "s"}.` : "Some photos couldn't be deleted. The database update for this (0022) may not be applied yet.");
     check();
   }

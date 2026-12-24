@@ -7,6 +7,7 @@ import { balances, settleUp } from "@/lib/money";
 import { stats } from "@/lib/stats";
 import { categoryLabel, setCustomCategories } from "@/lib/categories";
 import { allRows } from "@/lib/rows";
+import { plain } from "@/lib/outbox";
 import { fmt } from "@/lib/format";
 import { paidLabel, toMoney } from "@/lib/expenseView";
 import type { ExpenseRow, Member, SettlementRow, Trip } from "@/lib/types";
@@ -35,7 +36,7 @@ export default function Summary() {
       ]);
       // a failed query must not print as a trip with nothing spent
       const failed = [m, e, s].find((x) => x.error);
-      if (failed?.error) throw new Error(`Couldn't load the summary: ${failed.error.message}`);
+      if (failed?.error) throw new Error(`Couldn't load the summary: ${plain(failed.error.message)}`);
       setMembers(m.data ?? []); setExpenses((e.data as ExpenseRow[]) ?? []); setSettlements(s.data ?? []);
     })().catch((x) => setError(x.message));
   }, [id]);
@@ -61,7 +62,7 @@ export default function Summary() {
         <button className="rounded-xl bg-primary px-3 py-2 text-on-primary" onClick={() => window.print()}>Print or save as PDF</button>
       </div>
       <header>
-        <h1 className="text-3xl font-bold">{trip.name}</h1>
+        <h1 className="text-3xl font-bold [overflow-wrap:anywhere]">{trip.name}</h1>
         <p className="text-subtle">{days.length ? `${days[0]} to ${days[days.length - 1]} · ` : ""}{people.length} {people.length === 1 ? "person" : "people"} · all amounts in {cur}</p>
       </header>
 

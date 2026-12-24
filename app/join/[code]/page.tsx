@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
+import { plain } from "@/lib/outbox";
 import EmailSignIn, { useAuth } from "../../EmailSignIn";
 
 type Preview = { name: string; unclaimed: { id: string; name: string }[] };
@@ -22,8 +23,9 @@ export default function Join() {
     setName(localStorage.getItem("myName") ?? "");
     ensureSignedIn()
       .then(() => supabase.rpc("trip_preview", { code }))
-      .then((r) => (r.data ? setPreview(r.data as Preview) : setError("This invite link isn't valid.")))
-      .catch((e) => setError(e.message));
+      // no signal isn't a bad link
+      .then((r) => (r.error ? setError(plain(r.error.message)) : r.data ? setPreview(r.data as Preview) : setError("This invite link isn't valid.")))
+      .catch((e) => setError(plain(e.message)));
   }, [code]);
 
   async function join(e: React.FormEvent) {
@@ -38,14 +40,14 @@ export default function Join() {
       localStorage.setItem("myName", mine);
       router.replace(`/trip/${data}`);
     } catch (err) {
-      setError((err as Error).message);
+      setError(plain((err as Error).message));
       setBusy(false);
     }
   }
 
   return (
     <main className="mx-auto w-full max-w-md space-y-4 p-4">
-      <h1 className="text-2xl font-bold">You&apos;re invited{preview ? ` to ${preview.name}` : ""}</h1>
+      <h1 className="text-2xl font-bold [overflow-wrap:anywhere]">You&apos;re invited{preview ? ` to ${preview.name}` : ""}</h1>
       {user && !ready && <EmailSignIn reason="First, sign in with your email" />}
       {user && !ready && <p className="text-sm text-subtle">You&apos;ll come straight back to this invite, then pick who you are.</p>}
       {ready && <form onSubmit={join} className="space-y-3">
@@ -63,7 +65,7 @@ export default function Join() {
           </fieldset>
         )}
         {claim === "" && (
-          <input className="w-full rounded-xl border p-2" aria-label="Your name" placeholder="Your name" required value={name} onChange={(e) => setName(e.target.value)} />
+          <label className="block text-sm font-medium">Your name<input className="mt-1 w-full rounded-xl border bg-input-bg p-3" required value={name} onChange={(e) => setName(e.target.value)} /></label>
         )}
         <button disabled={busy || !preview} className="w-full rounded-xl bg-primary p-2 text-on-primary disabled:opacity-50">Join trip</button>
       </form>}

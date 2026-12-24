@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
+import { plain } from "@/lib/outbox";
 
 const b64 = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 
@@ -51,7 +52,7 @@ export default function Notifications() {
     const before = prefs;
     setPrefs(next);
     const { error } = await supabase.rpc("set_push_prefs", { p_endpoint: endpoint, p_expenses: next.expenses, p_payments: next.payments });
-    if (error) { setPrefs(before); setMsg(`Couldn't save that: ${error.message}`); } else setMsg("");
+    if (error) { setPrefs(before); setMsg(`Couldn't save that: ${plain(error.message)}`); } else setMsg("");
   }
 
   return (

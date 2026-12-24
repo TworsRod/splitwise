@@ -6,7 +6,7 @@ const CurrencyPicker = dynamic(() => import("../../CurrencyPicker"), { loading: 
 import Money from "../../Money";
 import { supabase } from "@/lib/supabase";
 import { rememberMine } from "@/lib/activity";
-import { addToOutbox, isNetworkError, removeFromOutbox } from "@/lib/outbox";
+import { addToOutbox, isNetworkError, plain, removeFromOutbox } from "@/lib/outbox";
 import { digits, fetchRate, fmt, roundPlan, roundUnit, toMinor } from "@/lib/format";
 import { normaliseMobile, paynowPayload } from "@/lib/paynow";
 import type { Settlement } from "@/lib/money";
@@ -46,7 +46,7 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
 
   async function run(p: PromiseLike<{ error: { message: string } | null }>) {
     const { error } = await p;
-    if (error) setErr(error.message); else { setErr(""); onChange(); }
+    if (error) setErr(plain(error.message)); else { setErr(""); onChange(); }
   }
 
   // Mark paid works without a signal: the payment waits on this phone, counts straight away, and is sent when you're back online.
@@ -194,8 +194,8 @@ function PaymentRow({ s, cur, text, canEdit, onSave, onUndo }: {
   if (edit) {
     return (
       <li className="flex items-center justify-between gap-2">
-        <span>{text}</span>
-        <form className="flex items-center gap-1" onSubmit={(e) => {
+        <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
+        <form className="flex shrink-0 items-center gap-1" onSubmit={(e) => {
           e.preventDefault();
           const c = toMinor(amt, cur);
           if (c) { onSave(c); setEdit(false); }

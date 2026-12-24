@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { allRows } from "@/lib/rows";
+import { plain } from "@/lib/outbox";
 import { backupJson, expensesCsv, type Everything } from "@/lib/backup";
 import { planRestore, remapArgs, tripsIn, type Backup as File_, type Plan } from "@/lib/restore";
 import { useRouter } from "next/navigation";
@@ -37,7 +38,7 @@ export default function Backup() {
       save(`trip-expenses-backup-${day}.json`, backupJson(all), "application/json");
       save(`trip-expenses-${day}.csv`, expensesCsv(all), "text/csv;charset=utf-8");
       setMsg(`Saved ${all.trips.length} trip${all.trips.length === 1 ? "" : "s"} and ${all.expenses.filter((x) => !x.deleted_at).length} expenses. Open the files and use Share to put them in Google Drive.`);
-    } catch (x) { setMsg(`Couldn't make the backup: ${(x as Error).message}`); }
+    } catch (x) { setMsg(`Couldn't make the backup: ${plain((x as Error).message)}`); }
     setBusy(false);
   }
   return (
@@ -91,9 +92,9 @@ function Restore() {
         await attempt(supabase.rpc("save_expense_v4", { ...remapArgs(a, ids), p_trip: newTrip, p_id: null, p_ref: crypto.randomUUID() }));
       }
       for (const s of plan.settlements) await attempt(supabase.rpc("record_settlement", { p_trip: newTrip, p_from: ids[s.from], p_to: ids[s.to], p_cents: s.cents, p_ref: crypto.randomUUID() }));
-      if (failed) { setMsg(`Restored with ${failed} problem${failed === 1 ? "" : "s"}: ${firstErr}. The new trip is under Trips. Its balances won't be right until the missing items are added by hand.`); setBusy(false); return; }
+      if (failed) { setMsg(`Restored with ${failed} problem${failed === 1 ? "" : "s"}: ${plain(firstErr).replace(/\.$/, "")}. The new trip is under Trips. Its balances won't be right until the missing items are added by hand.`); setBusy(false); return; }
       router.push(`/trip/${newTrip}`);
-    } catch (x) { setMsg(`Couldn't restore: ${(x as Error).message}`); setBusy(false); }
+    } catch (x) { setMsg(`Couldn't restore: ${plain((x as Error).message)}`); setBusy(false); }
   }
 
   return (

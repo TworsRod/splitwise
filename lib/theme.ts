@@ -14,6 +14,8 @@ export function applyTheme(t: Theme) {
   if (t === "auto") return;
   const m = document.createElement("meta");
   m.id = "theme-colour"; m.name = "theme-color"; m.content = COLOURS[t];
+  // React adopts a tag that matches one of its own by name and colour, then removes it on the next page; this keeps it off ours
+  m.setAttribute("property", "app-theme");
   document.head.prepend(m);
 }
 
@@ -23,4 +25,4 @@ export function setTheme(t: Theme) {
 }
 
 // Runs before the page paints so there's no flash of the wrong theme.
-export const THEME_BOOT = `try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t);var m=document.createElement("meta");m.id="theme-colour";m.name="theme-color";m.content=t==="dark"?"${COLOURS.dark}":"${COLOURS.light}";document.head.prepend(m)}}catch(e){}`;
+export const THEME_BOOT = `try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t);var m=document.createElement("meta");m.id="theme-colour";m.name="theme-color";m.setAttribute("property","app-theme");m.content=t==="dark"?"${COLOURS.dark}":"${COLOURS.light}";document.head.prepend(m)}}catch(e){}`;

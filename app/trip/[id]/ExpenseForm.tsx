@@ -13,7 +13,7 @@ import CurrencyPicker from "../../CurrencyPicker";
 import { haptic } from "@/lib/haptics";
 import type { ExpenseRow, Member } from "@/lib/types";
 import { checkTotal, parseReceipt } from "@/lib/receiptParse";
-import { addToOutbox, isNetworkError } from "@/lib/outbox";
+import { addToOutbox, isNetworkError, plain } from "@/lib/outbox";
 import { clampDay, parseTag } from "@/lib/tripLook";
 
 // the people left out last time are remembered (not the people included), so someone who joins later starts ticked
@@ -266,11 +266,11 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
       }
     } catch (x) {
       setBusy(false);
-      return setErr(`Expense saved, but the receipt didn't upload: ${(x as Error).message}`);
+      return setErr(`Expense saved, but the receipt didn't upload: ${plain((x as Error).message)}`);
     }
     if (repeat && !e) {
       const rec = await supabase.rpc("make_recurring", { p_expense: newId, p_frequency: repeat, p_ends: null });
-      if (rec.error) { setBusy(false); return setErr(`Expense saved, but repeating failed: ${rec.error.message}`); }
+      if (rec.error) { setBusy(false); return setErr(`Expense saved, but repeating failed: ${plain(rec.error.message)}`); }
     }
     remember();
     setBusy(false);
@@ -410,9 +410,9 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
               <div className="mt-2 space-y-2">
                 <ul className="divide-y rounded-xl border">
                   {members.map((m) => (
-                    <li key={m.id} className="flex min-h-[48px] items-center gap-3 px-3">
-                      <label htmlFor={`pay-${m.id}`} className="flex-1 py-2">{m.id === meId ? `${m.name} (you)` : m.name}</label>
-                      <input id={`pay-${m.id}`} className="w-28 rounded-xl border bg-input-bg p-2" inputMode="decimal" placeholder={currency} aria-label={`${m.name} paid`} value={pay[m.id] ?? ""} onChange={(x) => setPay({ ...pay, [m.id]: x.target.value })} />
+                    <li key={m.id} className="flex min-h-[48px] flex-wrap items-center gap-x-3 px-3">
+                      <label htmlFor={`pay-${m.id}`} className="min-w-0 flex-auto py-2 [overflow-wrap:anywhere]">{m.id === meId ? `${m.name} (you)` : m.name}</label>
+                      <input id={`pay-${m.id}`} className="ml-auto w-28 rounded-xl border bg-input-bg p-2" inputMode="decimal" placeholder={currency} aria-label={`${m.name} paid`} value={pay[m.id] ?? ""} onChange={(x) => setPay({ ...pay, [m.id]: x.target.value })} />
                     </li>
                   ))}
                 </ul>
@@ -505,18 +505,21 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
           {!itemised && (
             <ul className="divide-y rounded-xl border">
               {members.map((m) => (
-                <li key={m.id} className="flex min-h-[48px] items-center gap-3 px-3">
-                  <input id={`inc-${m.id}`} type="checkbox" className="size-5" checked={inc[m.id]} onChange={(x) => setInc({ ...inc, [m.id]: x.target.checked })} />
-                  <label htmlFor={`inc-${m.id}`} className="flex-1 py-2">{m.name}</label>
+                // the boxes drop under a long name rather than run off the screen
+                <li key={m.id} className="flex min-h-[48px] flex-wrap items-center gap-x-3 px-3">
+                  <span className="flex min-w-0 flex-auto items-center gap-3">
+                    <input id={`inc-${m.id}`} type="checkbox" className="size-5 shrink-0" checked={inc[m.id]} onChange={(x) => setInc({ ...inc, [m.id]: x.target.checked })} />
+                    <label htmlFor={`inc-${m.id}`} className="min-w-0 flex-1 py-2 [overflow-wrap:anywhere]">{m.name}</label>
+                  </span>
                   {mode !== "equal" && inc[m.id] && (
-                    <>
+                    <span className="ml-auto flex items-center gap-3 py-1">
                       {(mode === "exact" || mode === "percent") && splitLeft(m.id) > 0.004 && (
                         <button type="button" className="text-xs underline" aria-label={`Put the rest on ${m.name}`}
                           onClick={() => setW({ ...w, [m.id]: String(Number(splitLeft(m.id).toFixed(mode === "percent" ? 2 : digits(currency)))) })}>Rest</button>
                       )}
                       <input className="w-24 rounded-xl border bg-input-bg p-2" inputMode="decimal" aria-label={`${m.name} ${mode === "percent" ? "percent" : mode === "shares" ? "shares" : "amount"}`} placeholder={mode === "percent" ? "%" : mode === "shares" ? "shares" : currency}
                         value={w[m.id] ?? ""} onChange={(x) => setW({ ...w, [m.id]: x.target.value })} />
-                    </>
+                    </span>
                   )}
                 </li>
               ))}
