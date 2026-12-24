@@ -13,7 +13,7 @@ import { plain } from "@/lib/outbox";
 import { allRows } from "@/lib/rows";
 import { toCsv } from "@/lib/csv";
 import { xlsx } from "@/lib/xlsx";
-import { digits, fmt, parseAmount, toMinor } from "@/lib/format";
+import { digits, fmt, parseAmount, parseMoney, toMinor } from "@/lib/format";
 import { paidByText } from "@/lib/expenseView";
 import { coverColour } from "@/lib/tripLook";
 import type { ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
@@ -327,8 +327,8 @@ function TripRate({ tripId, home, local, rate, card, btn, run }: { tripId: strin
   return (
     <form className={`${card} space-y-2`} onSubmit={(e) => {
       e.preventDefault();
-      const a = parseAmount(paid), b = parseAmount(got);
-      if (!(a > 0 && b > 0)) return setBad("Type both amounts as numbers above zero, like 100 and 2000000, without thousands dots.");
+      const a = parseMoney(paid, home), b = parseMoney(got, local);
+      if (!(a > 0 && b > 0)) return setBad("Type both amounts as numbers above zero, like 100 and 2000000.");
       setBad(""); set(Number((a / b).toPrecision(8)), "Saved."); setPaid(""); setGot("");
     }}>
       <h3 className="font-semibold">Your money changer rate (optional)</h3>
@@ -340,7 +340,7 @@ function TripRate({ tripId, home, local, rate, card, btn, run }: { tripId: strin
       {bad && <p role="alert" className="text-negative">{bad}</p>}
       <div className="flex flex-wrap gap-2">
         <button className={btn}>Use this rate</button>
-        {rate ? <button type="button" className={btn} onClick={() => set(null, "Back to the day's rate.")}>Use the day&apos;s rate</button> : null}
+        {rate ? <button type="button" className={btn} onClick={() => { setBad(""); set(null, "Back to the day's rate."); }}>Use the day&apos;s rate</button> : null}
       </div>
     </form>
   );

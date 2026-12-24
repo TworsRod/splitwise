@@ -4,7 +4,7 @@ import { useReceiptPhotos } from "./useReceiptPhotos";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { itemSubtotals, splitByWeights, splitToWeights } from "@/lib/money";
-import { convertMinor, cashDigits, digits, fetchRateCached, fmt, parseAmount, toMinor } from "@/lib/format";
+import { convertMinor, cashDigits, digits, fetchRateCached, fmt, parseAmount, parseMoney, toMinor } from "@/lib/format";
 import { shrinkImage } from "@/lib/image";
 import { allCategories, QUICK, categoryLabel } from "@/lib/categories";
 import { addZeros, cleanTyped, groupDigits, zerosKey } from "@/lib/amountInput";
@@ -323,7 +323,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, local
   // how much of the total (or of 100%) is still unassigned, not counting one person's own box when given
   const splitLeft = (skip?: string) => {
     const total = mode === "percent" ? 100 : (toMinor(amount, currency) ?? 0) / 10 ** digits(currency);
-    return total - members.filter((m) => inc[m.id] && m.id !== skip).reduce((a, m) => a + (parseAmount(w[m.id] ?? "") || 0), 0);
+    return total - members.filter((m) => inc[m.id] && m.id !== skip).reduce((a, m) => a + ((mode === "exact" ? parseMoney(w[m.id] ?? "", currency) : parseAmount(w[m.id] ?? "")) || 0), 0);
   };
 
   // on-screen number pad: no phone keyboard covering the form while you type the amount
@@ -385,7 +385,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, local
         <div className="space-y-4">
           <div className="flex items-center gap-2">
             {<input className="min-w-0 flex-1 rounded-xl border bg-input-bg p-3 text-3xl font-bold tabular-nums" inputMode="none" placeholder="0.00" aria-label="Amount" value={groupDigits(amount)} onChange={(x) => setAmount(cleanTyped(x.target.value))}
-              onPaste={(x) => { const n = parseAmount(x.clipboardData.getData("text")); if (n > 0) { x.preventDefault(); setAmount(String(n)); } }} />}
+              onPaste={(x) => { const n = parseMoney(x.clipboardData.getData("text"), currency); if (n > 0) { x.preventDefault(); setAmount(String(n)); } }} />}
             <CurrencyPicker label="Currency" value={currency} onChange={pickCurrency} pinned={[localCurrency ?? "", tripCurrency].filter(Boolean)} />
           </div>
           {!itemised && Number(rate) > 0 && (
@@ -620,7 +620,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, local
         </div>
       )}
 
-      {(err || (dupAsk && !busy && !saved2)) && <p role="alert" className="text-sm text-negative">{err || asked!.msg}</p>}
+      {(err || (dupAsk && (step === 2 || (step === 0 && quick)) && !busy && !saved2)) && <p role="alert" className="text-sm text-negative">{err || asked!.msg}</p>}
       {step === 0 && quick && (
         <button type="button" disabled={busy || saved2} onClick={quickSave} className={`min-h-[44px] w-full rounded-xl border px-4 py-2 text-sm font-semibold [overflow-wrap:anywhere] ${saved2 ? "border-positive bg-positive text-on-primary" : "border-primary text-primary disabled:opacity-50"}`}>
           {saved2 ? "Saved ✓" : busy ? "Saving…" : `${dupAsk ? "Add anyway" : "Save now"} · paid by ${paidBy === meId ? "you" : members.find((m) => m.id === paidBy)?.name ?? "?"}${quickWho > 1 ? `, split ${quickWho} ways` : onlyOne ? `, all on ${onlyOne.id === meId ? "you" : onlyOne.name}` : ""}`}

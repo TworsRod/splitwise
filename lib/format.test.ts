@@ -97,3 +97,12 @@ test("amounts typed with a decimal comma are not read as thousands", () => {
   assert.equal(toMinor("1,234.5", "SGD"), 123450);
   assert.equal(toMinor("", "SGD"), null);
 });
+
+test("a thousands dot is read as one only where there are no cents", async () => {
+  assert.equal(toMinor("500.000", "VND"), 500000);
+  assert.equal(toMinor("1.500.000", "IDR"), 150000000);
+  assert.equal(toMinor("1.500000", "VND"), 1500000); // what the amount box makes of "1.500.000"
+  assert.equal(toMinor("1666666.67", "IDR"), 166666667);
+  assert.equal(toMinor("333.333", "IQD"), 333333);
+  assert.equal(toMinor("12.50", "SGD"), 1250);
+});
