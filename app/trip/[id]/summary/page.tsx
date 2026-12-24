@@ -38,7 +38,7 @@ export default function Summary() {
       const failed = [m, e, s].find((x) => x.error);
       if (failed?.error) throw new Error(`Couldn't load the summary: ${plain(failed.error.message)}`);
       setMembers(m.data ?? []); setExpenses((e.data as ExpenseRow[]) ?? []); setSettlements(s.data ?? []);
-    })().catch((x) => setError(x.message));
+    })().catch((x) => setError(plain(x.message)));
   }, [id]);
 
   if (error) return <main className="p-4 text-negative">{error}</main>;
