@@ -8,3 +8,6 @@ export function worthReporting(message: string | undefined, seen: Set<string>, m
   seen.add(m);
   return true;
 }
+
+// invite codes let anyone view a trip, so they (and ids) never go into the error log
+export const redact = (s: string) => s.replace(/\/join\/[^/?#\s"')]+/g, "/join/:code").replace(/[0-9a-f-]{36}/g, ":id");

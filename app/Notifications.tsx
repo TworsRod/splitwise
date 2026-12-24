@@ -36,7 +36,7 @@ export default function Notifications() {
       const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(publicKey) });
       const j = sub.toJSON();
       const { error } = await supabase.rpc("save_push_sub", { p_endpoint: j.endpoint, p_p256dh: j.keys?.p256dh, p_auth: j.keys?.auth });
-      if (error) throw error;
+      if (error) { await sub.unsubscribe(); throw error; } // or the button would claim they're on while the database knows nothing
       setEndpoint(j.endpoint!);
       setPrefs({ expenses: true, payments: true });
       setState("on");

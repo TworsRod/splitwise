@@ -11,10 +11,18 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { toCsv } from "@/lib/csv";
 import { xlsx } from "@/lib/xlsx";
-import { digits, fmt, toMinor } from "@/lib/format";
+import { digits, fmt, parseAmount, toMinor } from "@/lib/format";
 import { paidByText } from "@/lib/expenseView";
 import { coverColour } from "@/lib/tripLook";
 import type { ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
+
+// A form field that follows the saved value when someone else changes it, so saving doesn't put back an old one.
+function useServerState<T>(value: T) {
+  const [state, setState] = useState(value);
+  const [seen, setSeen] = useState(value);
+  if (seen !== value) { setSeen(value); setState(value); }
+  return [state, setState] as const;
+}
 
 export default function Settings({ tripId, trip, members, allMembers, expenses, allRows, settlements, recurring, meId, onChange }: {
   tripId: string; trip: Trip; members: Member[]; allMembers: Member[]; expenses: ExpenseRow[]; allRows: ExpenseRow[];
@@ -22,16 +30,16 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
 }) {
   const router = useRouter();
   const [ask, askUi] = useConfirm();
-  const [name, setName] = useState(trip.name);
-  const [currency, setCurrency] = useState(trip.currency);
-  const [local, setLocal] = useState(trip.local_currency ?? "");
-  const [budget, setBudget] = useState(trip.budget_cents ? String(trip.budget_cents / 10 ** digits(trip.currency)) : "");
-  const [start, setStart] = useState(trip.start_on ?? "");
-  const [end, setEnd] = useState(trip.end_on ?? "");
-  const [emoji, setEmoji] = useState(trip.emoji ?? "");
-  const [hue, setHue] = useState<number | null>(trip.hue);
+  const [name, setName] = useServerState(trip.name);
+  const [currency, setCurrency] = useServerState(trip.currency);
+  const [local, setLocal] = useServerState(trip.local_currency ?? "");
+  const [budget, setBudget] = useServerState(trip.budget_cents ? String(trip.budget_cents / 10 ** digits(trip.currency)) : "");
+  const [start, setStart] = useServerState(trip.start_on ?? "");
+  const [end, setEnd] = useServerState(trip.end_on ?? "");
+  const [emoji, setEmoji] = useServerState(trip.emoji ?? "");
+  const [hue, setHue] = useServerState<number | null>(trip.hue);
   const me = allMembers.find((m) => m.id === meId);
-  const [paynow, setPaynow] = useState(me?.paynow ?? "");
+  const [paynow, setPaynow] = useServerState(me?.paynow ?? "");
   const [link, setLink] = useState("");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
@@ -129,13 +137,16 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
           <h3 className="font-semibold">Trip</h3>
           <input className={input} required maxLength={80} aria-label="Trip name" value={name} onChange={(e) => setName(e.target.value)} />
           <CurrencyPicker label="Home currency" value={currency} onChange={setCurrency} pinned={local ? [local] : []} />
-          <p className="text-subtle">The home currency can only change before the first expense is added.</p>
+          <p className="text-subtle">The home currency can only change before the first expense is added. Changing it also clears the budget and stops repeating expenses.</p>
           <button className={btn}>Save trip</button>
         </form>
 
         <form className={`${card} space-y-2`} onSubmit={(e) => {
           e.preventDefault();
-          run(supabase.rpc("set_budget", { p_trip: tripId, p_cents: budget.trim() ? toMinor(budget, trip.currency) ?? 0 : 0 }));
+          // empty or 0 removes the budget; anything unreadable must not remove it by accident
+          const cents = budget.trim() === "" || parseAmount(budget) === 0 ? 0 : toMinor(budget, trip.currency);
+          if (cents === null) return setErr("Enter the budget as a number, like 2000.");
+          run(supabase.rpc("set_budget", { p_trip: tripId, p_cents: cents }));
         }}>
           <h3 className="font-semibold">Budget (optional)</h3>
           <input className={input} inputMode="decimal" aria-label={`Trip budget in ${trip.currency}`} placeholder={`Total for the trip in ${trip.currency}`} value={budget} onChange={(e) => setBudget(e.target.value)} />
@@ -151,14 +162,14 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
           </form>
         )}
 
-        <ReceiptSpace tripId={tripId} allRows={allRows} card={card} btn={btn} />
+        <ReceiptSpace tripId={tripId} allRows={allRows} locked={!!trip.locked_at} card={card} btn={btn} />
 
         <details className={card}>
           <summary className="cursor-pointer font-semibold">People ({members.length})</summary>
           <ul className="mt-2 space-y-2">
             {members.map((m) => <PersonRow key={m.id} m={m} isMe={m.id === meId} run={run} ask={ask} />)}
           </ul>
-          <p className="mt-2 text-subtle">Removing someone hides them and, if they had joined, ends their access. They need a zero balance first.</p>
+          <p className="mt-2 text-subtle">Removing someone hides them and, if they had joined, ends their access and changes the invite link. They need a zero balance first.</p>
         </details>
 
         {recurring.filter((r) => !r.stopped_at).length > 0 && (
@@ -202,7 +213,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
 }
 
 function PersonRow({ m, isMe, run, ask }: { ask: (m: string, yes?: string, danger?: boolean) => Promise<boolean>; m: Member; isMe: boolean; run: (p: PromiseLike<{ error: { message: string } | null }>, ok?: string) => void }) {
-  const [name, setName] = useState(m.name);
+  const [name, setName] = useServerState(m.name);
   return (
     <li className="flex items-center gap-2">
       <Avatar id={m.id} name={m.name} />
@@ -211,7 +222,8 @@ function PersonRow({ m, isMe, run, ask }: { ask: (m: string, yes?: string, dange
         <button className="rounded-xl border px-3 py-1.5" onClick={() => run(supabase.rpc("rename_member", { p_member: m.id, p_name: name }))}>Rename</button>
       )}
       <button className="rounded-xl border px-3 py-1.5" onClick={async () => {
-        if (await ask(isMe ? "Leave this trip? You can rejoin from the invite link." : `Remove ${m.name} from the trip?`, isMe ? "Leave" : "Remove")) run(supabase.rpc("remove_member", { p_member: m.id }), "Removed.");
+        const warn = isMe ? "Leave this trip? You can rejoin from the invite link." : `Remove ${m.name} from the trip?${m.is_placeholder ? "" : " The invite link changes too, so send the new one to anyone who hasn't joined yet."}`;
+        if (await ask(warn, isMe ? "Leave" : "Remove")) run(supabase.rpc("remove_member", { p_member: m.id }), "Removed.");
       }}>{isMe ? "Leave" : "Remove"}</button>
     </li>
   );
@@ -249,7 +261,7 @@ function CustomCategories({ tripId, list, card, btn, run }: { tripId: string; li
 
 const mb = (bytes: number) => `${(bytes / 1048576).toFixed(1)} MB`;
 // How much room this trip's receipt photos use (the free storage is 1 GB for everything), and a way to clear photos no expense uses.
-function ReceiptSpace({ tripId, allRows, card, btn }: { tripId: string; allRows: ExpenseRow[]; card: string; btn: string }) {
+function ReceiptSpace({ tripId, allRows, locked, card, btn }: { tripId: string; allRows: ExpenseRow[]; locked: boolean; card: string; btn: string }) {
   const [info, setInfo] = useState<{ total: number; count: number; unused: { path: string; size: number }[] } | null>(null);
   const [msg, setMsg] = useState("");
   async function check() {
@@ -273,7 +285,7 @@ function ReceiptSpace({ tripId, allRows, card, btn }: { tripId: string; allRows:
       <h3 className="font-semibold">Receipt photos</h3>
       <button className={btn} onClick={check}>Check space used</button>
       {info && <p>{info.count} photo{info.count === 1 ? "" : "s"}, {mb(info.total)} in this trip. {info.unused.length ? `${info.unused.length} not used by any expense (${mb(info.unused.reduce((a, u) => a + u.size, 0))}).` : "None are unused."} The free allowance is 1 GB for every trip together.</p>}
-      {info && info.unused.length > 0 && <button className={btn} onClick={clear}>Delete unused photos</button>}
+      {info && info.unused.length > 0 && (locked ? <p className="text-subtle">Unlock the trip to delete photos.</p> : <button className={btn} onClick={clear}>Delete unused photos</button>)}
       {msg && <p role="status" className="text-subtle">{msg}</p>}
     </div>
   );
