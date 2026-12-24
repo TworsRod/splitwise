@@ -27,7 +27,9 @@ test("no serious accessibility problems on home, a trip, and the add-expense she
   await rod.getByRole("button", { name: "Create trip" }).click();
   await expect(rod.getByRole("heading", { name: /Bali/ })).toBeVisible();
   await check(rod, "trip balances");
-  await rod.getByRole("button", { name: "Add expense" }).click();
+  // opened from the keyboard: Safari doesn't focus a button that is only tapped
+  await rod.getByRole("button", { name: "Add expense" }).focus();
+  await rod.keyboard.press("Enter");
   await expect(rod.getByLabel("What for?")).toBeVisible();
   await check(rod, "add expense sheet");
   // Escape closes the sheet and focus goes back to the button that opened it

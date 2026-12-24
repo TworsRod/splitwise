@@ -108,7 +108,8 @@ test("pulling down from the top shows the refresh hint and then reloads the trip
   fake.tables.expenses.push({ id: "x1", trip_id: fake.tables.trips[0].id, description: "Surprise lunch", paid_by: fake.tables.members[0].id, amount_cents: 1000, currency: "SGD", rate: 1,
     amount_trip_cents: 1000, split_mode: "equal", spent_on: "2026-12-02", created_at: new Date().toISOString(), category: "food", note: null, items: null, root_id: null,
     recurring_id: null, created_by: "someone", deleted_at: null, receipt_path: null, expense_shares: [{ member_id: fake.tables.members[0].id, cents: 1000 }] });
-  const touch = (type: string, y: number) => rod.evaluate(([t, yy]) => window.dispatchEvent(new TouchEvent(t as string, { touches: t === "touchend" ? [] : [new Touch({ identifier: 1, target: document.body, clientY: yy as number })] })), [type, y]);
+  // a plain event carrying the finger position: WebKit won't let a test build a real Touch
+  const touch = (type: string, y: number) => rod.evaluate(([t, yy]) => window.dispatchEvent(Object.assign(new Event(t as string), { touches: t === "touchend" ? [] : [{ clientY: yy }] })), [type, y]);
   await touch("touchstart", 100);
   await touch("touchmove", 260);
   await expect(rod.getByText("Release to refresh")).toBeVisible();
@@ -604,7 +605,9 @@ test("Horn Hop opens from More, starts on tap and ends with a score", async ({ b
   await expect(rod.getByText("Tap to hop")).toBeVisible();
 });
 
-test("Sky Skip: tap starts it, swipes and keys move, it ends, and the card sits under Horn Hop's", async ({ browser }) => {
+test("Sky Skip: tap starts it, swipes and keys move, it ends, and the card sits under Horn Hop's", async ({ browser, browserName }) => {
+  // the game moves a step per drawn frame, and headless WebKit draws it slowly, so it takes longer to end there
+  test.slow(browserName === "webkit");
   const fake = newFake();
   const rod = await person(browser, fake, "u-rod");
   await rod.goto("/skip");
@@ -613,7 +616,7 @@ test("Sky Skip: tap starts it, swipes and keys move, it ends, and the card sits 
   await rod.getByRole("img", { name: "Sky Skip game" }).click();
   await expect(rod.getByText("Tap to hop")).toBeHidden();
   await rod.keyboard.press("ArrowLeft");
-  await expect(rod.getByText(/You reached \d+\. Tap to go again\./)).toBeVisible({ timeout: 25000 }); // standing still, the sky scrolls past
+  await expect(rod.getByText(/You reached \d+\. Tap to go again\./)).toBeVisible({ timeout: browserName === "webkit" ? 80_000 : 25_000 }); // standing still, the sky scrolls past
   await rod.getByRole("img", { name: "Sky Skip game" }).click();
   await expect(rod.getByText("Tap to hop")).toBeVisible();
 });
