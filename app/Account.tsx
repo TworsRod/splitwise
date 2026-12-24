@@ -1,6 +1,7 @@
 "use client";
 import { useConfirm } from "./Confirm";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import type { User } from "@supabase/supabase-js";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
 import EmailSignIn from "./EmailSignIn";
@@ -28,9 +29,13 @@ export default function Account() {
   const [user, setUser] = useState<User | null>(null);
   const [err, setErr] = useState("");
   const [ask, askUi] = useConfirm();
+  const [admin, setAdmin] = useState(false);
 
   useEffect(() => {
-    ensureSignedIn().then(setUser).catch(() => {});
+    ensureSignedIn().then(async (u) => {
+      setUser(u);
+      if (u.email) setAdmin((await supabase.rpc("is_admin")).data === true); // only decides whether to show the link
+    }).catch(() => {});
   }, []);
 
   if (!user) return null;
@@ -47,6 +52,7 @@ export default function Account() {
   if (user.email && !user.is_anonymous) {
     return (
       <div className="space-y-1">
+        {admin && <Link className="flex min-h-[44px] items-center justify-center rounded-xl border bg-surface font-medium" href="/admin">All trips (admin)</Link>}
         <ThemePicker />
         <p className="text-sm text-subtle">
           Signed in as {user.email} ·{" "}

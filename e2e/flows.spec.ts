@@ -666,3 +666,23 @@ test("a repeating expense whose reply gets lost isn't added twice when it's save
   await expect(rod.getByRole("dialog")).toHaveCount(0);
   expect(fake.tables.expenses.filter((e) => !e.deleted_at)).toHaveLength(1);
 });
+
+test("the admin sees a trip they are not in, and nobody else gets the link", async ({ browser }) => {
+  const fake = newFake();
+  fake.admin = "u-boss";
+  fake.tables.trips.push({ id: "t1", name: "Seoul", currency: "SGD", invite_code: "x", archived_at: null });
+  fake.tables.members.push({ id: "m1", trip_id: "t1", user_id: "u-ana", name: "Ana" });
+
+  const boss = await person(browser, fake, "u-boss");
+  await boss.goto("/");
+  await boss.getByRole("button", { name: "Account and settings" }).click();
+  await boss.getByRole("link", { name: "All trips (admin)" }).click();
+  await boss.getByRole("button", { name: /Seoul/ }).click();
+  await expect(boss.getByText("All square.")).toBeVisible();
+
+  const ana = await person(browser, fake, "u-ana");
+  await ana.goto("/");
+  await ana.getByRole("button", { name: "Account and settings" }).click();
+  await expect(ana.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(ana.getByRole("link", { name: "All trips (admin)" })).toHaveCount(0);
+});

@@ -304,7 +304,7 @@ reset role;
 
 -- ===================== 0030: database version
 reset role; select t.as_user(:alice::uuid);
-select t.eq(schema_version(), 30, 'the database says which version it is');
+select t.eq(schema_version(), 31, 'the database says which version it is');
 
 -- ===================== 0030: one rate for the trip
 select create_trip('Korea', 'SGD', 'Alice') as code5 \gset
@@ -389,3 +389,22 @@ select backup_photos('a-long-random-secret-for-the-test-1234567890') as photos \
 reset role;
 select t.eq(:'photos'::jsonb ? (:'korea' || '/44444444-4444-4444-4444-444444444444.jpg'), true, 'the photo list for the backup');
 select t.throws($$select backup_photos('not-the-secret-not-the-secret-not-the-secret')$$, 'not allowed');
+
+-- ===================== 0031: the admin sees every trip, and only the admin
+reset role; select t.as_user(:carol::uuid);
+select t.eq(is_admin(), false, 'nobody is admin by default');
+select t.throws($$select admin_trips()$$, 'not allowed');
+select t.throws(format($$select admin_trip(%L)$$, :'korea'), 'not allowed');
+select t.throws(format($$insert into app_admins values (%L)$$, :carol), 'permission denied');
+reset role;
+insert into auth.users(id) values (:carol::uuid) on conflict do nothing;
+insert into app_admins values (:carol::uuid);
+select t.as_user(:carol::uuid);
+select t.eq(is_admin(), true, 'the admin');
+select t.eq((select count(*)::int from jsonb_array_elements(admin_trips()) x where x ->> 'id' = :'korea'), 1, 'sees a trip they are not in');
+select t.eq(jsonb_array_length(admin_trip(:'korea') -> 'expenses') > 0, true, 'and its expenses');
+select t.eq((select count(*)::int from trips where id = :'korea'), 0, 'but the tables stay closed');
+select t.throws(format($$select update_trip(%L, 'x', 'SGD')$$, :'korea'), '');
+reset role; set role anon;
+select t.throws($$select admin_trips()$$, 'permission denied');
+reset role;

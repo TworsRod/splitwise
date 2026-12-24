@@ -4,7 +4,7 @@ import type { BrowserContext } from "@playwright/test";
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 // offline: every request fails, as with no signal. lose: the server does that one call's work but its reply never arrives
-export type Fake = { tables: Record<string, Row[]>; rpcCalls: string[]; offline?: boolean; delay?: number; lose?: string; refuse?: string; args?: Record<string, Row> };
+export type Fake = { tables: Record<string, Row[]>; rpcCalls: string[]; offline?: boolean; delay?: number; lose?: string; refuse?: string; args?: Record<string, Row>; admin?: string };
 
 let n = 0;
 const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
@@ -60,7 +60,10 @@ export async function installFake(ctx: BrowserContext, fake: Fake, user: { id: s
         }
         case "set_local_currency": T.trips.find((t) => t.id === a.p_trip)!.local_currency = a.p_currency || null; return json(null);
         case "set_local_rate": T.trips.find((t) => t.id === a.p_trip)!.local_rate = a.p_rate; return json(null);
-        case "schema_version": return json(30);
+        case "schema_version": return json(31);
+        case "is_admin": return json(user.id === fake.admin);
+        case "admin_trips": return json(T.trips.map((t) => ({ id: t.id, name: t.name, currency: t.currency, created_at: "2026-12-01T00:00:00Z", archived_at: null, people: T.members.filter((m) => m.trip_id === t.id).map((m) => m.name), expenses: T.expenses.filter((e) => e.trip_id === t.id).length, total: T.expenses.filter((e) => e.trip_id === t.id).reduce((s, e) => s + e.amount_trip_cents, 0) })));
+        case "admin_trip": return json({ trip: T.trips.find((t) => t.id === a.p_trip), members: T.members.filter((m) => m.trip_id === a.p_trip), expenses: T.expenses.filter((e) => e.trip_id === a.p_trip), settlements: [] });
         case "trip_preview": {
           const t = T.trips.find((x) => x.invite_code === a.code);
           return json(t ? { name: t.name, unclaimed: T.members.filter((m) => m.trip_id === t.id && m.is_placeholder).map((m) => ({ id: m.id, name: m.name })) } : null);

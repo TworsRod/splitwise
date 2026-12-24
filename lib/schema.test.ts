@@ -16,5 +16,6 @@ test("every SQL file since 0030 is on the app's list, and the newest one reports
 test("names what the database is missing", () => {
   assert.deepEqual(missingMigrations(null), MIGRATIONS);
   assert.deepEqual(missingMigrations(29), MIGRATIONS);
-  assert.deepEqual(missingMigrations(30), []);
+  assert.deepEqual(missingMigrations(30), ["0031_admin_view.sql"]);
+  assert.deepEqual(missingMigrations(31), []);
 });
