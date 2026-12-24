@@ -22,3 +22,12 @@ test("same people with different amounts", () => {
 test("whole-number currencies have no decimals", () => {
   assert.deepEqual(changes({ ...base, currency: "VND", amount_cents: 500000 }, { ...base, currency: "VND", amount_cents: 600000 }, name), ["Amount: 500000 VND → 600000 VND"]);
 });
+
+test("payer and rate edits are listed, and a new total alone isn't a new split", () => {
+  const two = { ...base, rate: 1, expense_payers: [{ member_id: "a", cents: 1500 }, { member_id: "b", cents: 1000 }] };
+  assert.deepEqual(changes({ ...base, rate: 1 }, two, name), ["Paid by: Ana → Ana & Ben"]);
+  assert.deepEqual(changes(two, { ...two, expense_payers: [{ member_id: "a", cents: 500 }, { member_id: "b", cents: 2000 }] }, name), ["Amounts paid changed"]);
+  assert.deepEqual(changes({ ...base, currency: "USD", rate: 1.3 }, { ...base, currency: "USD", rate: 1.4, expense_shares: [{ member_id: "a", cents: 1346 }, { member_id: "b", cents: 1346 }] }, name), ["Exchange rate: 1.3 → 1.4"]);
+  assert.deepEqual(changes(base, { ...base, amount_cents: 2501, expense_shares: [{ member_id: "a", cents: 1251 }, { member_id: "b", cents: 1250 }] }, name), ["Amount: 25.00 SGD → 25.01 SGD"]);
+  assert.deepEqual(changes(base, { ...base, tags: ["Day 1"] }, name), ["Tags changed"]);
+});

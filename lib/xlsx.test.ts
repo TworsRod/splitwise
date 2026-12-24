@@ -14,4 +14,5 @@ test("an xlsx is a zip with the workbook parts, real numbers, and escaped text",
   assert.match(text, /Tom &amp; &lt;Jerry&gt; &quot;lunch&quot;/);
   assert.match(text, /<c r="B2"><v>12.5<\/v><\/c>/);
   assert.match(text, /<sheet name="a b c"/, "sheet names can't contain / or :");
+  assert.ok(!new TextDecoder().decode(xlsx([{ name: "s", rows: [["a\uffffb"]] }])).includes("\uffff"), "characters Excel rejects are dropped");
 });

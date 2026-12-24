@@ -16,6 +16,23 @@ export function splitByWeights(total: number, weights: number[]): number[] {
 
 export const splitEqual = (total: number, people: number) => splitByWeights(total, Array(people).fill(1));
 
+/**
+ * What to put back in the split boxes when an exact, percent or shares split is edited (only the cents are saved).
+ * `cents` are the saved shares, `amountMinor` and `digits` the expense's own total and decimals.
+ */
+export function splitToWeights(mode: "exact" | "percent" | "shares", cents: number[], amountMinor: number, digits: number): number[] {
+  const total = cents.reduce((a, b) => a + b, 0);
+  if (total <= 0) return cents.map(() => 0);
+  if (mode === "exact") return splitByWeights(amountMinor, cents).map((c) => c / 10 ** digits);
+  if (mode === "percent") return splitByWeights(10000, cents).map((p) => p / 100);
+  const min = Math.min(...cents.filter((c) => c > 0));
+  for (let k = 1; k <= 20; k++) { // shares: the smallest numbers that give the same shares back
+    const w = cents.map((c) => Math.round((c / min) * k));
+    if (splitByWeights(total, w).every((x, i) => x === cents[i])) return w;
+  }
+  return cents;
+}
+
 /** Money moves in a trip's currency; convert with a rate and round once. */
 export const convert = (cents: number, rate: number) => Math.round(cents * rate);
 
@@ -26,13 +43,15 @@ export type Settlement = { from: string; to: string; cents: number };
 /** Positive = is owed money, negative = owes money. Always sums to 0. */
 export function balances(members: string[], expenses: Expense[], settlements: Settlement[] = []) {
   const bal: Record<string, number> = Object.fromEntries(members.map((m) => [m, 0]));
+  // someone the member list hasn't caught up with yet still counts, so balances keep adding up to 0
+  const add = (m: string, c: number) => { bal[m] = (bal[m] ?? 0) + c; };
   for (const e of expenses) {
-    for (const [m, c] of Object.entries(e.shares)) bal[m] -= c;
-    for (const [m, c] of Object.entries(e.payers ?? { [e.paidBy]: Object.values(e.shares).reduce((a, b) => a + b, 0) })) bal[m] += c;
+    for (const [m, c] of Object.entries(e.shares)) add(m, -c);
+    for (const [m, c] of Object.entries(e.payers ?? { [e.paidBy]: Object.values(e.shares).reduce((a, b) => a + b, 0) })) add(m, c);
   }
   for (const s of settlements) {
-    bal[s.from] += s.cents;
-    bal[s.to] -= s.cents;
+    add(s.from, s.cents);
+    add(s.to, -s.cents);
   }
   return bal;
 }
@@ -72,6 +91,7 @@ export function settleUp(bal: Record<string, number>): Settlement[] {
     const low = 31 - Math.clz32(m & -m);
     sum[m] = sum[m & (m - 1)] + bal[ids[low]];
   }
+  if (sum[full] !== 0) return settleUpGreedy(bal); // bad data: the exact search below would never finish
   // best[m] = most zero-sum groups the people in m can be split into (-1 = impossible, i.e. m doesn't sum to 0)
   const best = new Array<number>(full + 1).fill(-1);
   const pick = new Array<number>(full + 1).fill(0); // the group containing m's lowest person, in the best split
@@ -122,8 +142,21 @@ export function directDebts(expenses: Expense[], settlements: Settlement[] = [])
   const add = (a: string, b: string, c: number) => { if (a !== b && c) { (owes[a] ??= {})[b] = (owes[a][b] ?? 0) + c; } };
   for (const e of expenses) {
     const payers = Object.entries(e.payers ?? { [e.paidBy]: 1 }).filter(([, c]) => c > 0);
-    for (const [m, c] of Object.entries(e.shares)) {
-      const parts = payers.length === 1 ? [c] : splitByWeights(c, payers.map(([, w]) => w)); // a share is covered by the payers in proportion to what each put in
+    const paid = payers.reduce((a, [, c]) => a + c, 0);
+    // a share is covered by the payers in proportion to what each put in. The odd cents go to whoever is still
+    // short, so every payer gets back exactly what they paid and settling leaves nothing over.
+    const short = payers.map(([, c]) => c);
+    const split = Object.entries(e.shares).map(([m, c]) => {
+      const parts = payers.length === 1 ? [c] : payers.map(([, w]) => Math.floor((c * w) / paid));
+      parts.forEach((x, i) => (short[i] -= x));
+      return { m, c, parts };
+    });
+    for (const { m, c, parts } of split) {
+      for (let left = c - parts.reduce((a, b) => a + b, 0); left > 0; left--) {
+        const i = short.indexOf(Math.max(...short));
+        parts[i]++;
+        short[i]--;
+      }
       payers.forEach(([p], i) => add(m, p, parts[i]));
     }
   }

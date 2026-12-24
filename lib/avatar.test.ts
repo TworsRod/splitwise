@@ -12,4 +12,5 @@ test("different people usually get different colours", () => {
 test("initial copes with spaces and empty names", () => {
   assert.equal(initial("  rod"), "R");
   assert.equal(initial(""), "?");
+  assert.equal(initial("🏝️ Bali"), "🏝️");
 });

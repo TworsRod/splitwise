@@ -9,12 +9,14 @@ export const getTheme = (): Theme => {
 export function applyTheme(t: Theme) {
   const root = document.documentElement;
   if (t === "auto") root.removeAttribute("data-theme"); else root.setAttribute("data-theme", t);
-  // the browser bar follows too: a fixed colour when overridden, the phone's own scheme otherwise
-  const dark = t === "auto" ? matchMedia("(prefers-color-scheme: dark)").matches : t === "dark";
-  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.remove());
+  // the browser bar follows too. Our own tag, first in <head> so it wins: React owns the others, and removing one crashes the next page change
+  document.getElementById("theme-colour")?.remove();
+  if (t === "auto") return;
   const m = document.createElement("meta");
-  m.name = "theme-color"; m.content = dark ? COLOURS.dark : COLOURS.light;
-  document.head.appendChild(m);
+  m.id = "theme-colour"; m.name = "theme-color"; m.content = COLOURS[t];
+  // React adopts a tag that matches one of its own by name and colour, then removes it on the next page; this keeps it off ours
+  m.setAttribute("property", "app-theme");
+  document.head.prepend(m);
 }
 
 export function setTheme(t: Theme) {
@@ -23,4 +25,4 @@ export function setTheme(t: Theme) {
 }
 
 // Runs before the page paints so there's no flash of the wrong theme.
-export const THEME_BOOT = `try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t);document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.setAttribute("content",t==="dark"?"${COLOURS.dark}":"${COLOURS.light}");m.removeAttribute("media")})}}catch(e){}`;
+export const THEME_BOOT = `try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t);var m=document.createElement("meta");m.id="theme-colour";m.name="theme-color";m.setAttribute("property","app-theme");m.content=t==="dark"?"${COLOURS.dark}":"${COLOURS.light}";document.head.prepend(m)}}catch(e){}`;

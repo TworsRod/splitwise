@@ -1,7 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
+import { plain } from "@/lib/outbox";
 import EmailSignIn, { useAuth } from "../../EmailSignIn";
 
 type Preview = { name: string; unclaimed: { id: string; name: string }[] };
@@ -21,8 +23,9 @@ export default function Join() {
     setName(localStorage.getItem("myName") ?? "");
     ensureSignedIn()
       .then(() => supabase.rpc("trip_preview", { code }))
-      .then((r) => (r.data ? setPreview(r.data as Preview) : setError("This invite link isn't valid.")))
-      .catch((e) => setError(e.message));
+      // no signal isn't a bad link
+      .then((r) => (r.error ? setError(plain(r.error.message)) : r.data ? setPreview(r.data as Preview) : setError("This invite link isn't valid.")))
+      .catch((e) => setError(plain(e.message)));
   }, [code]);
 
   async function join(e: React.FormEvent) {
@@ -37,14 +40,14 @@ export default function Join() {
       localStorage.setItem("myName", mine);
       router.replace(`/trip/${data}`);
     } catch (err) {
-      setError((err as Error).message);
+      setError(plain((err as Error).message));
       setBusy(false);
     }
   }
 
   return (
-    <main className="mx-auto max-w-md space-y-4 p-4">
-      <h1 className="text-2xl font-bold">You&apos;re invited{preview ? ` to ${preview.name}` : ""}</h1>
+    <main className="mx-auto w-full max-w-md space-y-4 p-4">
+      <h1 className="text-2xl font-bold [overflow-wrap:anywhere]">You&apos;re invited{preview ? ` to ${preview.name}` : ""}</h1>
       {user && !ready && <EmailSignIn reason="First, sign in with your email" />}
       {user && !ready && <p className="text-sm text-subtle">You&apos;ll come straight back to this invite, then pick who you are.</p>}
       {ready && <form onSubmit={join} className="space-y-3">
@@ -52,21 +55,22 @@ export default function Join() {
           <fieldset className="space-y-1">
             <legend className="mb-1">Which one are you?</legend>
             {preview.unclaimed.map((u) => (
-              <label key={u.id} className="flex items-center gap-2 rounded-xl border p-2">
+              <label key={u.id} className="flex items-center gap-2 rounded-xl border p-2 [overflow-wrap:anywhere]">
                 <input type="radio" name="who" checked={claim === u.id} onChange={() => setClaim(u.id)} /> {u.name}
               </label>
             ))}
-            <label className="flex items-center gap-2 rounded-xl border p-2">
+            <label className="flex items-center gap-2 rounded-xl border p-2 [overflow-wrap:anywhere]">
               <input type="radio" name="who" checked={claim === ""} onChange={() => setClaim("")} /> None of these, I&apos;m new
             </label>
           </fieldset>
         )}
         {claim === "" && (
-          <input className="w-full rounded-xl border p-2" placeholder="Your name" required value={name} onChange={(e) => setName(e.target.value)} />
+          <label className="block text-sm font-medium">Your name<input className="mt-1 w-full rounded-xl border bg-input-bg p-3" required value={name} onChange={(e) => setName(e.target.value)} /></label>
         )}
         <button disabled={busy || !preview} className="w-full rounded-xl bg-primary p-2 text-on-primary disabled:opacity-50">Join trip</button>
       </form>}
-      {error && <p className="text-sm text-negative">{error}</p>}
+      {error && <p role="alert" className="text-sm text-negative">{error}</p>}
+      {error && <Link href="/" className="inline-flex min-h-[44px] items-center rounded-xl border px-5">Back to my trips</Link>}
     </main>
   );
 }

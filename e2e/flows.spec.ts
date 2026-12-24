@@ -40,7 +40,7 @@ test("create a trip, add a foreign-currency expense, a friend joins and everythi
   const code = fake.tables.trips[0].invite_code;
   const ana = await person(browser, fake, "u-ana");
   await ana.goto(`/join/${code}`);
-  await ana.getByPlaceholder("Your name").fill("Ana");
+  await ana.getByLabel("Your name").fill("Ana");
   await ana.getByRole("button", { name: "Join trip" }).click();
   await expect(ana.getByRole("heading", { name: /Hanoi/ })).toBeVisible();
   await ana.getByRole("button", { name: "Expenses", exact: true }).click();
@@ -85,7 +85,7 @@ test("a visitor with only a temporary account can look but must sign in to add e
 
   // the Home Screen app can't use an emailed link, so a typed code signs it in
   await visitor.getByPlaceholder("you@example.com").fill("ana@example.com");
-  await visitor.getByRole("button", { name: "Email me a sign-in link" }).click();
+  await visitor.getByRole("button", { name: "Email me a code" }).click();
   await visitor.getByLabel("Code from your email").fill("000000");
   await visitor.getByRole("button", { name: "Sign in with code" }).click();
   await expect(visitor.getByText("That code didn't work")).toBeVisible();
@@ -177,6 +177,13 @@ test("logging is quick: zeros key and commas for big currencies, category fills 
   await rod.getByRole("button", { name: "Coffee", exact: true }).click();
   await expect(rod.getByLabel("What for?")).toHaveValue("Coffee");
 
+  // a tap on the dim area above the currency list closes the list only, not the whole form
+  await rod.getByRole("button", { name: /^Currency:/ }).click();
+  await expect(rod.getByLabel("Search currencies")).toBeVisible();
+  await rod.mouse.click(10, 10);
+  await expect(rod.getByLabel("Search currencies")).toBeHidden();
+  await expect(rod.getByLabel("What for?")).toHaveValue("Coffee");
+
   // a whole-number currency gets a zeros key, and the amount shows commas as you type
   await rod.getByRole("button", { name: /^Currency:/ }).click();
   await rod.getByLabel("Search currencies").fill("dong");
@@ -199,6 +206,8 @@ test("logging is quick: zeros key and commas for big currencies, category fills 
 test("the theme picker overrides the phone, and a Home Screen shortcut opens the add form", async ({ browser }) => {
   const fake = newFake();
   const rod = await person(browser, fake, "u-rod");
+  const errors: string[] = [];
+  rod.on("pageerror", (e) => errors.push(e.message));
   await rod.goto("/");
   await rod.getByRole("button", { name: "New trip" }).click();
   await rod.getByLabel("Trip name").fill("Bali");
@@ -206,14 +215,30 @@ test("the theme picker overrides the phone, and a Home Screen shortcut opens the
   await rod.getByRole("button", { name: "Create trip" }).click();
   await expect(rod.getByRole("heading", { name: /Bali/ })).toBeVisible();
 
+  const thereAndBack = async () => {
+    await rod.getByRole("link", { name: "Back to my trips" }).click();
+    await expect(rod.getByRole("heading", { name: "Trips" })).toBeVisible();
+    await rod.getByRole("link", { name: /Bali/ }).click();
+    await expect(rod.getByRole("heading", { name: /Bali/ })).toBeVisible();
+  };
   await rod.getByRole("button", { name: "More", exact: true }).click();
   await rod.getByRole("radio", { name: "Dark" }).click();
   await expect(rod.locator("html")).toHaveAttribute("data-theme", "dark");
+  // changing page after picking a theme used to crash: the app had removed a tag Next.js looks after
+  await thereAndBack();
   await rod.reload();
   await expect(rod.locator("html")).toHaveAttribute("data-theme", "dark"); // remembered
+  // the tag added before the page loads has to stay ours too: React took it over and removed it on the next page
+  await thereAndBack();
+  await expect(rod.locator("meta#theme-colour")).toHaveAttribute("content", "#060a08");
+  await rod.reload();
+  await rod.getByRole("button", { name: "More", exact: true }).click();
+  await rod.getByRole("radio", { name: "Light" }).click();
+  await thereAndBack();
   await rod.getByRole("button", { name: "More", exact: true }).click();
   await rod.getByRole("radio", { name: "Auto" }).click();
   await expect(rod.locator("html")).not.toHaveAttribute("data-theme", /.+/);
+  expect(errors).toEqual([]);
 
   // the "Add expense" shortcut lands on the form, and clears itself from the address
   const shortcut = await rod.context().newPage();
@@ -591,4 +616,50 @@ test("Sky Skip: tap starts it, swipes and keys move, it ends, and the card sits 
   await expect(rod.getByText(/You reached \d+\. Tap to go again\./)).toBeVisible({ timeout: 25000 }); // standing still, the sky scrolls past
   await rod.getByRole("img", { name: "Sky Skip game" }).click();
   await expect(rod.getByText("Tap to hop")).toBeVisible();
+});
+
+test("a payment marked with no signal is sent when it's back, and a trip past 1,000 expenses still adds up", async ({ browser }) => {
+  const fake = newFake();
+  const rod = await person(browser, fake, "u-rod");
+  const at = "2026-12-01T00:00:00Z";
+  fake.tables.trips.push({ id: "t1", name: "Long", currency: "SGD", invite_code: "codelong", archived_at: null, budget_cents: null, local_currency: null, locked_at: null, start_on: null, end_on: null, emoji: null, hue: null, custom_categories: [] });
+  fake.tables.members.push(...["rod", "ana"].map((n) => ({ id: `m-${n}`, trip_id: "t1", user_id: `u-${n}`, name: n === "rod" ? "Rod" : "Ana", is_placeholder: false, removed_at: null, paynow: null, created_at: at })));
+  // Ana paid 1,001 times 2.00, split equally: Rod owes 1,001.00, the last dollar coming from the second page
+  for (let i = 0; i < 1001; i++) fake.tables.expenses.push({ id: `e${String(i).padStart(4, "0")}`, trip_id: "t1", description: `Item ${i}`, paid_by: "m-ana", amount_cents: 200, currency: "SGD", rate: 1, amount_trip_cents: 200, split_mode: "equal",
+    spent_on: "2026-12-01", created_at: at, category: "food", note: null, items: null, root_id: null, recurring_id: null, created_by: "u-ana", deleted_at: null, receipt_path: null, receipt_paths: [], tags: [],
+    expense_shares: [{ member_id: "m-rod", cents: 100 }, { member_id: "m-ana", cents: 100 }], expense_payers: [] });
+  await rod.goto("/trip/t1");
+  await expect(rod.getByText(/1,001\.00/).first()).toBeVisible();
+
+  await rod.getByText(/All payments/).click();
+  fake.offline = true;
+  await rod.getByRole("button", { name: "Mark paid" }).click();
+  await rod.getByRole("button", { name: "OK" }).click();
+  await expect(rod.getByText("You're all settled up")).toBeVisible(); // counted straight away
+  expect(fake.tables.settlements).toHaveLength(0);
+  fake.offline = false;
+  await rod.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(() => fake.tables.settlements.map((x) => x.cents)).toEqual([100100]);
+});
+
+test("a repeating expense whose reply gets lost isn't added twice when it's saved again", async ({ browser }) => {
+  const fake = newFake();
+  const rod = await person(browser, fake, "u-rod");
+  await rod.goto("/");
+  await rod.getByRole("button", { name: "New trip" }).click();
+  await rod.getByLabel("Trip name").fill("Bali");
+  await rod.getByLabel("Your name").fill("Rod");
+  await rod.getByRole("button", { name: "Create trip" }).click();
+  await rod.getByRole("button", { name: "Add expense" }).click();
+  await rod.getByLabel("Amount", { exact: true }).fill("12");
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByText("Note, tags, photos, repeat").click();
+  await rod.getByLabel("Repeat").selectOption("weekly");
+  fake.lose = "save_expense_v4";
+  await rod.getByRole("button", { name: /^Save / }).click();
+  await expect(rod.getByText("changing photos or repeating needs a connection")).toBeVisible();
+  await rod.getByRole("button", { name: /^Save / }).click();
+  await expect(rod.getByRole("dialog")).toHaveCount(0);
+  expect(fake.tables.expenses.filter((e) => !e.deleted_at)).toHaveLength(1);
 });

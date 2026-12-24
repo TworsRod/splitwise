@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { splitEqual, splitByWeights, convert, balances, settleUp, settleUpGreedy, itemSubtotals, type Expense } from "./money.ts";
+import { splitEqual, splitByWeights, splitToWeights, convert, balances, directDebts, settleUp, settleUpGreedy, itemSubtotals, type Expense } from "./money.ts";
 
 test("10.00 three ways = 334/333/333", () => {
   assert.deepEqual(splitEqual(1000, 3), [334, 333, 333]);
@@ -128,4 +128,36 @@ test("service charge then GST on top: each person pays their dish x 1.10 x 1.08"
   const total = 2200, sc = Math.round(total * 0.1), gst = Math.round((total + sc) * 0.08);
   const parts = splitByWeights(sc + gst, [sub.a, sub.b]);
   assert.deepEqual([sub.a + parts[0], sub.b + parts[1]], [1189, 1425]); // about 10.00 and 12.00 x 1.188; the odd cent goes to the first person
+});
+
+test("balances still add to 0 when the member list is behind, and settle-up never hangs", () => {
+  const bal = balances(["A"], [{ paidBy: "A", shares: { A: 50, B: 50 } }]);
+  assert.deepEqual(bal, { A: 50, B: -50 });
+  assert.deepEqual(settleUp({ a: 100, b: -99 }), [{ from: "b", to: "a", cents: 99 }]);
+  assert.deepEqual(settleUp({ a: NaN, b: -99 }), []);
+});
+
+test("who owes whom clears everyone exactly, with several payers", () => {
+  let seed = 7;
+  const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  const ids = ["A", "B", "C", "D"];
+  for (let round = 0; round < 300; round++) {
+    const expenses: Expense[] = Array.from({ length: 1 + rnd(4) }, () => {
+      const total = 100 + rnd(100000);
+      const shares = splitByWeights(total, ids.map(() => 1 + rnd(5)));
+      const paid = splitByWeights(total, [1 + rnd(9), 1 + rnd(9), 1 + rnd(9)]);
+      return { paidBy: "A", shares: Object.fromEntries(ids.map((m, i) => [m, shares[i]])), payers: { A: paid[0], B: paid[1], C: paid[2] } };
+    });
+    const after = balances(ids, expenses, directDebts(expenses));
+    assert.deepEqual(after, { A: 0, B: 0, C: 0, D: 0 });
+  }
+});
+
+test("editing a split: the boxes give the same shares back", () => {
+  assert.deepEqual(splitToWeights("exact", [3334, 3333, 3333], 10000, 2), [33.34, 33.33, 33.33]);
+  assert.deepEqual(splitToWeights("percent", [500, 300, 200], 1000, 2), [50, 30, 20]);
+  assert.deepEqual(splitToWeights("shares", [667, 333], 1000, 2), [2, 1]);
+  const cents = splitByWeights(12345, [3, 3, 1]);
+  assert.deepEqual(splitByWeights(12345, splitToWeights("shares", cents, 12345, 2)), cents);
+  assert.equal(splitToWeights("percent", cents, 12345, 2).reduce((a, b) => a + b, 0).toFixed(2), "100.00");
 });

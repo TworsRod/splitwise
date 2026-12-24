@@ -13,6 +13,9 @@ export function useReceiptPhotos(editing: boolean, duplicate: boolean | undefine
       const hit = await c.match("/r");
       if (!hit) return;
       await c.delete("/r");
+      // only a photo shared just now: an old unused one must not end up on a later, unrelated expense
+      const at = hit.headers.get("x-shared-at"); // missing when the previous version of the app saved it
+      if (at && Date.now() - Number(at) > 600_000) return;
       const blob = await hit.blob();
       setFiles([new File([blob], "shared-receipt.jpg", { type: blob.type || "image/jpeg" })]);
     })().catch(() => {});

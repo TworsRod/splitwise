@@ -3,6 +3,7 @@ import { captchaOptions } from "@/lib/captcha";
 import { useEffect, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
+import { isNetworkError, plain } from "@/lib/outbox";
 import { forgetLaunch } from "@/lib/lastTrip";
 
 // null while loading. `ready` means signed in with an email, which is what writing needs.
@@ -37,7 +38,7 @@ export default function EmailSignIn({ reason }: { reason?: string }) {
       if (!error) break;
     }
     setBusy(false);
-    if (error) return setErr("That code didn't work. Check the latest email, or send a new one.");
+    if (error) return setErr(isNetworkError(error.message) ? plain(error.message) : "That code didn't work. Check the latest email, or send a new one.");
     forgetLaunch(); // after signing in, open the last trip again
     location.reload();
   }
@@ -60,7 +61,7 @@ export default function EmailSignIn({ reason }: { reason?: string }) {
       ({ error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: redirect, shouldCreateUser: true, ...(await captchaOptions()) } }));
     }
     setBusy(false);
-    if (error) return setErr(/rate limit|too many|over_email|only request this after/i.test(error.message) ? "Too many sign-in emails were sent just now. Wait a minute and try again, or type the code from the latest email you already got." : error.message);
+    if (error) return setErr(/rate limit|too many|over_email|only request this after/i.test(error.message) ? "Too many sign-in emails were sent just now. Wait a minute and try again, or type the code from the latest email you already got." : plain(error.message));
     setSent(kind);
     setMsg("Check your email. Type the code from it below (best for the Home Screen app), or tap the link in it.");
   }
@@ -70,7 +71,7 @@ export default function EmailSignIn({ reason }: { reason?: string }) {
       <p className="font-medium">{reason ?? "Sign in with your email"}</p>
       <p className="text-subtle">No password. We email you a code, and the same email works on every phone you use.</p>
       <input className="w-full rounded-xl border p-2" type="email" required autoComplete="email" placeholder="you@example.com" value={email} onChange={(x) => setEmail(x.target.value)} />
-      <button disabled={busy} className="w-full rounded-xl bg-primary p-2 text-on-primary disabled:opacity-50">Email me a sign-in link</button>
+      <button disabled={busy} className="w-full rounded-xl bg-primary p-2 text-on-primary disabled:opacity-50">Email me a code</button>
       {msg && <p role="status" className="text-positive">{msg}</p>}
       {(sent || email.includes("@")) && (
         <div className="space-y-2">

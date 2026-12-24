@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { planRestore, remapArgs, tripsIn } from "./restore.ts";
 
 const b = {
-  trips: [{ id: "t1", name: "Hanoi", currency: "SGD", local_currency: "VND" }, { id: "t2", name: "Other", currency: "SGD" }],
+  trips: [{ id: "t1", name: "Hanoi", currency: "SGD", local_currency: "VND", budget_cents: 50000, start_on: "2026-12-01", emoji: "🏝️", custom_categories: [{ k: "c_gifts", l: "🎁 Gifts" }] }, { id: "t2", name: "Other", currency: "SGD" }],
   members: [{ id: "a", trip_id: "t1", name: "Rod" }, { id: "b", trip_id: "t1", name: "Ana" }, { id: "c", trip_id: "t1", name: "Gone", removed_at: "2026-01-01" }, { id: "z", trip_id: "t2", name: "Zed" }],
   expenses: [
     { trip_id: "t1", description: "Pho", paid_by: "a", amount_cents: 500000, currency: "VND", rate: 0.00005, amount_trip_cents: 2500, split_mode: "equal", spent_on: "2026-12-01", category: "food", note: null, items: null, tags: ["Day 1"], deleted_at: null,
@@ -21,6 +21,8 @@ test("plans one trip: live expenses, live payments, and removed people only if s
   assert.deepEqual(p.people.map((x) => x.name), ["Rod", "Ana", "Gone"]);
   assert.equal(p.settlements.length, 1);
   assert.equal(p.local, "VND");
+  assert.deepEqual([p.budget, p.start, p.end, p.emoji, p.hue], [50000, "2026-12-01", null, "🏝️", null]);
+  assert.equal(p.categories.length, 1);
   assert.deepEqual(p.expenses[0].p_payers, { a: 1000, b: 1500 });
   assert.equal(planRestore(b, "nope"), null);
 });

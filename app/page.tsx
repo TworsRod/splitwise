@@ -1,4 +1,5 @@
 "use client";
+import { initial } from "@/lib/avatar";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -9,6 +10,7 @@ import Account from "./Account";
 import { useTripBalances } from "./useTripBalances";
 import Money from "./Money";
 import { coverColour } from "@/lib/tripLook";
+import { plain } from "@/lib/outbox";
 import Sheet from "./Sheet";
 import Hint from "./Hint";
 import Tour from "./Tour";
@@ -42,7 +44,7 @@ function QuickSplit() {
               if (p.error) throw p.error;
               localStorage.setItem("myName", me);
               router.push(`/trip/${t.data!.id}`);
-            } catch (x) { setErr((x as Error).message); }
+            } catch (x) { setErr(plain((x as Error).message)); }
           }}>
             <p className="text-sm text-subtle">A two-person tab you can keep adding to over time, outside any trip.</p>
             <label className="block text-sm font-medium">Your name<input className="mt-1 w-full rounded-xl border bg-input-bg p-3" required value={me} onChange={(e) => setMe(e.target.value)} /></label>
@@ -69,23 +71,34 @@ export default function Home() {
   const [error, setError] = useState("");
   const [loadErr, setLoadErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const { ready } = useAuth();
+  const { user, ready } = useAuth();
   const bal = useTripBalances();
 
   // the trip list from last time shows at once; the fresh one replaces it
   // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
   useEffect(() => { try { const c = JSON.parse(localStorage.getItem("homeTrips") ?? "null"); if (Array.isArray(c) && (getLast() ?? "home") === "home") setTrips(c); } catch { /* optional */ } }, []);
   useEffect(() => {
+    // on a fresh launch (or from a Home Screen shortcut) go straight back to the last trip
+    const resume = (list: Trip[]) => {
+      const go = new URLSearchParams(location.search).get("go"); // from a Home Screen shortcut: "add" or "settle"
+      const target = isLaunch() || go ? resumeTarget(getLast(), list) : null;
+      if (target) router.replace(go ? `${target}?go=${go}` : target);
+      return !!target;
+    };
     ensureSignedIn()
       .then(() => supabase.from("trips").select("id,name,currency,archived_at,emoji,hue").order("created_at", { ascending: false }))
       .then((r) => {
+        if (r.error) throw new Error(r.error.message);
         const list = r.data ?? [];
-        const go = new URLSearchParams(location.search).get("go"); // from a Home Screen shortcut: "add" or "settle"
-        const target = isLaunch() || go ? resumeTarget(getLast(), list) : null; // only when the app is freshly opened
-        if (target) return router.replace(go ? `${target}?go=${go}` : target);
+        if (resume(list)) return;
         setLast("home"); setTrips(list); try { localStorage.setItem("homeTrips", JSON.stringify(list)); } catch { /* optional */ }
       })
-      .catch((e) => setLoadErr(e.message));
+      .catch((e) => { // no signal or a server hiccup: keep last time's list, don't replace it with nothing
+        let list: Trip[] = [];
+        try { list = JSON.parse(localStorage.getItem("homeTrips") ?? "[]"); } catch { /* unreadable copy */ }
+        if (resume(list)) return;
+        setTrips(list); setLoadErr(plain(e.message));
+      });
     // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
     setMe(localStorage.getItem("myName") ?? "");
   }, [router]);
@@ -105,7 +118,7 @@ export default function Home() {
       if (local.length === 3) await supabase.rpc("set_local_currency", { p_trip: t.data!.id, p_currency: local });
       router.push(`/trip/${t.data!.id}`);
     } catch (err) {
-      setError((err as Error).message);
+      setError(plain((err as Error).message));
       setBusy(false);
     }
   }
@@ -134,7 +147,7 @@ export default function Home() {
           {active.map((t) => (
             <li key={t.id}>
               <Link className="flex min-h-[64px] items-center gap-3 rounded-2xl bg-surface p-4 shadow-sm" href={`/trip/${t.id}`}>
-                <span className="grid size-10 place-items-center rounded-full bg-primary text-lg font-bold text-on-primary" style={{ background: coverColour(t.hue) }} aria-hidden>{t.emoji || t.name.trim().charAt(0).toUpperCase()}</span>
+                <span className="grid size-10 place-items-center rounded-full bg-primary text-lg font-bold text-on-primary" style={{ background: coverColour(t.hue) }} aria-hidden>{t.emoji || initial(t.name)}</span>
                 <span className="min-w-0 flex-1 truncate font-semibold">{t.name}</span>
                 <span className="text-right text-sm tabular-nums">
                   {bal[t.id] === undefined ? <span className="text-subtle">{t.currency}</span>
@@ -147,7 +160,7 @@ export default function Home() {
           ))}
         </ul>
       )}
-      {ready && active.length === 0 && trips.length === 0 && (
+      {ready && active.length === 0 && trips.length === 0 && !loadErr && (
         <div className="rounded-2xl bg-surface p-6 text-center shadow-sm">
           <p className="text-lg font-semibold">No trips yet</p>
           <p className="mt-1 text-sm text-subtle">Start one, then share the invite link with your friends. Or open a link a friend sent you.</p>
@@ -158,12 +171,12 @@ export default function Home() {
           <summary className="cursor-pointer text-subtle">Archived trips</summary>
           <ul className="mt-2 space-y-2">
             {trips.filter((t) => t.archived_at).map((t) => (
-              <li key={t.id}><Link className="block rounded-xl bg-surface p-3 text-subtle shadow-sm" href={`/trip/${t.id}`}>{t.name}</Link></li>
+              <li key={t.id}><Link className="block rounded-xl bg-surface p-3 text-subtle shadow-sm [overflow-wrap:anywhere]" href={`/trip/${t.id}`}>{t.name}</Link></li>
             ))}
           </ul>
         </details>
       )}
-      {ready ? <QuickSplit /> : <p className="rounded-xl bg-notice p-3 text-sm text-notice-fg">You&apos;re not signed in with your email, so your trips aren&apos;t showing. Sign in above with the email you used before to see them, or to start a trip. Joining a friend&apos;s trip works the same way.</p>}
+      {ready ? <QuickSplit /> : loadErr || !user ? null : <p className="rounded-xl bg-notice p-3 text-sm text-notice-fg">You&apos;re not signed in with your email, so your trips aren&apos;t showing. Sign in above with the email you used before to see them, or to start a trip. Joining a friend&apos;s trip works the same way.</p>}
       {loadErr && <ErrorCard title="Can't load your trips" hint={loadErr} onRetry={() => location.reload()} />}
       {ready && (
         <>

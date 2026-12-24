@@ -23,7 +23,7 @@ self.addEventListener("fetch", (e) => {
     e.respondWith((async () => {
       try {
         const file = (await req.formData()).get("receipt");
-        if (file && file.size) await (await caches.open(SHARED)).put("/r", new Response(file, { headers: { "content-type": file.type || "image/jpeg" } }));
+        if (file && file.size) await (await caches.open(SHARED)).put("/r", new Response(file, { headers: { "content-type": file.type || "image/jpeg", "x-shared-at": String(Date.now()) } }));
       } catch { /* nothing usable was shared: just open the app */ }
       return Response.redirect("/?go=add", 303);
     })());
@@ -32,9 +32,13 @@ self.addEventListener("fetch", (e) => {
   if (req.method !== "GET" || url.origin !== self.location.origin || req.headers.get("RSC")) return; // Next page-data requests go straight to the network
 
   if (req.mode === "navigate") {
-    // pages: fresh when online, last seen copy when not (trip pages all share one shell, so any cached trip page opens any trip)
-    e.respondWith(fetch(req).then((res) => { const c = res.clone(); caches.open(CACHE).then((x) => x.put(req, c)); return res; })
-      .catch(async () => (await caches.match(req, { ignoreVary: true })) || (await caches.match("/", { ignoreVary: true })) || Response.error()));
+    // pages: fresh when online; on a weak signal (3 seconds) or none, the last seen copy
+    const network = fetch(req);
+    // never save an error page over a good one; copied before the page reads it
+    e.waitUntil(network.then((res) => { if (!res.ok) return; const copy = res.clone(); return caches.open(CACHE).then((x) => x.put(req, copy)); }).catch(() => {}));
+    const saved = () => caches.match(req, { ignoreVary: true });
+    const slow = new Promise((r) => setTimeout(r, 3000)).then(saved).then((hit) => hit || network); // only this exact page, never the start page
+    e.respondWith(Promise.race([network, slow]).catch(async () => (await saved()) || (await caches.match("/", { ignoreVary: true })) || Response.error()));
     return;
   }
   // scripts, styles, fonts, images: serve the saved copy straight away, refresh it in the background

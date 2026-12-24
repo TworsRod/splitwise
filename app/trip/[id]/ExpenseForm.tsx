@@ -1,10 +1,10 @@
 "use client";
 import CatIcon from "../../CatIcon";
 import { useReceiptPhotos } from "./useReceiptPhotos";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { itemSubtotals, splitByWeights } from "@/lib/money";
-import { convertMinor, digits, fetchRateCached, fmt, toMinor } from "@/lib/format";
+import { itemSubtotals, splitByWeights, splitToWeights } from "@/lib/money";
+import { convertMinor, cashDigits, digits, fetchRateCached, fmt, parseAmount, toMinor } from "@/lib/format";
 import { shrinkImage } from "@/lib/image";
 import { allCategories, QUICK, categoryLabel } from "@/lib/categories";
 import { addZeros, cleanTyped, groupDigits, zerosKey } from "@/lib/amountInput";
@@ -13,13 +13,14 @@ import CurrencyPicker from "../../CurrencyPicker";
 import { haptic } from "@/lib/haptics";
 import type { ExpenseRow, Member } from "@/lib/types";
 import { checkTotal, parseReceipt } from "@/lib/receiptParse";
-import { addToOutbox, isNetworkError } from "@/lib/outbox";
+import { addToOutbox, isNetworkError, plain } from "@/lib/outbox";
 import { clampDay, parseTag } from "@/lib/tripLook";
 
-const loadDefaults = (tripId: string): { paidBy?: string; who?: string[]; mode?: string } => {
+// the people left out last time are remembered (not the people included), so someone who joins later starts ticked
+const loadDefaults = (tripId: string): { paidBy?: string; skip?: string[]; who?: string[]; mode?: string } => {
   try { return JSON.parse(localStorage.getItem(`defaults:${tripId}`) ?? "{}"); } catch { return {}; }
 };
-const saveDefaults = (tripId: string, d: { paidBy: string; who: string[]; mode?: string }) => {
+const saveDefaults = (tripId: string, d: { paidBy: string; skip?: string[]; mode?: string }) => {
   try { localStorage.setItem(`defaults:${tripId}`, JSON.stringify(d)); } catch { /* private mode: skip */ }
 };
 
@@ -54,7 +55,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
   const [rate, setRate] = useState(src ? String(src.rate) : (localCurrency ?? tripCurrency) === tripCurrency ? "1" : ""); // empty until the live rate arrives, so a foreign amount is never saved at 1:1
   const mem = useMemo(() => loadDefaults(tripId), [tripId]);
   const [spentOn, setSpentOn] = useState(e?.spent_on ?? clampDay(dayIso(), tripStart, tripEnd)); // a new expense starts inside the trip dates
-  const [paidBy, setPaidBy] = useState(src?.paid_by ?? (members.some((m) => m.id === mem.paidBy) ? mem.paidBy! : meId));
+  const [paidBy, setPaidBy] = useState(members.some((m) => m.id === src?.paid_by) ? src!.paid_by : members.some((m) => m.id === mem.paidBy) ? mem.paidBy! : meId);
   // several people paid: each puts in an amount (in this expense's currency); they must add up to the total
   const srcPayers = src?.expense_payers && src.expense_payers.length > 1 ? src.expense_payers : null;
   const [several, setSeveral] = useState(!!srcPayers);
@@ -67,10 +68,10 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
   const [tagText, setTagText] = useState("");
   const saved = (src?.items ?? null) as Saved | null;
   const [mode, setMode] = useState<(typeof MODES)[number][0]>(saved ? "itemised" : (src?.split_mode ?? (["equal", "exact", "percent", "shares"].includes(mem.mode ?? "") ? mem.mode : "equal") as "equal"));
-  const blank = (): ItemRow => ({ name: "", amount: "", people: Object.fromEntries(members.map((m) => [m.id, true])) });
+  const blank = (): ItemRow => ({ name: "", amount: "", people: Object.fromEntries(members.map((m) => [m.id, !m.removed_at])) });
   const [rows, setRows] = useState<ItemRow[]>(
     saved
-      ? saved.items.map((i) => ({ name: i.name, amount: String(i.cents / 10 ** digits(e!.currency)), people: Object.fromEntries(members.map((m) => [m.id, i.people.includes(m.id)])) }))
+      ? saved.items.map((i) => ({ name: i.name, amount: String(i.cents / 10 ** digits(src!.currency)), people: Object.fromEntries(members.map((m) => [m.id, i.people.includes(m.id)])) }))
       : [blank()],
   );
   const [rateNote, setRateNote] = useState("");
@@ -82,11 +83,11 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
   const [scanMsg, setScanMsg] = useState("");
   // Reads a receipt photo on this phone (nothing is uploaded). The reader is loaded only when someone taps scan.
   async function scan(f: File) {
-    setScanning(true); setScanMsg("Reading the receipt… the first time this downloads the reader (about 10 MB).");
+    setScanning(true); setScanMsg("Reading the receipt… the first time this downloads the reader (about 5 MB).");
     try {
       const { recognize } = await import("tesseract.js");
       const { data } = await recognize(await shrinkImage(f), "eng");
-      const r = parseReceipt(data.text, digits(currency));
+      const r = parseReceipt(data.text, cashDigits(currency)); // receipts in rupiah or forint have no cents
       if (r.items.length === 0) { setScanMsg("Couldn't find any prices. Try a flatter, brighter photo, or type the items in."); return; }
       setRows(r.items.map((i) => ({ ...blank(), name: i.name, amount: i.amount })));
       setScanMsg(`Found ${r.items.length} items${r.tax ? ", tax" : ""}${r.tip ? " and a tip" : ""}. ${checkTotal(r) || "Check each one against the receipt before saving."} You can edit any line.`);
@@ -96,11 +97,21 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
   // service charge and GST as percentages: GST is charged on top of the service charge, as in Singapore
   const [sc, setSc] = useState(saved?.sc ? String(saved.sc) : "");
   const [gst, setGst] = useState(saved?.gst ? String(saved.gst) : "");
+  // older saves on this phone listed who was included (`who`) instead of who was left out
+  const skip = mem.skip ?? (mem.who && members.filter((m) => !mem.who!.includes(m.id)).map((m) => m.id));
   const [inc, setInc] = useState<Record<string, boolean>>(
-    Object.fromEntries(members.map((m) => [m.id, src ? src.expense_shares.some((s) => s.member_id === m.id) : (mem.who ? mem.who.includes(m.id) : true)])),
+    Object.fromEntries(members.map((m) => [m.id, src ? src.expense_shares.some((s) => s.member_id === m.id) : !skip?.includes(m.id)])),
   );
-  // exact amounts / percentages / shares typed per person (a fresh edit starts blank)
-  const [w, setW] = useState<Record<string, string>>({});
+  // exact amounts / percentages / shares typed per person; editing starts from what was saved
+  const [w, setW] = useState<Record<string, string>>(() => {
+    if (!src || src.items || src.split_mode === "equal") return {};
+    const got = members.flatMap((m) => src.expense_shares.filter((s) => s.member_id === m.id));
+    // a copy without someone who has left: don't quietly spread their part over the others, leave the boxes to be typed
+    if (got.length < src.expense_shares.length && src.split_mode !== "shares") return {};
+    const vals = splitToWeights(src.split_mode, got.map((s) => s.cents), src.amount_cents, digits(src.currency));
+    return Object.fromEntries(got.map((s, i) => [s.member_id, String(vals[i])]));
+  });
+  const [w0] = useState(w);
   const [category, setCategory] = useState(src?.category ?? "food");
   const [note, setNote] = useState(src?.note ?? "");
   const [repeat, setRepeat] = useState("");
@@ -109,16 +120,22 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
   const [err, setErrRaw] = useState("");
   const setErr = (m: string) => { setErrRaw(m); if (m) haptic(3); }; // three taps when something needs fixing
   const [busy, setBusy] = useState(false);
+  const [savedId, setSavedId] = useState<string | null>(null); // saved, but a photo or the repeat failed: trying again must change it, not add another
+  const rateTyped = useRef(false); // a rate typed by hand stays until the currency changes
+  const attempt = useRef({ key: "", ref: "" });
+  const pickCurrency = (c: string) => { rateTyped.current = false; setCurrency(c); };
 
   // the rate follows the date of the expense; editing an old expense keeps its saved rate until you change the date or currency
   useEffect(() => {
-    if (currency.length !== 3 || (editing && currency === editing.currency && spentOn === editing.spent_on)) return;
+    if (rateTyped.current || currency.length !== 3) return;
+    // back on the saved currency and date: back to the saved rate, not whatever the other currency left behind
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the rate follows the currency and date
+    if (editing && currency === editing.currency && spentOn === editing.spent_on) { setRate(String(editing.rate)); setRateNote(""); return; }
     let live = true;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the rate while the new one loads
     setRate(currency === tripCurrency ? "1" : "");
     setRateNote("Looking up today's rate…");
     fetchRateCached(currency, tripCurrency, spentOn).then((r) => {
-      if (!live) return;
+      if (!live || rateTyped.current) return;
       if (r) { setRate(String(r.rate)); setRateNote(r.cachedOn ? `No connection. Using the last rate this phone saw for ${currency} (from ${r.cachedOn}). Change it if you know a better one.` : ""); } else setRateNote(`Couldn't look up ${currency} to ${tripCurrency} (no connection, or an unknown currency). Type the rate you got.`);
     });
     return () => { live = false; };
@@ -170,43 +187,53 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
     if (itemised) { /* weights already set from item subtotals */ }
     else if (mode === "equal") weights = who.map(() => 1);
     else {
-      weights = who.map((m) => Number(w[m.id] || 0));
+      // exact amounts go in as minor units, so what was typed is exactly what each person owes
+      weights = who.map((m) => (mode === "exact" ? toMinor(w[m.id] ?? "", currency) ?? 0 : parseAmount(w[m.id] || "0")));
       if (weights.some((x) => !(x >= 0)) || weights.every((x) => x === 0)) return setErr("Fill in the split for each person.");
-      if (mode === "exact" && Math.abs(weights.reduce((a, b) => a + b, 0) - minor / 10 ** digits(currency)) > 0.005)
-        return setErr("The exact amounts must add up to the total.");
+      if (mode === "exact" && weights.reduce((a, b) => a + b, 0) !== minor) return setErr("The exact amounts must add up to the total.");
       if (mode === "percent" && Math.abs(weights.reduce((a, b) => a + b, 0) - 100) > 0.005)
         return setErr("Percentages must add up to 100.");
     }
     const cents = splitByWeights(totalTrip, weights);
-    const shares = Object.fromEntries(who.map((m, i) => [m.id, cents[i]]));
+    let shares = Object.fromEntries(who.map((m, i) => [m.id, cents[i]]));
+    // a split nobody touched is saved back to the cent (percentages only show two decimals)
+    if (e && !itemised && w === w0 && mode === e.split_mode && totalTrip === e.amount_trip_cents && who.length === e.expense_shares.length && e.expense_shares.every((s) => who.some((m) => m.id === s.member_id)))
+      shares = Object.fromEntries(e.expense_shares.map((s) => [s.member_id, s.cents]));
     let payers: Record<string, number> | null = null;
     let mainPayer = paidBy;
     if (several) {
-      const who2 = members.filter((m) => Number(pay[m.id]) > 0);
+      const who2 = members.filter((m) => toMinor(pay[m.id] ?? "", currency));
       if (who2.length === 0) return setErr("Enter how much each person paid.");
-      const typed = who2.map((m) => toMinor(pay[m.id], currency));
-      if (typed.some((x) => x === null) || typed.reduce((a, b) => a! + b!, 0) !== minor) return setErr(`What people paid must add up to ${fmt(minor, currency)}.`);
+      if (who2.length > 8) return setErr("At most 8 people can pay one expense.");
+      const typed = who2.map((m) => toMinor(pay[m.id], currency)!);
+      if (typed.reduce((a, b) => a + b, 0) !== minor) return setErr(`What people paid must add up to ${fmt(minor, currency)}.`);
       if (who2.length === 1) mainPayer = who2[0].id;
       else {
-        const parts = splitByWeights(totalTrip, typed as number[]);
+        const parts = splitByWeights(totalTrip, typed);
         payers = Object.fromEntries(who2.map((m, i) => [m.id, parts[i]]));
-        mainPayer = who2[typed.indexOf(Math.max(...(typed as number[])))].id;
+        mainPayer = who2[typed.indexOf(Math.max(...typed))].id;
       }
     }
     const sig = [tripId, minor, currency, description.toLowerCase(), mainPayer].join("|");
-    if (!dupAsk && !e && !duplicate && recentSig(sig)) { setDupAsk(true); return setErr("You added exactly this less than 2 minutes ago. Tap Add anyway if it's a second one."); }
-    noteSig(sig); saveHist([{ description, category }]);
+    if (!dupAsk && !e && !duplicate && !savedId && recentSig(sig)) { setDupAsk(true); return setErr("You added exactly this less than 2 minutes ago. Tap Add anyway if it's a second one."); }
+    saveHist([{ description, category }]);
     setBusy(true);
-    const ref = crypto.randomUUID(); // lets a retried save return the same expense instead of a duplicate
     const args = {
-      p_id: e?.id ?? null, p_trip: tripId, p_description: description, p_paid_by: mainPayer, p_amount_cents: minor,
+      p_id: savedId ?? e?.id ?? null, p_trip: tripId, p_description: description, p_paid_by: mainPayer, p_amount_cents: minor,
       p_currency: currency, p_rate: r, p_amount_trip_cents: totalTrip, p_mode: itemised ? "exact" : mode,
       p_date: spentOn, p_shares: shares,
       p_category: category, p_note: note, p_items: itemsJson, p_tags: tags, p_payers: payers,
     };
-    if (!e && files.length === 0 && !repeat) { // instant: show it as "waiting to sync" and let the trip page send it in the background
-      addToOutbox(localStorage, { ref, tripId, queuedAt: new Date().toISOString(), args });
-      saveDefaults(tripId, { paidBy, who: who.map((m) => m.id), mode: itemised ? undefined : mode });
+    // saving the same thing again (say only the reply got lost) reuses the ref, so the server returns the first expense instead of adding another
+    const key = JSON.stringify(args);
+    if (attempt.current.key !== key) attempt.current = { key, ref: crypto.randomUUID() };
+    const ref = attempt.current.ref;
+    // an itemised bill says nothing about who to tick next time
+    const remember = () => { noteSig(sig); saveDefaults(tripId, { paidBy, skip: itemised ? skip : members.filter((m) => !inc[m.id]).map((m) => m.id), mode: itemised ? undefined : mode }); };
+    const queue = () => addToOutbox(localStorage, { ref, tripId, queuedAt: new Date().toISOString(), args });
+    // instant: show it as "waiting to sync" and let the trip page send it in the background (a full phone saves it directly instead)
+    if (!e && !savedId && files.length === 0 && !repeat && queue()) {
+      remember();
       setBusy(false);
       return finish();
     }
@@ -214,14 +241,17 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
     try { res = await supabase.rpc("save_expense_v4", { ...args, p_ref: ref }); } catch (x) { res = { data: null, error: { message: (x as Error).message } }; }
     const { data: newId, error } = res;
     if (error && isNetworkError(error.message)) {
-      if (e && files.length) { setBusy(false); return setErr("You're offline. A new receipt photo needs a connection; save without it, or try again when you're back online."); }
+      // photos and repeating can't wait on the phone, so saving without them would quietly lose them
+      if (files.length || repeat || (e && keep.length !== oldPaths.length)) { setBusy(false); return setErr("You're offline, and changing photos or repeating needs a connection. Undo that change to save now, or try again when you're back online."); }
       // no signal: keep it on this phone and send it when the connection returns (an edit waits the same way, and the list already shows it)
-      addToOutbox(localStorage, { ref, tripId, queuedAt: new Date().toISOString(), args });
-      saveDefaults(tripId, { paidBy, who: who.map((m) => m.id), mode: itemised ? undefined : mode });
+      if (!queue()) { setBusy(false); return setErr("Couldn't save: there's no signal and this phone's storage is full. Free up some space, or try again with a signal."); }
+      remember();
       setBusy(false);
       return finish();
     }
     if (error) { setBusy(false); return setErr(error.message); }
+    setSavedId(newId);
+    noteSig(sig);
     try {
       const paths = [...keep]; // an edit keeps the old receipts you didn't remove
       for (const f of files) {
@@ -236,27 +266,27 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
       }
     } catch (x) {
       setBusy(false);
-      return setErr(`Expense saved, but the receipt didn't upload: ${(x as Error).message}`);
+      return setErr(`Expense saved, but the receipt didn't upload: ${plain((x as Error).message)}`);
     }
     if (repeat && !e) {
       const rec = await supabase.rpc("make_recurring", { p_expense: newId, p_frequency: repeat, p_ends: null });
-      if (rec.error) { setBusy(false); return setErr(`Expense saved, but repeating failed: ${rec.error.message}`); }
+      if (rec.error) { setBusy(false); return setErr(`Expense saved, but repeating failed: ${plain(rec.error.message)}`); }
     }
-    saveDefaults(tripId, { paidBy, who: who.map((m) => m.id), mode: itemised ? undefined : mode });
+    remember();
     setBusy(false);
     finish();
   }
 
   const input = "w-full rounded-xl border bg-input-bg p-3";
   const lbl = "block text-sm font-medium";
-  const pill = (on: boolean) => `min-h-[44px] rounded-full border px-4 py-2 text-sm font-medium ${on ? "border-primary bg-primary text-on-primary" : "bg-input-bg"}`;
+  const pill = (on: boolean) => `min-h-[44px] max-w-full [overflow-wrap:anywhere] rounded-full border px-4 py-2 text-sm font-medium ${on ? "border-primary bg-primary text-on-primary" : "bg-input-bg"}`;
   const [step, setStep] = useState(0);
   const catName = categoryLabel(category).split(" ").slice(1).join(" ");
   const pickCategory = (k: string) => {
     setCategory(k);
     if (!desc.trim() || autoDesc) { setDesc(categoryLabel(k).split(" ").slice(1).join(" ")); setAutoDesc(true); } // tapping Food fills in "Food"
   };
-  const zk = zerosKey(digits(currency), Number(rate) || 0);
+  const zk = zerosKey(cashDigits(currency), Number(rate) || 0);
   const itemised = mode === "itemised";
   // tags already used in this trip, most used first
   const knownTags = useMemo(() => {
@@ -268,7 +298,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
   // how much of the total (or of 100%) is still unassigned, not counting one person's own box when given
   const splitLeft = (skip?: string) => {
     const total = mode === "percent" ? 100 : (toMinor(amount, currency) ?? 0) / 10 ** digits(currency);
-    return total - members.filter((m) => inc[m.id] && m.id !== skip).reduce((a, m) => a + (Number(w[m.id]) || 0), 0);
+    return total - members.filter((m) => inc[m.id] && m.id !== skip).reduce((a, m) => a + (parseAmount(w[m.id] ?? "") || 0), 0);
   };
 
   // on-screen number pad: no phone keyboard covering the form while you type the amount
@@ -285,24 +315,39 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
 
   function next() {
     setErr("");
-    if (!itemised && !toMinor(amount, currency)) return setErr("Enter an amount above zero.");
-    if (!(Number(rate) > 0)) return setErr("Enter a valid exchange rate.");
+    const d = digits(currency);
+    if (step === 0) {
+      if (!itemised && !toMinor(amount, currency)) return setErr("Enter an amount above zero.");
+      // e.g. 12.50 typed, then switched to dong: don't quietly round it
+      if ((amount.split(".")[1]?.length ?? 0) > d) return setErr(d ? `${currency} only has ${d} decimal places. Check the amount.` : `${currency} has no decimals. Check the amount.`);
+      if (!(Number(rate) > 0)) return setErr("Enter a valid exchange rate.");
+    }
+    // the server's limits, checked here so a saved-for-later expense isn't rejected afterwards
+    if (step === 1 && !(spentOn >= dayIso(3650) && spentOn <= dayIso(-400))) return setErr("Pick a valid date.");
     setStep(step + 1);
   }
 
   return (
-    <form onSubmit={(ev) => { if (step < 2) { ev.preventDefault(); next(); } else submit(ev); }} className="space-y-4">
+    <form onSubmit={(ev) => { if (step < 2) { ev.preventDefault(); next(); } else submit(ev); }} className="space-y-4"
+      // "return" on the phone keyboard in a split or item box must not save the expense before it's finished
+      onKeyDown={(k) => { if (k.key === "Enter" && step === 2 && (k.target as HTMLElement).tagName === "INPUT") k.preventDefault(); }}>
       <ol className="flex gap-1" aria-label="Steps">
         {STEPS.map((s, i) => (
           <li key={s} aria-current={i === step ? "step" : undefined} className={`flex-1 rounded-full py-1 text-center text-xs font-medium ${i === step ? "bg-primary text-on-primary" : i < step ? "bg-muted-strong" : "bg-muted text-subtle"}`}>{i + 1}. {s}</li>
         ))}
       </ol>
 
+      {files.some((x) => x.name === "shared-receipt.jpg") && (
+        <p role="status" className="rounded-xl bg-notice p-2 text-sm text-notice-fg">A photo shared into the app is attached to this expense.{" "}
+          <button type="button" className="underline" onClick={() => setFiles(files.filter((x) => x.name !== "shared-receipt.jpg"))}>Remove it</button></p>
+      )}
+
       {step === 0 && (
         <div className="space-y-4">
           <div className="flex items-center gap-2">
-            {<input className="min-w-0 flex-1 rounded-xl border bg-input-bg p-3 text-3xl font-bold tabular-nums" inputMode="none" placeholder="0.00" aria-label="Amount" value={groupDigits(amount)} onChange={(x) => setAmount(cleanTyped(x.target.value))} />}
-            <CurrencyPicker label="Currency" value={currency} onChange={setCurrency} pinned={[localCurrency ?? "", tripCurrency].filter(Boolean)} />
+            {<input className="min-w-0 flex-1 rounded-xl border bg-input-bg p-3 text-3xl font-bold tabular-nums" inputMode="none" placeholder="0.00" aria-label="Amount" value={groupDigits(amount)} onChange={(x) => setAmount(cleanTyped(x.target.value))}
+              onPaste={(x) => { const n = parseAmount(x.clipboardData.getData("text")); if (n > 0) { x.preventDefault(); setAmount(String(n)); } }} />}
+            <CurrencyPicker label="Currency" value={currency} onChange={pickCurrency} pinned={[localCurrency ?? "", tripCurrency].filter(Boolean)} />
           </div>
           {!itemised && Number(rate) > 0 && (
             <div className="flex gap-2 overflow-x-auto" role="group" aria-label="Quick amounts">
@@ -315,17 +360,15 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
               })}
             </div>
           )}
-          {!itemised && (
-            <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Number pad">
-              {["1", "2", "3", "4", "5", "6", "7", "8", "9", digits(currency) ? "." : zk ?? "", "0", "⌫"].map((k, i) => k
-                ? <button type="button" key={k} aria-label={k === "⌫" ? "Delete last digit" : k === "." ? "Decimal point" : k.length > 1 ? `Add ${k}` : `Digit ${k}`} onClick={() => key(k)} className="min-h-[44px] rounded-xl bg-muted text-xl font-medium tabular-nums active:bg-muted-strong">{k}</button>
-                : <span key={i} />)}
-            </div>
-          )}
+          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Number pad">
+            {["1", "2", "3", "4", "5", "6", "7", "8", "9", cashDigits(currency) ? "." : zk ?? "", "0", "⌫"].map((k, i) => k
+              ? <button type="button" key={k} aria-label={k === "⌫" ? "Delete last digit" : k === "." ? "Decimal point" : k.length > 1 ? `Add ${k}` : `Digit ${k}`} onClick={() => key(k)} className="min-h-[44px] rounded-xl bg-muted text-xl font-medium tabular-nums active:bg-muted-strong">{k}</button>
+              : <span key={i} />)}
+          </div>
           {currency !== tripCurrency && (
             <div className="space-y-1 rounded-xl bg-muted p-3 text-sm">
               <label className="flex flex-wrap items-center gap-2">1 {currency} =
-                <input className="w-28 rounded-xl border bg-input-bg p-2" inputMode="decimal" aria-label="Exchange rate" value={rate} onChange={(x) => setRate(x.target.value)} /> {tripCurrency}
+                <input className="w-28 rounded-xl border bg-input-bg p-2" inputMode="decimal" aria-label="Exchange rate" value={rate} onChange={(x) => { rateTyped.current = true; setRate(x.target.value); }} /> {tripCurrency}
               </label>
               {Number(rate) > 0 && (itemised ? itemisedTotal : toMinor(amount, currency)) ? <p className="font-semibold tabular-nums">≈ {fmt(convertMinor((itemised ? itemisedTotal : toMinor(amount, currency))!, currency, tripCurrency, Number(rate)), tripCurrency)}</p> : null}
               {rateNote
@@ -334,7 +377,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
             </div>
           )}
           <label className={lbl}>What for?
-            <input className={`${input} mt-1`} placeholder="e.g. Dinner (optional)" enterKeyHint="done" autoComplete="off" value={desc}
+            <input className={`${input} mt-1`} placeholder="e.g. Dinner (optional)" enterKeyHint="done" autoComplete="off" maxLength={120} value={desc}
               onChange={(x) => { setDesc(x.target.value); setAutoDesc(false); }} onKeyDown={(k) => { if (k.key === "Enter") { k.preventDefault(); (k.target as HTMLElement).blur(); } }} />
           </label>
           <div className="-mt-2 flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Suggestions">
@@ -367,9 +410,9 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
               <div className="mt-2 space-y-2">
                 <ul className="divide-y rounded-xl border">
                   {members.map((m) => (
-                    <li key={m.id} className="flex min-h-[48px] items-center gap-3 px-3">
-                      <label htmlFor={`pay-${m.id}`} className="flex-1 py-2">{m.id === meId ? `${m.name} (you)` : m.name}</label>
-                      <input id={`pay-${m.id}`} className="w-28 rounded-xl border bg-input-bg p-2" inputMode="decimal" placeholder={currency} aria-label={`${m.name} paid`} value={pay[m.id] ?? ""} onChange={(x) => setPay({ ...pay, [m.id]: x.target.value })} />
+                    <li key={m.id} className="flex min-h-[48px] flex-wrap items-center gap-x-3 px-3 py-1">
+                      <label htmlFor={`pay-${m.id}`} className="min-w-0 flex-auto py-2 [overflow-wrap:anywhere]">{m.id === meId ? `${m.name} (you)` : m.name}</label>
+                      <input id={`pay-${m.id}`} className="ml-auto w-28 rounded-xl border bg-input-bg p-2" inputMode="decimal" placeholder={currency} aria-label={`${m.name} paid`} value={pay[m.id] ?? ""} onChange={(x) => setPay({ ...pay, [m.id]: x.target.value })} />
                     </li>
                   ))}
                 </ul>
@@ -439,7 +482,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
           )}
           {!itemised && (
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <button type="button" className={pill(members.every((m) => inc[m.id]))} onClick={() => setInc(Object.fromEntries(members.map((m) => [m.id, true])))}>Select all</button>
+              <button type="button" className={pill(members.every((m) => inc[m.id]))} onClick={() => setInc(Object.fromEntries(members.map((m) => [m.id, !m.removed_at || inc[m.id]])))}>Select all</button>
               <button type="button" className={pill(members.every((m) => !inc[m.id]))} onClick={() => setInc(Object.fromEntries(members.map((m) => [m.id, false])))}>Select none</button>
               {members.length > 2 && (
                 <>
@@ -462,18 +505,21 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
           {!itemised && (
             <ul className="divide-y rounded-xl border">
               {members.map((m) => (
-                <li key={m.id} className="flex min-h-[48px] items-center gap-3 px-3">
-                  <input id={`inc-${m.id}`} type="checkbox" className="size-5" checked={inc[m.id]} onChange={(x) => setInc({ ...inc, [m.id]: x.target.checked })} />
-                  <label htmlFor={`inc-${m.id}`} className="flex-1 py-2">{m.name}</label>
+                // the boxes drop under a long name rather than run off the screen
+                <li key={m.id} className="flex min-h-[48px] flex-wrap items-center gap-x-3 px-3">
+                  <span className="flex min-w-0 flex-auto items-center gap-3">
+                    <input id={`inc-${m.id}`} type="checkbox" className="size-5 shrink-0" checked={inc[m.id]} onChange={(x) => setInc({ ...inc, [m.id]: x.target.checked })} />
+                    <label htmlFor={`inc-${m.id}`} className="min-w-0 flex-1 py-2 [overflow-wrap:anywhere]">{m.name}</label>
+                  </span>
                   {mode !== "equal" && inc[m.id] && (
-                    <>
+                    <span className="ml-auto flex items-center gap-3 py-1">
                       {(mode === "exact" || mode === "percent") && splitLeft(m.id) > 0.004 && (
                         <button type="button" className="text-xs underline" aria-label={`Put the rest on ${m.name}`}
-                          onClick={() => setW({ ...w, [m.id]: String(Math.round(splitLeft(m.id) * 100) / 100) })}>Rest</button>
+                          onClick={() => setW({ ...w, [m.id]: String(Number(splitLeft(m.id).toFixed(mode === "percent" ? 2 : digits(currency)))) })}>Rest</button>
                       )}
                       <input className="w-24 rounded-xl border bg-input-bg p-2" inputMode="decimal" aria-label={`${m.name} ${mode === "percent" ? "percent" : mode === "shares" ? "shares" : "amount"}`} placeholder={mode === "percent" ? "%" : mode === "shares" ? "shares" : currency}
                         value={w[m.id] ?? ""} onChange={(x) => setW({ ...w, [m.id]: x.target.value })} />
-                    </>
+                    </span>
                   )}
                 </li>
               ))}

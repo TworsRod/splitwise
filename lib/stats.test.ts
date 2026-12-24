@@ -24,7 +24,8 @@ test("days so far: runs to today while the trip is on, to the end date when it i
   assert.equal(daysSoFar(["2027-01-02"], "2027-01-01", "2027-01-10", "2027-03-01"), 10);
   assert.equal(daysSoFar(["2027-01-02", "2027-01-04"], null, null, "2027-06-01"), 3);
   assert.equal(daysSoFar(["2027-01-02", "2027-01-04"], null, null, "2027-01-05"), 4);
-  assert.equal(daysSoFar(["2027-01-04"], "2027-01-08", "2027-01-10", "2027-01-05"), 2); // an expense before the start date pulls the start back
+  assert.equal(daysSoFar(["2027-01-04"], "2027-01-08", "2027-01-10", "2027-01-05"), 2); // before the trip starts, bookings count from the first one
+  assert.equal(daysSoFar(["2026-11-01"], "2027-01-01", null, "2027-01-03"), 3); // once it has started, early bookings don't stretch it
 });
 test("days left counts today and is 0 without an end date", () => {
   assert.equal(daysLeft("2027-01-10", "2027-01-05"), 6);

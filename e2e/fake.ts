@@ -3,7 +3,8 @@
 import type { BrowserContext } from "@playwright/test";
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-export type Fake = { tables: Record<string, Row[]>; rpcCalls: string[]; offline?: boolean; delay?: number }; // offline: every request fails, as with no signal
+// offline: every request fails, as with no signal. lose: the server does that one call's work but its reply never arrives
+export type Fake = { tables: Record<string, Row[]>; rpcCalls: string[]; offline?: boolean; delay?: number; lose?: string };
 
 let n = 0;
 const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
@@ -27,7 +28,8 @@ export async function installFake(ctx: BrowserContext, fake: Fake, user: { id: s
     if (fake.offline) return route.abort("internetdisconnected");
     if (fake.delay) await new Promise((r) => setTimeout(r, fake.delay)); // a slow connection
     const url = new URL(req.url());
-    const json = (b: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", headers: cors, body: JSON.stringify(b) });
+    let lost = false;
+    const json = (b: unknown, status = 200) => lost ? route.abort("connectionreset") : route.fulfill({ status, contentType: "application/json", headers: cors, body: JSON.stringify(b) });
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
 
     if (url.pathname.startsWith("/auth/v1/otp")) return json({});
@@ -44,6 +46,7 @@ export async function installFake(ctx: BrowserContext, fake: Fake, user: { id: s
       const fn = url.pathname.split("/").pop()!;
       const a = (req.postDataJSON() ?? {}) as Row;
       fake.rpcCalls.push(fn);
+      if (fake.lose === fn) { lost = true; fake.lose = undefined; }
       if (userRow.is_anonymous && !["trip_preview", "forget_me"].includes(fn))
         return json({ message: "Sign in with your email to do this", code: "P0001" }, 400);
       switch (fn) {
@@ -94,10 +97,14 @@ export async function installFake(ctx: BrowserContext, fake: Fake, user: { id: s
         case "set_trip_look": Object.assign(T.trips.find((t) => t.id === a.p_trip)!, { start_on: a.p_start, end_on: a.p_end, emoji: a.p_emoji, hue: a.p_hue }); return json(null);
         case "set_custom_categories": T.trips.find((t) => t.id === a.p_trip)!.custom_categories = a.p_list; return json(null);
         case "my_trip_balances": return json([]);
-        case "record_settlement":
+        case "record_settlement": {
+          // like the real server, refuse arguments the function doesn't have
+          const extra = Object.keys(a).filter((k) => !["p_trip", "p_from", "p_to", "p_cents", "p_ref"].includes(k));
+          if (extra.length) return json({ message: `Could not find the function public.record_settlement(${extra})`, code: "PGRST202" }, 404);
           if (a.p_ref && T.settlements.some((s) => s.client_ref === a.p_ref)) return json(null);
           T.settlements.push({ id: id(), trip_id: a.p_trip, from_member: a.p_from, to_member: a.p_to, cents: a.p_cents, client_ref: a.p_ref, created_at: new Date().toISOString(), undone_at: null });
           return json(null);
+        }
         default: return json(null);
       }
     }
@@ -107,7 +114,9 @@ export async function installFake(ctx: BrowserContext, fake: Fake, user: { id: s
       let rows = T[table] ?? [];
       for (const [k, v] of url.searchParams) if (v.startsWith("eq.")) rows = rows.filter((r) => String(r[k]) === v.slice(3));
       if (req.headers()["accept"]?.includes("vnd.pgrst.object")) return rows[0] ? json(rows[0]) : json({ message: "no rows", code: "PGRST116" }, 406);
-      return json(rows);
+      // like the real server: never more than 1,000 rows at once, with the full count in Content-Range
+      const offset = Number(url.searchParams.get("offset") ?? 0), page = rows.slice(offset, offset + Math.min(Number(url.searchParams.get("limit") ?? 1000), 1000));
+      return route.fulfill({ contentType: "application/json", headers: { ...cors, "access-control-expose-headers": "content-range", "content-range": `${page.length ? `${offset}-${offset + page.length - 1}` : "*"}/${rows.length}` }, body: JSON.stringify(page) });
     }
     return json({});
   });

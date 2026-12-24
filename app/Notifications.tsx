@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
+import { plain } from "@/lib/outbox";
 
 const b64 = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 
@@ -36,11 +37,11 @@ export default function Notifications() {
       const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(publicKey) });
       const j = sub.toJSON();
       const { error } = await supabase.rpc("save_push_sub", { p_endpoint: j.endpoint, p_p256dh: j.keys?.p256dh, p_auth: j.keys?.auth });
-      if (error) throw error;
+      if (error) { await sub.unsubscribe(); throw error; } // or the button would claim they're on while the database knows nothing
       setEndpoint(j.endpoint!);
       setPrefs({ expenses: true, payments: true });
       setState("on");
-    } catch (e) { setMsg(`Couldn't turn on notifications: ${(e as Error).message}`); }
+    } catch (e) { setMsg(`Couldn't turn on notifications: ${plain((e as Error).message)}`); }
   }
   async function turnOff() {
     const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
@@ -51,7 +52,7 @@ export default function Notifications() {
     const before = prefs;
     setPrefs(next);
     const { error } = await supabase.rpc("set_push_prefs", { p_endpoint: endpoint, p_expenses: next.expenses, p_payments: next.payments });
-    if (error) { setPrefs(before); setMsg(`Couldn't save that: ${error.message}`); } else setMsg("");
+    if (error) { setPrefs(before); setMsg(`Couldn't save that: ${plain(error.message)}`); } else setMsg("");
   }
 
   return (

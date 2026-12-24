@@ -1,6 +1,8 @@
 "use client";
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { allRows } from "@/lib/rows";
+import { plain } from "@/lib/outbox";
 import { backupJson, expensesCsv, type Everything } from "@/lib/backup";
 import { planRestore, remapArgs, tripsIn, type Backup as File_, type Plan } from "@/lib/restore";
 import { useRouter } from "next/navigation";
@@ -19,13 +21,15 @@ export default function Backup() {
   async function run() {
     setBusy(true); setMsg("");
     try {
+      // the database sends at most 1,000 rows at a time, so every table is read in pages
+      const every = (table: string, cols = "*") => allRows((a, b) => supabase.from(table).select(cols, { count: "exact" }).order("created_at").order("id").range(a, b).overrideTypes<Record<string, unknown>[], { merge: false }>());
       const [t, m, e, s, c, r] = await Promise.all([
-        supabase.from("trips").select("*"),
-        supabase.from("members").select("id,trip_id,name,is_placeholder,created_at,removed_at"),
-        supabase.from("expenses").select("*,expense_shares(member_id,cents),expense_payers(member_id,cents)"),
-        supabase.from("settlements").select("*"),
-        supabase.from("expense_comments").select("*"),
-        supabase.from("recurring_expenses").select("*"),
+        every("trips"),
+        every("members", "id,trip_id,name,is_placeholder,created_at,removed_at"),
+        every("expenses", "*,expense_shares(member_id,cents),expense_payers(member_id,cents)"),
+        every("settlements"),
+        every("expense_comments"),
+        every("recurring_expenses"),
       ]);
       const failed = [t, m, e, s, c, r].find((x) => x.error);
       if (failed?.error) throw new Error(failed.error.message);
@@ -34,7 +38,7 @@ export default function Backup() {
       save(`trip-expenses-backup-${day}.json`, backupJson(all), "application/json");
       save(`trip-expenses-${day}.csv`, expensesCsv(all), "text/csv;charset=utf-8");
       setMsg(`Saved ${all.trips.length} trip${all.trips.length === 1 ? "" : "s"} and ${all.expenses.filter((x) => !x.deleted_at).length} expenses. Open the files and use Share to put them in Google Drive.`);
-    } catch (x) { setMsg(`Couldn't make the backup: ${(x as Error).message}`); }
+    } catch (x) { setMsg(`Couldn't make the backup: ${plain((x as Error).message)}`); }
     setBusy(false);
   }
   return (
@@ -66,7 +70,15 @@ function Restore() {
       if (error) throw error;
       const t = await supabase.from("trips").select("id").eq("invite_code", code).single();
       const newTrip = t.data!.id as string;
-      if (plan.local) await supabase.rpc("set_local_currency", { p_trip: newTrip, p_currency: plan.local });
+      let failed = 0, firstErr = "";
+      const attempt = async (p: PromiseLike<{ error: { message: string } | null }>) => {
+        const r = await p;
+        if (r.error) { failed++; firstErr ||= r.error.message; }
+      };
+      if (plan.local) await attempt(supabase.rpc("set_local_currency", { p_trip: newTrip, p_currency: plan.local }));
+      if (plan.budget) await attempt(supabase.rpc("set_budget", { p_trip: newTrip, p_cents: plan.budget }));
+      if (plan.start || plan.end || plan.emoji || plan.hue !== null) await attempt(supabase.rpc("set_trip_look", { p_trip: newTrip, p_start: plan.start, p_end: plan.end, p_emoji: plan.emoji, p_hue: plan.hue }));
+      if (plan.categories.length) await attempt(supabase.rpc("set_custom_categories", { p_trip: newTrip, p_list: plan.categories })); // before the expenses that use them
       const ids: Record<string, string> = {};
       const mine = await supabase.from("members").select("id").eq("trip_id", newTrip).limit(1).single();
       ids[me.id] = mine.data!.id as string;
@@ -75,19 +87,14 @@ function Restore() {
         if (r.error) throw r.error;
         ids[p.id] = r.data as string;
       }
-      let failed = 0, firstErr = "";
       for (const [i, a] of plan.expenses.entries()) {
         setMsg(`Restoring expense ${i + 1} of ${plan.expenses.length}…`);
-        const r = await supabase.rpc("save_expense_v4", { ...remapArgs(a, ids), p_trip: newTrip, p_id: null, p_ref: crypto.randomUUID() });
-        if (r.error) { failed++; firstErr ||= r.error.message; }
+        await attempt(supabase.rpc("save_expense_v4", { ...remapArgs(a, ids), p_trip: newTrip, p_id: null, p_ref: crypto.randomUUID() }));
       }
-      for (const s of plan.settlements) {
-        const r = await supabase.rpc("record_settlement", { p_trip: newTrip, p_from: ids[s.from], p_to: ids[s.to], p_cents: s.cents, p_ref: crypto.randomUUID() });
-        if (r.error) { failed++; firstErr ||= r.error.message; }
-      }
-      if (failed) { setMsg(`Restored with ${failed} problem${failed === 1 ? "" : "s"}: ${firstErr}. The new trip is under Trips; the missing items can be added by hand.`); setBusy(false); return; }
+      for (const s of plan.settlements) await attempt(supabase.rpc("record_settlement", { p_trip: newTrip, p_from: ids[s.from], p_to: ids[s.to], p_cents: s.cents, p_ref: crypto.randomUUID() }));
+      if (failed) { setMsg(`Restored with ${failed} problem${failed === 1 ? "" : "s"}: ${plain(firstErr).replace(/\.$/, "")}. The new trip is under Trips. Its balances won't be right until the missing items are added by hand.`); setBusy(false); return; }
       router.push(`/trip/${newTrip}`);
-    } catch (x) { setMsg(`Couldn't restore: ${(x as Error).message}`); setBusy(false); }
+    } catch (x) { setMsg(`Couldn't restore: ${plain((x as Error).message)}`); setBusy(false); }
   }
 
   return (
@@ -117,7 +124,7 @@ function Restore() {
           </label>
         )}
         {plan && meId && <button disabled={busy} onClick={go} className="min-h-[44px] rounded-xl bg-primary px-3 font-semibold text-on-primary disabled:opacity-50">Restore as a new trip</button>}
-        {plan && <p className="text-subtle">This makes a new trip with {plan.expenses.length} expenses and {plan.settlements.length} payments. Friends join it with the new invite link and pick their name. Comments and edit history aren&apos;t restored.</p>}
+        {plan && <p className="text-subtle">This makes a new trip with {plan.expenses.length} expenses and {plan.settlements.length} payments. Friends join it with the new invite link and pick their name. Payment dates, comments, edit history, receipt photos, repeating expenses and PayNow numbers aren&apos;t restored.</p>}
         {msg && <p role="status" className="text-subtle">{msg}</p>}
       </div>
     </details>

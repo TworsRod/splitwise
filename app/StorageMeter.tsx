@@ -16,7 +16,7 @@ export default function StorageMeter() {
     <div className="space-y-1 rounded-xl border p-3 text-sm">
       <div className="flex justify-between"><span className="font-semibold">Receipt photo storage</span><span className={`tabular-nums ${warn ? "text-negative" : ""}`}>{size(bytes)} of 1 GB</span></div>
       <div className="h-2 rounded-xl bg-muted-strong" role="img" aria-label={`${Math.round(pct)}% of the free storage used`}><div className={`h-2 rounded-xl ${warn ? "bg-negative" : "bg-primary"}`} style={{ width: `${pct}%` }} /></div>
-      {warn && <p className="text-negative">Nearly full. Delete old receipt photos or whole trips you don&apos;t need, because the free plan stops accepting new photos at 1 GB.</p>}
+      {warn && <p className="text-negative">Nearly full: the free plan stops taking new photos at 1 GB. Delete expenses whose photos you don&apos;t need; 90 days later, &quot;Delete unused photos&quot; under that trip&apos;s Receipt photos frees the space.</p>}
     </div>
   );
 }

@@ -5,8 +5,9 @@ const Qr = dynamic(() => import("../../Qr"), { loading: () => <div className="sk
 const CurrencyPicker = dynamic(() => import("../../CurrencyPicker"), { loading: () => <div className="skeleton h-12" aria-hidden /> });
 import Money from "../../Money";
 import { supabase } from "@/lib/supabase";
-import { addToOutbox, isNetworkError, removeFromOutbox } from "@/lib/outbox";
-import { digits, fetchRate, fmt, roundTo, roundUnit, toMinor } from "@/lib/format";
+import { rememberMine } from "@/lib/activity";
+import { addToOutbox, isNetworkError, plain, removeFromOutbox } from "@/lib/outbox";
+import { digits, fetchRate, fmt, roundPlan, roundUnit, toMinor } from "@/lib/format";
 import { normaliseMobile, paynowPayload } from "@/lib/paynow";
 import type { Settlement } from "@/lib/money";
 import type { Member, SettlementRow } from "@/lib/types";
@@ -15,7 +16,7 @@ import type { Member, SettlementRow } from "@/lib/types";
 // fewest possible payments clear it. It recalculates whenever anything changes, for everyone.
 export default function SettleUp({ direct, onDirect, plan: planIn, settlements, members, meId, cur, tripId, onChange }: {
   direct: boolean; onDirect: (v: boolean) => void; plan: Settlement[]; settlements: SettlementRow[]; members: Member[]; meId: string; cur: string;
-  tripId: string; onChange: () => void;
+  tripId: string; onChange: () => unknown;
 }) {
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? "?";
   const [err, setErr] = useState("");
@@ -27,9 +28,11 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
   useEffect(() => { try { setRound(localStorage.getItem("roundPay") === "1"); } catch { /* optional */ } }, []);
   const unit = roundUnit(cur);
   const full = planIn;
-  const plan = round ? full.map((p) => ({ ...p, cents: roundTo(p.cents, unit) })).filter((p) => p.cents > 0) : full;
+  const plan = round ? roundPlan(full, unit) : full;
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- never show the last currency's rate under this one's name
+    setAltRate(null);
     if (alt.length !== 3 || alt === cur) return;
     let live = true;
     fetchRate(cur, alt).then((r) => live && setAltRate(r));
@@ -43,18 +46,21 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
 
   async function run(p: PromiseLike<{ error: { message: string } | null }>) {
     const { error } = await p;
-    if (error) setErr(error.message); else { setErr(""); onChange(); }
+    if (error) setErr(plain(error.message)); else { setErr(""); onChange(); }
   }
 
   // Mark paid works without a signal: the payment waits on this phone, counts straight away, and is sent when you're back online.
+  // resolves once the list has reloaded, so the button can't be tapped twice for the same debt on a slow connection
   async function pay(from: string, to: string, cents: number) {
     const ref = crypto.randomUUID();
+    rememberMine(localStorage, tripId, ref);
     let res: { error: { message: string } | null };
     try { res = await supabase.rpc("record_settlement", { p_trip: tripId, p_from: from, p_to: to, p_cents: cents, p_ref: ref }); } catch (x) { res = { error: { message: (x as Error).message } }; }
     if (res.error && isNetworkError(res.error.message)) {
-      addToOutbox(localStorage, { ref, tripId, queuedAt: new Date().toISOString(), op: "settle", args: { p_trip: tripId, p_from: from, p_to: to, p_cents: cents, p_description: `${name(from)} paid ${name(to)}` } });
-      setErr(""); onChange();
-    } else if (res.error) setErr(res.error.message); else { setErr(""); onChange(); }
+      if (!addToOutbox(localStorage, { ref, tripId, queuedAt: new Date().toISOString(), op: "settle", args: { p_trip: tripId, p_from: from, p_to: to, p_cents: cents, p_description: `${name(from)} paid ${name(to)}` } }))
+        return setErr("Couldn't save: there's no signal and this phone's storage is full.");
+      setErr(""); await onChange();
+    } else if (res.error) setErr(res.error.message); else { setErr(""); await onChange(); }
   }
   if (full.length === 0 && settlements.length === 0) return null;
   const mine = plan.filter((p) => p.from === meId || p.to === meId);
@@ -64,7 +70,7 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
       <div>
         <h2 className="text-xl font-bold">Settle up</h2>
         {plan.length === 0 ? (
-          <p className="text-sm text-positive">Everyone&apos;s square.</p>
+          <p className="text-sm text-positive">{full.length ? "Only small leftovers are left (untick rounding to see them)." : <>Everyone&apos;s square.</>}</p>
         ) : (
           <p className="text-sm text-subtle">
             {direct
@@ -95,9 +101,9 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
         <ul className="space-y-1">
           {mine.map((p, i) => (
             <li key={i} className="rounded-xl bg-muted p-3 text-base font-semibold">
-              <div className="flex items-baseline justify-between gap-2">
-                <span>{p.from === meId ? `You pay ${name(p.to)}` : `${name(p.from)} pays you`}</span>
-                <span><Money cents={p.cents} cur={cur} />{approx(p.cents)}</span>
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="min-w-0 [overflow-wrap:anywhere]">{p.from === meId ? `You pay ${name(p.to)}` : `${name(p.from)} pays you`}</span>
+                <span className="ml-auto"><Money cents={p.cents} cur={cur} />{approx(p.cents)}</span>
               </div>
               {p.from === meId && mobileOf(p.to) && (
                 <div className="mt-2 font-normal">
@@ -105,7 +111,7 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
                   {qrFor === i && (
                     <div className="mt-2 space-y-1">
                       <Qr text={paynowPayload(mobileOf(p.to)!, p.cents, "Trip")} label={`PayNow QR to pay ${name(p.to)} ${fmt(p.cents, cur)}`} />
-                      <p className="text-sm text-subtle">Open your banking app, choose scan or PayNow, and scan this. Then tap Mark paid below.</p>
+                      <p className="text-sm text-subtle">Scan this with your banking app. Only one phone? Screenshot it, then choose the picture in your app&apos;s QR scanner. Tap Mark paid below once it&apos;s sent.</p>
                     </div>
                   )}
                 </div>
@@ -119,9 +125,9 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
         <details open={mine.length === 0} className="text-sm">
           <summary className="cursor-pointer">All payments ({plan.length})</summary>
           <ul className="mt-2 space-y-1">
-            {plan.map((p, i) => (
-              <li key={i} className="flex items-center justify-between gap-2">
-                <span>{name(p.from)} → {name(p.to)} <b>{fmt(p.cents, cur)}</b>{approx(p.cents)}</span>
+            {plan.map((p) => (
+              <li key={`${p.from}>${p.to}`} className="flex items-center justify-between gap-2">
+                <span className="min-w-0 [overflow-wrap:anywhere]">{name(p.from)} → {name(p.to)} <b>{fmt(p.cents, cur)}</b>{approx(p.cents)}</span>
                 {canAct(p.from, p.to) && <MarkPaid p={p} cur={cur} onPay={(cents) => pay(p.from, p.to, cents)} />}
               </li>
             ))}
@@ -142,7 +148,7 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
           <ul className="space-y-1">
             {settlements.map((s) => s.id.startsWith("pending:") ? (
               <li key={s.id} className="flex items-center justify-between gap-2">
-                <span>{name(s.from_member)} paid {name(s.to_member)} {fmt(s.cents, cur)} <span className="text-subtle">· waiting to sync</span></span>
+                <span className="min-w-0 [overflow-wrap:anywhere]">{name(s.from_member)} paid {name(s.to_member)} {fmt(s.cents, cur)} <span className="text-subtle">· waiting to sync</span></span>
                 <button className="underline" onClick={() => { removeFromOutbox(localStorage, tripId, s.id.slice("pending:".length)); onChange(); }}>Discard</button>
               </li>
             ) : (
@@ -157,15 +163,21 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
   );
 }
 
-function MarkPaid({ p, cur, onPay }: { p: Settlement; cur: string; onPay: (cents: number) => void }) {
+function MarkPaid({ p, cur, onPay }: { p: Settlement; cur: string; onPay: (cents: number) => Promise<void> }) {
   const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [amt, setAmt] = useState(String(p.cents / 10 ** digits(cur)));
-  if (!open) return <button className="shrink-0 rounded-xl border px-3 py-1.5" onClick={() => setOpen(true)}>Mark paid</button>;
+  // fill the amount in when the box opens, not when the row first appears, so it is always this payment's current amount
+  if (saving) return <span role="status" className="shrink-0 px-3 py-1.5 text-subtle">Saving…</span>;
+  if (!open) return <button className="shrink-0 rounded-xl border px-3 py-1.5" onClick={() => { setAmt(String(p.cents / 10 ** digits(cur))); setOpen(true); }}>Mark paid</button>;
   return (
-    <form className="flex shrink-0 items-center gap-1" onSubmit={(e) => {
+    <form className="flex shrink-0 items-center gap-1" onSubmit={async (e) => {
       e.preventDefault();
       const c = toMinor(amt, cur);
-      if (c) { onPay(c); setOpen(false); }
+      if (!c) return;
+      setOpen(false); setSaving(true);
+      await onPay(c);
+      setSaving(false);
     }}>
       <input className="w-20 rounded-xl border p-1" inputMode="decimal" aria-label="Amount paid" value={amt} onChange={(e) => setAmt(e.target.value)} />
       <button data-haptic="strong" className="rounded-xl bg-primary px-2 py-1 text-on-primary">OK</button>
@@ -182,8 +194,8 @@ function PaymentRow({ s, cur, text, canEdit, onSave, onUndo }: {
   if (edit) {
     return (
       <li className="flex items-center justify-between gap-2">
-        <span>{text}</span>
-        <form className="flex items-center gap-1" onSubmit={(e) => {
+        <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
+        <form className="flex shrink-0 items-center gap-1" onSubmit={(e) => {
           e.preventDefault();
           const c = toMinor(amt, cur);
           if (c) { onSave(c); setEdit(false); }
@@ -196,10 +208,10 @@ function PaymentRow({ s, cur, text, canEdit, onSave, onUndo }: {
   }
   return (
     <li className="flex items-center justify-between gap-2">
-      <span>{text} {fmt(s.cents, cur)}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{text} {fmt(s.cents, cur)}</span>
       {canEdit && (
         <span className="flex gap-2">
-          <button className="underline" onClick={() => setEdit(true)}>Edit</button>
+          <button className="underline" onClick={() => { setAmt(String(s.cents / 10 ** digits(cur))); setEdit(true); }}>Edit</button>
           <button className="underline" onClick={onUndo}>Undo</button>
         </span>
       )}

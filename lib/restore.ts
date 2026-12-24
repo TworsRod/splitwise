@@ -5,6 +5,7 @@ export type Backup = { trips?: Row[]; members?: Row[]; expenses?: Row[]; settlem
 
 export type Plan = {
   name: string; currency: string; local: string | null;
+  budget: number | null; start: string | null; end: string | null; emoji: string | null; hue: number | null; categories: unknown[];
   people: { id: string; name: string }[];
   expenses: Record<string, unknown>[]; // arguments for save_expense_v4, still using the old member ids
   settlements: { from: string; to: string; cents: number }[];
@@ -31,7 +32,11 @@ export function planRestore(b: Backup, tripId: string): Plan | null {
   });
   for (const s of settlements) { used.add(s.from); used.add(s.to); }
   const people = (b.members ?? []).filter((m) => m.trip_id === tripId && (!m.removed_at || used.has(m.id))).map((m) => ({ id: m.id as string, name: m.name as string }));
-  return { name: t.name, currency: t.currency, local: t.local_currency ?? null, people, expenses, settlements };
+  return {
+    name: t.name, currency: t.currency, local: t.local_currency ?? null, budget: t.budget_cents ? Number(t.budget_cents) : null,
+    start: t.start_on ?? null, end: t.end_on ?? null, emoji: t.emoji ?? null, hue: t.hue ?? null,
+    categories: Array.isArray(t.custom_categories) ? t.custom_categories : [], people, expenses, settlements,
+  };
 }
 
 /** Swaps old member ids for the new ones in one expense's arguments (paid by, shares, payers and who had each item). */

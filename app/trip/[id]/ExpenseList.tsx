@@ -4,13 +4,14 @@ import Money from "../../Money";
 import { useConfirm } from "../../Confirm";
 import Hint from "../../Hint";
 import { changes } from "@/lib/changes";
+import { rememberMine } from "@/lib/activity";
 import { Fragment, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { haptic } from "@/lib/haptics";
 import { allCategories } from "@/lib/categories";
 import { fmt } from "@/lib/format";
 import { activeCount, filterExpenses, noFilters, type Filters } from "@/lib/filter";
-import { addToOutbox, isNetworkError, removeFromOutbox } from "@/lib/outbox";
+import { addToOutbox, isNetworkError, plain, removeFromOutbox } from "@/lib/outbox";
 import { dayBlock, dayLabel, groupByDay, myPosition, paidLabel } from "@/lib/expenseView";
 import { tripDay } from "@/lib/tripLook";
 import type { CommentRow, ExpenseRow, Member } from "@/lib/types";
@@ -25,6 +26,7 @@ export default function ExpenseList({ expenses, allRows, readOnly, members, comm
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setF((x) => ({ ...x, [k]: v }));
   const [limit, setLimit] = useState(30);
   const [undo, setUndo] = useState<{ row: ExpenseRow; queued?: string } | null>(null);
+  const [problem, setProblem] = useState(""); // a delete or undo that didn't happen
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [ask, askUi] = useConfirm();
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? "?";
@@ -61,8 +63,8 @@ export default function ExpenseList({ expenses, allRows, readOnly, members, comm
             </div>
             <div className="space-y-3">
               <div className="flex gap-2">
-                <label className="flex-1">From<input type="date" className="mt-1 w-full rounded-xl border bg-input-bg p-2" value={f.from} onChange={(e) => set("from", e.target.value)} /></label>
-                <label className="flex-1">To<input type="date" className="mt-1 w-full rounded-xl border bg-input-bg p-2" value={f.to} onChange={(e) => set("to", e.target.value)} /></label>
+                <label className="min-w-0 flex-1">From<input type="date" className="mt-1 w-full rounded-xl border bg-input-bg p-2" value={f.from} onChange={(e) => set("from", e.target.value)} /></label>
+                <label className="min-w-0 flex-1">To<input type="date" className="mt-1 w-full rounded-xl border bg-input-bg p-2" value={f.to} onChange={(e) => set("to", e.target.value)} /></label>
               </div>
               <div className="flex gap-2">
                 <label className="flex-1">Smallest ({cur})<input inputMode="decimal" className="mt-1 w-full rounded-xl border bg-input-bg p-2" value={f.min} onChange={(e) => set("min", e.target.value)} /></label>
@@ -114,8 +116,8 @@ export default function ExpenseList({ expenses, allRows, readOnly, members, comm
         ) : (
           <ExpenseCard key={x.id} withDate={withDate} readOnly={readOnly} x={x} cur={cur} versions={allRows.filter((r) => (r.root_id ?? r.id) === (x.root_id ?? x.id))} tripId={tripId} meId={meId} members={members}
             comments={comments.filter((c) => c.root_id === (x.root_id ?? x.id) && !c.removed_at)}
-            paidBy={paidLabel(x, name)} startOn={startOn} onEdit={() => onEdit(x)} onDuplicate={() => onDuplicate(x)} onChange={onChange}
-            onDeleted={(queued) => { setUndo({ row: x, queued }); clearTimeout(timer.current); timer.current = setTimeout(() => setUndo(null), 6000); }} />
+            paidBy={paidLabel(x, name)} startOn={startOn} onEdit={() => onEdit(x)} onDuplicate={() => onDuplicate(x)} onChange={onChange} onProblem={setProblem}
+            onDeleted={(queued) => { setProblem(""); setUndo({ row: x, queued }); clearTimeout(timer.current); timer.current = setTimeout(() => setUndo(null), 6000); }} />
         );
         // one flat list: a header per day (with that day's total) and hairline dividers between rows
         const groups = (rows: ExpenseRow[]) => f.sort === "big"
@@ -141,10 +143,21 @@ export default function ExpenseList({ expenses, allRows, readOnly, members, comm
       {shown.filter((x) => !settledBefore || x.id.startsWith("pending:") || x.created_at > settledBefore).length > limit && (
         <button className="mt-3 w-full rounded-xl border p-2" onClick={() => setLimit(limit + 30)}>Show more</button>
       )}
-      {undo && (
-        <div role="status" className="fixed inset-x-4 bottom-28 z-40 mx-auto flex max-w-md items-center justify-between rounded-2xl bg-foreground px-4 py-3 text-background shadow-lg">
-          <span>Deleted &quot;{undo.row.description}&quot;{undo.queued ? " (will sync when you're back online)" : ""}</span>
-          <button className="font-semibold underline" onClick={async () => { const u = undo; setUndo(null); if (u.queued) removeFromOutbox(localStorage, tripId, u.queued); else await supabase.rpc("restore_expense", { p_id: u.row.id }); onChange(); }}>Undo</button>
+      {problem && (
+        <div role="alert" className="fixed inset-x-4 bottom-28 z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl bg-foreground px-4 py-3 text-background shadow-lg">
+          <span>{problem}</span>
+          <button className="font-semibold underline" onClick={() => setProblem("")}>Dismiss</button>
+        </div>
+      )}
+      {!problem && undo && (
+        <div role="status" className="fixed inset-x-4 bottom-28 z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl bg-foreground px-4 py-3 text-background shadow-lg">
+          <span className="min-w-0 [overflow-wrap:anywhere]">Deleted &quot;{undo.row.description}&quot;{undo.queued ? " (will sync when you're back online)" : ""}</span>
+          <button className="shrink-0 font-semibold underline" onClick={async () => {
+            const u = undo; setUndo(null);
+            if (u.queued) removeFromOutbox(localStorage, tripId, u.queued);
+            else { const { error } = await supabase.rpc("restore_expense", { p_id: u.row.id }); if (error) setProblem(`Couldn't undo: ${plain(error.message).replace(/\.$/, "")}. You can restore it under Recently deleted.`); }
+            onChange();
+          }}>Undo</button>
         </div>
       )}
       {askUi}
@@ -170,10 +183,10 @@ function Trash({ rows, members, cur, onChange }: { rows: ExpenseRow[]; members: 
       <ul className="mt-2 space-y-2">
         {trashed.map((x) => (
           <li key={x.id} className="flex items-center justify-between gap-2 rounded-xl border p-2">
-            <span>{x.description} · {fmt(x.amount_trip_cents, cur)} · {paidLabel(x, (id) => members.find((m) => m.id === id)?.name ?? "?")}</span>
-            <button className="rounded-xl border px-3 py-1.5" onClick={async () => {
+            <span className="min-w-0 [overflow-wrap:anywhere]">{x.description} · {fmt(x.amount_trip_cents, cur)} · {paidLabel(x, (id) => members.find((m) => m.id === id)?.name ?? "?")}</span>
+            <button className="shrink-0 rounded-xl border px-3 py-1.5" onClick={async () => {
               const { error } = await supabase.rpc("restore_expense", { p_id: x.id });
-              if (error) setErr(error.message); else { setErr(""); onChange(); }
+              if (error) setErr(plain(error.message)); else { setErr(""); onChange(); }
             }}>Restore</button>
           </li>
         ))}
@@ -183,9 +196,9 @@ function Trash({ rows, members, cur, onChange }: { rows: ExpenseRow[]; members: 
   );
 }
 
-function ExpenseCard({ withDate, readOnly, x, cur, versions, tripId, meId, members, comments, paidBy, startOn, onEdit, onDuplicate, onChange, onDeleted }: {
+function ExpenseCard({ withDate, readOnly, x, cur, versions, tripId, meId, members, comments, paidBy, startOn, onEdit, onDuplicate, onChange, onDeleted, onProblem }: {
   withDate: boolean; readOnly: boolean; x: ExpenseRow; versions: ExpenseRow[]; cur: string; tripId: string; meId: string; members: Member[]; comments: CommentRow[];
-  paidBy: string; startOn: string | null; onEdit: () => void; onDuplicate: () => void; onChange: () => void; onDeleted: (queued?: string) => void;
+  paidBy: string; startOn: string | null; onEdit: () => void; onDuplicate: () => void; onChange: () => void; onDeleted: (queued?: string) => void; onProblem: (m: string) => void;
 }) {
   const pos = myPosition(x, meId);
   const day = dayBlock(x.spent_on);
@@ -200,13 +213,19 @@ function ExpenseCard({ withDate, readOnly, x, cur, versions, tripId, meId, membe
     let queued: string | undefined;
     if (res.error && isNetworkError(res.error.message)) { // no signal: keep the delete on this phone and send it later
       queued = crypto.randomUUID();
-      addToOutbox(localStorage, { ref: queued, tripId, queuedAt: new Date().toISOString(), op: "delete", args: { p_id: x.id, p_description: x.description } });
+      if (!addToOutbox(localStorage, { ref: queued, tripId, queuedAt: new Date().toISOString(), op: "delete", args: { p_id: x.id, p_description: x.description } })) {
+        setGone(false); return onProblem("Couldn't delete: there's no signal and this phone's storage is full.");
+      }
+    } else if (res.error) { // refused: put it back, rather than hiding an expense that still counts
+      setGone(false); onProblem(`Couldn't delete: ${res.error.message}`); return onChange();
     }
+    rememberMine(localStorage, tripId, x.id);
     onDeleted(queued); onChange();
   };
   const [open, setOpen] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
   const [err, setErr] = useState("");
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? "?";
   const btn = "rounded-xl border px-3 py-1.5";
@@ -236,7 +255,7 @@ function ExpenseCard({ withDate, readOnly, x, cur, versions, tripId, meId, membe
         {withDate && <div className="w-9 shrink-0 text-center leading-none" aria-hidden><span className="block text-[11px] font-medium uppercase text-subtle">{day.month}</span><span className="block text-xl font-bold">{day.day}</span></div>}
         <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted text-subtle" aria-hidden><CatIcon k={x.category} /></span>
         <div className="min-w-0 flex-1">
-          <p className="line-clamp-2 font-semibold">{x.description}</p>
+          <p className="line-clamp-2 font-semibold [overflow-wrap:anywhere]">{x.description}</p>
           <p className="truncate text-sm text-subtle">{paidBy} paid {fmt(x.amount_cents, x.currency)}{x.currency !== cur && ` (${fmt(x.amount_trip_cents, cur)})`}{x.recurring_id && " · repeats"}</p>
           {((x.tags?.length ?? 0) > 0 || tripDay(x.spent_on, startOn) !== null) && (
             <p className="mt-0.5 truncate text-xs text-subtle">{[tripDay(x.spent_on, startOn) !== null ? `Day ${tripDay(x.spent_on, startOn)}` : "", ...(x.tags ?? [])].filter(Boolean).join(" · ")}</p>
@@ -249,7 +268,7 @@ function ExpenseCard({ withDate, readOnly, x, cur, versions, tripId, meId, membe
         </div>
       </div>
       {moreOpen && <>
-      {x.note && <p className="mt-1 text-sm">{x.note}</p>}
+      {x.note && <p className="mt-1 text-sm [overflow-wrap:anywhere]">{x.note}</p>}
       {x.currency !== cur && <p className="mt-1 text-sm text-subtle">Rate used: 1 {x.currency} = {Number(x.rate)} {cur}, looked up for {x.spent_on} unless it was typed in. Edit the expense to change it.</p>}
       <div className="mt-2 flex flex-wrap gap-2 text-sm">
         {(x.receipt_paths?.length ? x.receipt_paths : x.receipt_path ? [x.receipt_path] : []).map((path, i, all) => (
@@ -283,22 +302,24 @@ function ExpenseCard({ withDate, readOnly, x, cur, versions, tripId, meId, membe
       {open && (
         <div className="mt-2 space-y-2 border-t pt-2 text-sm">
           {comments.map((c) => (
-            <p key={c.id}>
+            <p key={c.id} className="[overflow-wrap:anywhere]">
               <b>{name(c.member_id)}</b> {c.body}
               {c.member_id === meId && (
-                <button className="ml-2 underline text-subtle" onClick={async () => { await supabase.rpc("remove_comment", { p_id: c.id }); onChange(); }}>remove</button>
+                <button className="ml-2 underline text-subtle" onClick={async () => { const { error } = await supabase.rpc("remove_comment", { p_id: c.id }); if (error) return setErr(plain(error.message)); setErr(""); onChange(); }}>remove</button>
               )}
             </p>
           ))}
           <form className="flex gap-2" onSubmit={async (e) => {
             e.preventDefault();
-            if (!text.trim()) return;
+            if (!text.trim() || sending) return;
+            setSending(true); // a slow connection mustn't post it twice
             const { error } = await supabase.rpc("add_comment", { p_trip: tripId, p_root: x.root_id ?? x.id, p_body: text });
-            if (error) return setErr(error.message);
+            setSending(false);
+            if (error) return setErr(plain(error.message));
             setText(""); setErr(""); onChange();
           }}>
             <input className="flex-1 rounded-xl border p-2" maxLength={500} placeholder="Add a comment" aria-label="Add a comment" value={text} onChange={(e) => setText(e.target.value)} />
-            <button className="rounded-xl bg-primary px-3 text-on-primary">Send</button>
+            <button disabled={sending} className="rounded-xl bg-primary px-3 text-on-primary disabled:opacity-50">Send</button>
           </form>
           {err && <p className="text-negative">{err}</p>}
         </div>

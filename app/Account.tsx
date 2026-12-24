@@ -7,6 +7,20 @@ import EmailSignIn from "./EmailSignIn";
 import ThemePicker from "./ThemePicker";
 import Backup from "./Backup";
 import HelpCard from "./HelpCard";
+import { forgetPhoneData } from "@/lib/lastTrip";
+import { loadOutbox, plain } from "@/lib/outbox";
+
+// Sign out of this phone only (it works with no signal too), and take its notifications and saved trips with it.
+async function signOutHere() {
+  try {
+    const sub = await (await navigator.serviceWorker?.getRegistration())?.pushManager.getSubscription();
+    if (sub) { await supabase.rpc("stop_push_sub", { p_endpoint: sub.endpoint }); await sub.unsubscribe(); }
+  } catch { /* no notifications on this phone */ }
+  await supabase.auth.signOut({ scope: "local" });
+  try { forgetPhoneData(localStorage); } catch { /* storage blocked: nothing was saved */ }
+  window.location.assign("/");
+}
+const waiting = () => Object.keys(localStorage).filter((k) => k.startsWith("outbox:")).reduce((n, k) => n + loadOutbox(localStorage, k.slice("outbox:".length)).length, 0);
 
 // Friends start with no password. Adding an email attaches it to the same account, so
 // clearing the browser or switching phone no longer loses their trips.
@@ -25,9 +39,8 @@ export default function Account() {
       <button className="underline" onClick={async () => {
         if (!(await ask("Remove your name from every trip and sign out? The group's numbers stay, but your name becomes \"Former member\" and you lose access. You need a zero balance everywhere first.", "Delete my data"))) return;
         const { error } = await supabase.rpc("forget_me");
-        if (error) { setErr(error.message); return; }
-        await supabase.auth.signOut();
-        window.location.assign("/");
+        if (error) { setErr(plain(error.message)); return; }
+        await signOutHere();
       }}>Delete my data</button>
     </p>
   );
@@ -37,7 +50,11 @@ export default function Account() {
         <ThemePicker />
         <p className="text-sm text-subtle">
           Signed in as {user.email} ·{" "}
-          <button className="underline" onClick={async () => { await supabase.auth.signOut(); window.location.assign("/"); }}>Sign out</button>
+          <button className="underline" onClick={async () => {
+            const n = waiting();
+            if (n && !(await ask(`${n} change${n === 1 ? " on this phone hasn't" : "s on this phone haven't"} been sent yet. Signing out deletes ${n === 1 ? "it" : "them"}.`, "Sign out anyway"))) return;
+            await signOutHere();
+          }}>Sign out</button>
         </p>
         <Backup />
         <HelpCard />

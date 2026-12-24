@@ -1,7 +1,7 @@
 "use client";
 import { useEffect } from "react";
 import { supabase } from "@/lib/supabase";
-import { worthReporting } from "@/lib/errorReport";
+import { redact, worthReporting } from "@/lib/errorReport";
 
 // Sends unexpected errors to our own error log (nothing outside the app, nothing personal: just the message, the page and the browser).
 export default function ErrorReporter() {
@@ -12,7 +12,7 @@ export default function ErrorReporter() {
       try {
         const { data } = await supabase.auth.getSession();
         if (!data.session) return;
-        await supabase.rpc("report_error", { p_message: message!.slice(0, 500), p_detail: (detail ?? "").slice(0, 2000), p_page: location.pathname.replace(/[0-9a-f-]{36}/g, ":id"), p_agent: navigator.userAgent.slice(0, 200) });
+        await supabase.rpc("report_error", { p_message: redact(message!).slice(0, 500), p_detail: redact(detail ?? "").slice(0, 2000), p_page: redact(location.pathname), p_agent: navigator.userAgent.slice(0, 200) });
       } catch { /* the log is a nice-to-have */ }
     };
     const onError = (e: ErrorEvent) => send(e.message, e.error?.stack);

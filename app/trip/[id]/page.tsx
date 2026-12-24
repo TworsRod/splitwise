@@ -1,4 +1,5 @@
 "use client";
+import { initial } from "@/lib/avatar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -7,10 +8,10 @@ import { balances, directDebts, settleUp } from "@/lib/money";
 import { fmt } from "@/lib/format";
 import Avatar from "../../Avatar";
 import ErrorCard from "../../ErrorCard";
-import { flushOutbox, hiddenByQueue, isNetworkError, loadOutbox, pendingToExpense, type Pending } from "@/lib/outbox";
+import { flushOutbox, hiddenByQueue, isNetworkError, loadOutbox, pendingToExpense, plain, type Pending } from "@/lib/outbox";
 import type { CommentRow, ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
 import Account from "../../Account";
-import { setLast } from "@/lib/lastTrip";
+import { isLaunch, setLast } from "@/lib/lastTrip";
 import { between, settledBefore, toMoney } from "@/lib/expenseView";
 import { coverColour, dateRange } from "@/lib/tripLook";
 import PullToRefresh from "../../PullToRefresh";
@@ -25,7 +26,7 @@ import CountUp from "../../CountUp";
 import { part } from "./tripQueries";
 import { useLiveTrip } from "./useLiveTrip";
 import { parseCustom, setCustomCategories } from "@/lib/categories";
-import { buildEvents } from "@/lib/activity";
+import { buildEvents, myRefs } from "@/lib/activity";
 import ExpenseList from "./ExpenseList";
 import SettleUp from "./SettleUp";
 const Settings = dynamic(() => import("./Settings"), { loading: () => <div className="skeleton h-40" aria-hidden /> });
@@ -41,6 +42,8 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "more", label: "More", icon: "M5 12h.01M12 12h.01M19 12h.01" },
 ];
 
+const GONE = "Trip not found, or you're no longer part of it.";
+
 function AddPerson({ tripId, members, onAdded }: { tripId: string; members: Member[]; onAdded: () => void }) {
   const [name, setName] = useState("");
   const [open, setOpen] = useState(false);
@@ -55,12 +58,12 @@ function AddPerson({ tripId, members, onAdded }: { tripId: string; members: Memb
     <form className="space-y-2 rounded-2xl bg-surface p-4 text-sm shadow-sm" onSubmit={async (e) => {
       e.preventDefault();
       const { error } = await supabase.rpc("add_placeholder", { p_trip: tripId, p_name: name });
-      if (error) return setErr(error.message);
+      if (error) return setErr(plain(error.message));
       setName(""); setErr(""); onAdded();
     }}>
       <p>Add them by name so you can split costs with them now. When they open the invite link they pick their name and take over.</p>
       <div className="flex gap-2">
-        <input className="flex-1 rounded-xl border p-2" required placeholder="Friend's name" value={name} onChange={(e) => setName(e.target.value)} />
+        <input className="min-w-0 flex-1 rounded-xl border p-2" required placeholder="Friend's name" value={name} onChange={(e) => setName(e.target.value)} />
         <button className="rounded-xl bg-primary px-3 text-on-primary">Add</button>
         <button type="button" className="rounded-xl border px-3" onClick={() => setOpen(false)}>Done</button>
       </div>
@@ -114,14 +117,17 @@ export default function TripPage() {
     setAllExpenses(d.expenses); setSettlements(d.settlements); setComments(d.comments); setRecurring(d.recurring);
   }, [id]);
 
+  const seq = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++seq.current; // a slower, older refresh must not overwrite a newer one
     try {
       const user = await ensureSignedIn();
       setAnon(!!user.is_anonymous || !user.email);
       // expenses added offline go up first, so the list we load next already includes them
       const flushed = user.is_anonymous ? { rejected: [] as string[], needsSignIn: loadOutbox(localStorage, id).length > 0 }
         : await flushOutbox(localStorage, id, async (p) => p.op === "delete" ? supabase.rpc("delete_expense", { p_id: p.args.p_id })
-          : p.op === "settle" ? supabase.rpc("record_settlement", { ...p.args, p_ref: p.ref })
+          // the waiting payment also carries a description, which record_settlement doesn't take
+          : p.op === "settle" ? supabase.rpc("record_settlement", { p_trip: p.args.p_trip, p_from: p.args.p_from, p_to: p.args.p_to, p_cents: p.args.p_cents, p_ref: p.ref })
           : supabase.rpc("save_expense_v4", { ...p.args, p_ref: p.ref }));
       if (flushed.needsSignIn) setNotice("Some expenses are waiting on this phone. Sign in with your email below and they'll be sent.");
       if (flushed.rejected.length) setNotice(`Couldn't save: ${flushed.rejected.join("; ")}`);
@@ -129,13 +135,16 @@ export default function TripPage() {
       const q = part(id);
       // one round trip, not two: the trip and everything in it are asked for together
       const [t, m, e, st, c, r, cc] = await Promise.all([q.trip(), q.members(), q.expenses(), q.settlements(), q.comments(), q.recurring(), q.cats()]);
+      if (mine !== seq.current) return;
+      if (t.error?.code === "PGRST116") throw new Error(GONE); // no such row for us: deleted, or we were removed
       const failed = [t, m, e, st, c, r].find((x) => x.error);
       if (failed?.error) throw new Error(failed.error.message);
-      if (!t.data) throw new Error("Trip not found");
+      if (!t.data) throw new Error(GONE);
       // repeating expenses are added in the background; the list refreshes itself if any appeared
       if (!caught.current && !user.is_anonymous && !t.data.locked_at && (r.data ?? []).some((x) => !x.stopped_at)) {
         caught.current = true;
-        supabase.rpc("catch_up_recurring", { p_trip: id }).then(() => part(id).expenses()).then((x) => { if (x.data) { setAllExpenses(x.data as ExpenseRow[]); try { const s = JSON.parse(localStorage.getItem(`snap:${id}`) ?? "null"); if (s) { s.expenses = x.data; localStorage.setItem(`snap:${id}`, JSON.stringify(s)); } } catch { /* offline copy just won't update */ } } }, () => {});
+        // refetch only when something was actually added
+        supabase.rpc("catch_up_recurring", { p_trip: id }).then((c) => (c.data ? part(id).expenses() : null)).then((x) => { if (x?.data) { setAllExpenses(x.data as ExpenseRow[]); try { const s = JSON.parse(localStorage.getItem(`snap:${id}`) ?? "null"); if (s) { s.expenses = x.data; localStorage.setItem(`snap:${id}`, JSON.stringify(s)); } } catch { /* offline copy just won't update */ } } }, () => {});
       }
       const snap: Snap = { trip: cc.data ? { ...t.data, custom_categories: parseCustom(cc.data.custom_categories) } : t.data, members: m.data ?? [], expenses: (e.data as ExpenseRow[]) ?? [], settlements: st.data ?? [],
         comments: c.data ?? [], recurring: r.data ?? [], uid: user.id };
@@ -143,15 +152,25 @@ export default function TripPage() {
       setOffline(false); setError("");
       try { localStorage.setItem(`snap:${id}`, JSON.stringify(snap)); } catch { /* storage full or blocked: offline copy just won't update */ }
     } catch (err) {
+      if (mine !== seq.current) return;
       const msg = (err as Error).message;
       let saved: Snap | null = null;
       try { saved = JSON.parse(localStorage.getItem(`snap:${id}`) ?? "null"); } catch { /* unreadable copy */ }
-      if (saved && (isNetworkError(msg) || !navigator.onLine)) { apply(saved); setOffline(true); setPending(loadOutbox(localStorage, id)); return; }
-      if (!isNetworkError(msg)) setLast("home"); // no longer reachable: don't send them back here
-      setError(isNetworkError(msg) ? "No connection, and this trip hasn't been opened on this phone before." : "Trip not found, or you're no longer part of it.");
+      // anything but "not yours" (no signal, a server hiccup) keeps the saved copy on screen
+      if (saved && msg !== GONE) {
+        apply(saved); setPending(loadOutbox(localStorage, id));
+        if (isNetworkError(msg) || !navigator.onLine) setOffline(true); else setNotice("Couldn't refresh just now. This is the copy saved on this phone.");
+        return;
+      }
+      if (msg === GONE) setLast("home"); // don't send them back here
+      setError(msg === GONE ? GONE : isNetworkError(msg) ? "No connection, and this trip hasn't been opened on this phone before." : `Couldn't load this trip: ${msg}`);
     }
   }, [id, apply]);
 
+  useEffect(() => {
+    isLaunch(); // opened straight on a trip, so "back" to the home page stays there
+    navigator.serviceWorker?.controller?.postMessage({ type: "warm", urls: [location.pathname] }); // so this page opens with no signal too
+  }, [id]);
   // coming back to the app (iPhone Home Screen apps are paused in the background): refresh if it's been a while
   useEffect(() => {
     let hiddenAt = 0;
@@ -191,21 +210,27 @@ export default function TripPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- runs once, when the trip first loads
     if (go === "add" && !trip.locked_at) setForm({ editing: null }); else if (go === "settle") setTab("balances");
   }, [trip]);
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
-  useEffect(() => { setSeenAt(localStorage.getItem(`seen:${id}`) ?? new Date(0).toISOString()); }, [id]);
+  // the first visit counts as a look, so a new joiner isn't told the whole trip is news
+  useEffect(() => {
+    let at = localStorage.getItem(`seen:${id}`);
+    if (!at) { at = new Date().toISOString(); try { localStorage.setItem(`seen:${id}`, at); } catch { /* storage full */ } }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
+    setSeenAt(at);
+  }, [id]);
 
   useLiveTrip(id, load, { setAllExpenses, setSettlements, setComments });
 
   if (error) {
     const offline = error.startsWith("No connection");
     return (
-      <main className="mx-auto w-full max-w-md p-4">
-        <ErrorCard title={offline ? "You're offline" : "Can't open this trip"} hint={error} home onRetry={offline ? () => { setError(""); load(); } : undefined} />
+      <main className="mx-auto w-full max-w-md space-y-3 p-4">
+        <ErrorCard title={offline ? "You're offline" : "Can't open this trip"} hint={error} home onRetry={error === GONE ? undefined : () => { setError(""); load(); }} />
+        {error === GONE && anon && <EmailSignIn reason="Been here before? Sign in with the same email" />}
       </main>
     );
   }
   if (!trip) return (
-    <main className="mx-auto max-w-md space-y-3 p-4" aria-busy="true" aria-label="Loading trip">
+    <main className="mx-auto w-full max-w-md space-y-3 p-4" aria-busy="true" aria-label="Loading trip">
       <div className="skeleton h-10 w-40" /><div className="skeleton h-36" /><div className="skeleton h-40" /><div className="skeleton h-16" />
     </main>
   );
@@ -232,13 +257,18 @@ export default function TripPage() {
   const nameOf = (mid: string) => allMembers.find((m) => m.id === mid)?.name ?? "?";
   const whoUid = (uid: string) => allMembers.find((m) => m.user_id === uid)?.name ?? "Someone";
 
-  const events = buildEvents({ expenses: allExpenses, settlements, comments, meId, myUid, byUid: whoUid, byMember: nameOf, money: (c) => fmt(c, cur) });
+  const events = buildEvents({ expenses: allExpenses, settlements, comments, meId, myUid, myRefs: myRefs(localStorage, id), byUid: whoUid, byMember: nameOf, money: (c) => fmt(c, cur) });
   const fresh = seenAt ? events.filter((e) => !e.mine && e.at > seenAt) : [];
 
   const cutoff = settledBefore(plan.length, expenses.length, liveSettlements.map((s) => s.created_at));
   const myBal = meId ? bal[meId] ?? 0 : 0;
   const total = expenses.reduce((a, e) => a + e.amount_trip_cents, 0);
   const people = members.filter((m) => !m.is_placeholder).length;
+  // an edit still lists anyone since removed, or saving would quietly move their share to other people
+  const formMembers = (x: ExpenseRow | null) => {
+    const on = new Set(x ? [x.paid_by, ...x.expense_shares.map((s) => s.member_id), ...(x.expense_payers ?? []).map((p) => p.member_id)] : []);
+    return allMembers.filter((m) => !m.removed_at || on.has(m.id));
+  };
   const card = "rounded-2xl bg-surface p-4 shadow-sm";
   const openAdd = () => { setForm({ editing: null }); };
   const addButton = !anon && !trip.locked_at && (
@@ -252,7 +282,7 @@ export default function TripPage() {
       <PullToRefresh onRefresh={load} />
       <header className="flex items-center gap-3">
         <Link aria-label="Back to my trips" href="/" className="grid size-10 shrink-0 place-items-center rounded-full bg-surface text-xl shadow-sm">‹</Link>
-        {(trip.emoji || trip.hue !== null) && <span className="grid size-10 shrink-0 place-items-center rounded-full text-xl text-white" style={{ background: coverColour(trip.hue) }} aria-hidden>{trip.emoji || trip.name.trim().charAt(0).toUpperCase()}</span>}
+        {(trip.emoji || trip.hue !== null) && <span className="grid size-10 shrink-0 place-items-center rounded-full text-xl text-white" style={{ background: coverColour(trip.hue) }} aria-hidden>{trip.emoji || initial(trip.name)}</span>}
         <div className="min-w-0">
           <h1 className="truncate text-xl font-bold leading-tight">{trip.name}</h1>
           <p className="text-sm text-subtle">{dateRange(trip.start_on, trip.end_on) && <>{dateRange(trip.start_on, trip.end_on)}<br /></>}{people} {people === 1 ? "person" : "people"} · {cur}</p>
@@ -260,7 +290,7 @@ export default function TripPage() {
       </header>
 
       {trip.archived_at && <p className={`${card} text-sm`}>This trip is archived. Restore it under More.</p>}
-      {offline && <p role="status" className="rounded-2xl bg-notice p-3 text-sm text-notice-fg">You&apos;re offline. New expenses wait on this phone and send when you&apos;re back. Editing, deleting and settling need a connection.</p>}
+      {offline && <p role="status" className="rounded-2xl bg-notice p-3 text-sm text-notice-fg">You&apos;re offline. New expenses, expense edits, deletes and Mark paid wait on this phone and send when you&apos;re back. Changing or undoing a payment, restoring, comments, photos and settings need a connection.</p>}
       {notice && <p role="alert" className="rounded-2xl bg-notice p-3 text-sm text-notice-fg">{notice} <button className="underline" onClick={() => setNotice("")}>Dismiss</button></p>}
       {trip.locked_at && <p role="status" className="rounded-2xl bg-muted-strong p-3 text-sm">🔒 Locked: everyone is settled up. The trip creator can unlock it under More.</p>}
       {anon && <EmailSignIn reason="Sign in with your email to add or change anything" />}
@@ -268,22 +298,23 @@ export default function TripPage() {
       {fresh.length > 0 && (
         <div role="status" className="rounded-2xl bg-muted p-3 text-sm">
           <p className="font-semibold">{fresh.length === 1 ? "1 change since you last looked" : `${fresh.length} changes since you last looked`}</p>
-          <ul className="mt-1 space-y-0.5 text-subtle">{fresh.slice(0, 3).map((e, i) => <li key={i}>{e.text}</li>)}{fresh.length > 3 && <li>and {fresh.length - 3} more (see Activity)</li>}</ul>
-          <button className="mt-1 font-semibold text-primary" onClick={() => { const now = new Date().toISOString(); localStorage.setItem(`seen:${id}`, now); setSeenAt(now); }}>Mark as seen</button>
+          <ul className="mt-1 space-y-0.5 text-subtle [overflow-wrap:anywhere]">{fresh.slice(0, 3).map((e, i) => <li key={i}>{e.text}</li>)}{fresh.length > 3 && <li>and {fresh.length - 3} more (see Activity)</li>}</ul>
+          <button className="mt-1 font-semibold underline" onClick={() => { const now = new Date().toISOString(); localStorage.setItem(`seen:${id}`, now); setSeenAt(now); }}>Mark as seen</button>
         </div>
       )}
 
-      {tab === "balances" && <Tour />}
+      {tab === "balances" && <Tour from={1} />}
       {(tab === "balances" || tab === "expenses") && (
         <div className="space-y-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">
           {(tab === "balances" || wide) && <div className="space-y-4">
             <section className="rounded-3xl bg-primary p-5 text-on-primary" aria-label="Your balance">
               <p className="text-sm">{!meId ? "Trip total" : myBal === 0 ? "You're all settled up" : (() => {
                 const mine = plan.filter((p) => (myBal < 0 ? p.from : p.to) === meId);
-                if (mine.length === 1) return myBal < 0 ? `You owe ${nameOf(mine[0].to)}` : `${nameOf(mine[0].from)} owes you`;
+                // name the one person only when that payment is the whole balance ("who owes whom" can net differently)
+                if (mine.length === 1 && mine[0].cents === Math.abs(myBal)) return myBal < 0 ? `You owe ${nameOf(mine[0].to)}` : `${nameOf(mine[0].from)} owes you`;
                 return myBal < 0 ? "You owe in total" : "You're owed in total";
               })()}</p>
-              <p className="mt-1 text-4xl font-bold"><CountUp cents={meId ? Math.abs(myBal) : total} cur={cur} /></p>
+              <p className="mt-1 text-4xl font-bold leading-[1.1]" style={{ fontSize: "min(2.25rem, 9vw)" }}><CountUp cents={meId ? Math.abs(myBal) : total} cur={cur} /></p>
               <p className="mt-2 text-sm opacity-90">{expenses.length === 0 ? "No spending yet" : <>{fmt(total, cur)} spent across {expenses.length} expense{expenses.length === 1 ? "" : "s"}</>}</p>
             </section>
   
@@ -293,17 +324,20 @@ export default function TripPage() {
                 <p className="mt-1 text-sm text-subtle">Add the first expense and everyone&apos;s balance will show up here.</p>
               </section>
             ) : (
-              <><SettleUp direct={direct} onDirect={setDirect} plan={plan} settlements={liveSettlements} members={allMembers} meId={meId} cur={cur} tripId={id} onChange={() => { setPending(loadOutbox(localStorage, id)); load(); }} /></>
+              <><SettleUp direct={direct} onDirect={setDirect} plan={plan} settlements={liveSettlements} members={allMembers} meId={meId} cur={cur} tripId={id} onChange={() => { setPending(loadOutbox(localStorage, id)); return load(); }} /></>
             )}
   
             {expenses.length > 0 && (
               <section className={card}>
                 <h2 className="mb-2 font-semibold">Who owes what</h2>
                 <ul className="divide-y divide-line">
-                  {members.map((m) => (
+                  {/* someone who left but still has money outstanding stays listed, or their balance would seem to vanish */}
+                  {allMembers.filter((m) => !m.removed_at || bal[m.id]).map((m) => (
                     <li key={m.id} className="flex items-center gap-3 py-2.5">
                       <Avatar id={m.id} name={m.name} />
-                      <span className="flex-1">{m.name}{m.id === meId && <span className="text-subtle"> (you)</span>}{m.is_placeholder && <span className="text-xs text-subtle"> · not joined yet</span>}</span>
+                      {/* an amount that doesn't fit beside the name drops under it, instead of squeezing the name into pieces */}
+                      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 [&>:last-child]:ml-auto">
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{m.name}{m.id === meId && <span className="text-subtle"> (you)</span>}{m.removed_at ? <span className="text-xs text-subtle"> · left the trip</span> : m.is_placeholder && <span className="text-xs text-subtle"> · not joined yet</span>}</span>
                       {(() => {
                         const d = m.id === meId ? 0 : between(plan, meId, m.id);
                         if (d > 0) return <span className="text-right tabular-nums text-positive"><span className="block text-xs">owes you</span>{fmt(d, cur)}</span>;
@@ -311,6 +345,7 @@ export default function TripPage() {
                         const b = bal[m.id];
                         return <span className="text-right text-sm tabular-nums text-subtle">{b === 0 ? "settled up" : b > 0 ? `is owed ${fmt(b, cur)}` : `owes ${fmt(-b, cur)}`}</span>;
                       })()}
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -342,7 +377,7 @@ export default function TripPage() {
               <>
                 <input className="mb-3 w-full rounded-xl border bg-input-bg p-3" type="search" placeholder="Search activity" aria-label="Search activity" value={aq} onChange={(e) => setAq(e.target.value)} />
                 {hits.length === 0 ? <p className="text-sm text-subtle">Nothing matches &quot;{aq.trim()}&quot;.</p> : (
-                  <ul className="space-y-3 text-sm">
+                  <ul className="space-y-3 text-sm [overflow-wrap:anywhere]">
                     {hits.slice(0, q ? 200 : 60).map((h, i) => <li key={i}><span className="text-xs text-subtle">{new Date(h.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span><br />{h.text}</li>)}
                   </ul>
                 )}
@@ -396,7 +431,7 @@ export default function TripPage() {
 
       {form && (
         <Sheet title={form.duplicate ? "Duplicate expense" : form.editing ? "Edit expense" : "Add expense"} onClose={() => setForm(null)} tall>
-          <ExpenseForm key={`${form.duplicate ? "dup:" : ""}${form.editing?.id ?? "new"}`} tripId={id} tripCurrency={cur} localCurrency={trip.local_currency} tripStart={trip.start_on} tripEnd={trip.end_on} members={members} meId={meId}
+          <ExpenseForm key={`${form.duplicate ? "dup:" : ""}${form.editing?.id ?? "new"}`} tripId={id} tripCurrency={cur} localCurrency={trip.local_currency} tripStart={trip.start_on} tripEnd={trip.end_on} members={formMembers(form.duplicate ? null : form.editing)} meId={meId}
             editing={form.editing} duplicate={form.duplicate} history={allExpenses} onDone={() => { setForm(null); setPending(loadOutbox(localStorage, id)); load(); }} />
         </Sheet>
       )}
