@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
 import EmailSignIn, { useAuth } from "../../EmailSignIn";
 
@@ -43,7 +44,7 @@ export default function Join() {
   }
 
   return (
-    <main className="mx-auto max-w-md space-y-4 p-4">
+    <main className="mx-auto w-full max-w-md space-y-4 p-4">
       <h1 className="text-2xl font-bold">You&apos;re invited{preview ? ` to ${preview.name}` : ""}</h1>
       {user && !ready && <EmailSignIn reason="First, sign in with your email" />}
       {user && !ready && <p className="text-sm text-subtle">You&apos;ll come straight back to this invite, then pick who you are.</p>}
@@ -62,11 +63,12 @@ export default function Join() {
           </fieldset>
         )}
         {claim === "" && (
-          <input className="w-full rounded-xl border p-2" placeholder="Your name" required value={name} onChange={(e) => setName(e.target.value)} />
+          <input className="w-full rounded-xl border p-2" aria-label="Your name" placeholder="Your name" required value={name} onChange={(e) => setName(e.target.value)} />
         )}
         <button disabled={busy || !preview} className="w-full rounded-xl bg-primary p-2 text-on-primary disabled:opacity-50">Join trip</button>
       </form>}
-      {error && <p className="text-sm text-negative">{error}</p>}
+      {error && <p role="alert" className="text-sm text-negative">{error}</p>}
+      {error && <Link href="/" className="inline-flex min-h-[44px] items-center rounded-xl border px-5">Back to my trips</Link>}
     </main>
   );
 }

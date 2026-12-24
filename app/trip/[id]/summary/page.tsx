@@ -52,10 +52,10 @@ export default function Summary() {
   const plan = settleUp(bal);
   const days = Object.keys(s.byDay).sort();
   const people = members.filter((m) => !m.removed_at || s.paid[m.id] || s.share[m.id]); // someone who left still shows if they spent
-  const row = "flex justify-between border-b py-1";
+  const row = "flex justify-between gap-2 border-b py-1 [&>span:first-child]:min-w-0 [&>span:first-child]:[overflow-wrap:anywhere]";
 
   return (
-    <main className="mx-auto max-w-2xl space-y-6 p-4">
+    <main className="mx-auto w-full max-w-2xl space-y-6 p-4">
       <div className="no-print flex gap-2">
         <Link className="rounded-xl border px-3 py-2" href={`/trip/${id}`}>← Back</Link>
         <button className="rounded-xl bg-primary px-3 py-2 text-on-primary" onClick={() => window.print()}>Print or save as PDF</button>

@@ -1,4 +1,5 @@
 "use client";
+import { initial } from "@/lib/avatar";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -145,7 +146,7 @@ export default function Home() {
           {active.map((t) => (
             <li key={t.id}>
               <Link className="flex min-h-[64px] items-center gap-3 rounded-2xl bg-surface p-4 shadow-sm" href={`/trip/${t.id}`}>
-                <span className="grid size-10 place-items-center rounded-full bg-primary text-lg font-bold text-on-primary" style={{ background: coverColour(t.hue) }} aria-hidden>{t.emoji || t.name.trim().charAt(0).toUpperCase()}</span>
+                <span className="grid size-10 place-items-center rounded-full bg-primary text-lg font-bold text-on-primary" style={{ background: coverColour(t.hue) }} aria-hidden>{t.emoji || initial(t.name)}</span>
                 <span className="min-w-0 flex-1 truncate font-semibold">{t.name}</span>
                 <span className="text-right text-sm tabular-nums">
                   {bal[t.id] === undefined ? <span className="text-subtle">{t.currency}</span>

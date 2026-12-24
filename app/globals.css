@@ -119,7 +119,9 @@ body {
 
 @media print {
   .no-print { display: none !important; }
-  body { background: #fff; color: #000; }
+  /* :root three times beats the dark theme: print in light colours, or text and row lines come out faint on white paper */
+  :root:root:root { --foreground: #000; --surface: #fff; --line: #ccc; --subtle: #444; --positive: #15803d; --negative: #cf2f3a; --primary: #0b7a6f; }
+  :root:root:root body { background: #fff; color: #000; }
   /* keep a row and its heading from splitting across pages */
   section > div, h2 { break-inside: avoid; }
   h2 { break-after: avoid; }

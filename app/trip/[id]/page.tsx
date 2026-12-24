@@ -1,4 +1,5 @@
 "use client";
+import { initial } from "@/lib/avatar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -25,7 +26,7 @@ import CountUp from "../../CountUp";
 import { part } from "./tripQueries";
 import { useLiveTrip } from "./useLiveTrip";
 import { parseCustom, setCustomCategories } from "@/lib/categories";
-import { buildEvents } from "@/lib/activity";
+import { buildEvents, myRefs } from "@/lib/activity";
 import ExpenseList from "./ExpenseList";
 import SettleUp from "./SettleUp";
 const Settings = dynamic(() => import("./Settings"), { loading: () => <div className="skeleton h-40" aria-hidden /> });
@@ -209,8 +210,13 @@ export default function TripPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- runs once, when the trip first loads
     if (go === "add" && !trip.locked_at) setForm({ editing: null }); else if (go === "settle") setTab("balances");
   }, [trip]);
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
-  useEffect(() => { setSeenAt(localStorage.getItem(`seen:${id}`) ?? new Date(0).toISOString()); }, [id]);
+  // the first visit counts as a look, so a new joiner isn't told the whole trip is news
+  useEffect(() => {
+    let at = localStorage.getItem(`seen:${id}`);
+    if (!at) { at = new Date().toISOString(); try { localStorage.setItem(`seen:${id}`, at); } catch { /* storage full */ } }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
+    setSeenAt(at);
+  }, [id]);
 
   useLiveTrip(id, load, { setAllExpenses, setSettlements, setComments });
 
@@ -224,7 +230,7 @@ export default function TripPage() {
     );
   }
   if (!trip) return (
-    <main className="mx-auto max-w-md space-y-3 p-4" aria-busy="true" aria-label="Loading trip">
+    <main className="mx-auto w-full max-w-md space-y-3 p-4" aria-busy="true" aria-label="Loading trip">
       <div className="skeleton h-10 w-40" /><div className="skeleton h-36" /><div className="skeleton h-40" /><div className="skeleton h-16" />
     </main>
   );
@@ -251,7 +257,7 @@ export default function TripPage() {
   const nameOf = (mid: string) => allMembers.find((m) => m.id === mid)?.name ?? "?";
   const whoUid = (uid: string) => allMembers.find((m) => m.user_id === uid)?.name ?? "Someone";
 
-  const events = buildEvents({ expenses: allExpenses, settlements, comments, meId, myUid, myPayRefs: (() => { try { return JSON.parse(localStorage.getItem(`mine:${id}`) ?? "[]"); } catch { return []; } })(), byUid: whoUid, byMember: nameOf, money: (c) => fmt(c, cur) });
+  const events = buildEvents({ expenses: allExpenses, settlements, comments, meId, myUid, myRefs: myRefs(localStorage, id), byUid: whoUid, byMember: nameOf, money: (c) => fmt(c, cur) });
   const fresh = seenAt ? events.filter((e) => !e.mine && e.at > seenAt) : [];
 
   const cutoff = settledBefore(plan.length, expenses.length, liveSettlements.map((s) => s.created_at));
@@ -276,7 +282,7 @@ export default function TripPage() {
       <PullToRefresh onRefresh={load} />
       <header className="flex items-center gap-3">
         <Link aria-label="Back to my trips" href="/" className="grid size-10 shrink-0 place-items-center rounded-full bg-surface text-xl shadow-sm">‹</Link>
-        {(trip.emoji || trip.hue !== null) && <span className="grid size-10 shrink-0 place-items-center rounded-full text-xl text-white" style={{ background: coverColour(trip.hue) }} aria-hidden>{trip.emoji || trip.name.trim().charAt(0).toUpperCase()}</span>}
+        {(trip.emoji || trip.hue !== null) && <span className="grid size-10 shrink-0 place-items-center rounded-full text-xl text-white" style={{ background: coverColour(trip.hue) }} aria-hidden>{trip.emoji || initial(trip.name)}</span>}
         <div className="min-w-0">
           <h1 className="truncate text-xl font-bold leading-tight">{trip.name}</h1>
           <p className="text-sm text-subtle">{dateRange(trip.start_on, trip.end_on) && <>{dateRange(trip.start_on, trip.end_on)}<br /></>}{people} {people === 1 ? "person" : "people"} · {cur}</p>
@@ -284,7 +290,7 @@ export default function TripPage() {
       </header>
 
       {trip.archived_at && <p className={`${card} text-sm`}>This trip is archived. Restore it under More.</p>}
-      {offline && <p role="status" className="rounded-2xl bg-notice p-3 text-sm text-notice-fg">You&apos;re offline. New expenses wait on this phone and send when you&apos;re back. Editing, deleting and settling need a connection.</p>}
+      {offline && <p role="status" className="rounded-2xl bg-notice p-3 text-sm text-notice-fg">You&apos;re offline. New expenses, edits, deletes and payments wait on this phone and send when you&apos;re back. Comments, photos and settings need a connection.</p>}
       {notice && <p role="alert" className="rounded-2xl bg-notice p-3 text-sm text-notice-fg">{notice} <button className="underline" onClick={() => setNotice("")}>Dismiss</button></p>}
       {trip.locked_at && <p role="status" className="rounded-2xl bg-muted-strong p-3 text-sm">🔒 Locked: everyone is settled up. The trip creator can unlock it under More.</p>}
       {anon && <EmailSignIn reason="Sign in with your email to add or change anything" />}
@@ -292,8 +298,8 @@ export default function TripPage() {
       {fresh.length > 0 && (
         <div role="status" className="rounded-2xl bg-muted p-3 text-sm">
           <p className="font-semibold">{fresh.length === 1 ? "1 change since you last looked" : `${fresh.length} changes since you last looked`}</p>
-          <ul className="mt-1 space-y-0.5 text-subtle">{fresh.slice(0, 3).map((e, i) => <li key={i}>{e.text}</li>)}{fresh.length > 3 && <li>and {fresh.length - 3} more (see Activity)</li>}</ul>
-          <button className="mt-1 font-semibold text-primary" onClick={() => { const now = new Date().toISOString(); localStorage.setItem(`seen:${id}`, now); setSeenAt(now); }}>Mark as seen</button>
+          <ul className="mt-1 space-y-0.5 text-subtle [overflow-wrap:anywhere]">{fresh.slice(0, 3).map((e, i) => <li key={i}>{e.text}</li>)}{fresh.length > 3 && <li>and {fresh.length - 3} more (see Activity)</li>}</ul>
+          <button className="mt-1 font-semibold underline" onClick={() => { const now = new Date().toISOString(); localStorage.setItem(`seen:${id}`, now); setSeenAt(now); }}>Mark as seen</button>
         </div>
       )}
 
@@ -308,7 +314,7 @@ export default function TripPage() {
                 if (mine.length === 1 && mine[0].cents === Math.abs(myBal)) return myBal < 0 ? `You owe ${nameOf(mine[0].to)}` : `${nameOf(mine[0].from)} owes you`;
                 return myBal < 0 ? "You owe in total" : "You're owed in total";
               })()}</p>
-              <p className="mt-1 text-4xl font-bold"><CountUp cents={meId ? Math.abs(myBal) : total} cur={cur} /></p>
+              <p className="mt-1 text-[min(2.25rem,9vw)] font-bold leading-[1.1]"><CountUp cents={meId ? Math.abs(myBal) : total} cur={cur} /></p>
               <p className="mt-2 text-sm opacity-90">{expenses.length === 0 ? "No spending yet" : <>{fmt(total, cur)} spent across {expenses.length} expense{expenses.length === 1 ? "" : "s"}</>}</p>
             </section>
   
@@ -329,7 +335,7 @@ export default function TripPage() {
                   {allMembers.filter((m) => !m.removed_at || bal[m.id]).map((m) => (
                     <li key={m.id} className="flex items-center gap-3 py-2.5">
                       <Avatar id={m.id} name={m.name} />
-                      <span className="flex-1">{m.name}{m.id === meId && <span className="text-subtle"> (you)</span>}{m.removed_at ? <span className="text-xs text-subtle"> · left the trip</span> : m.is_placeholder && <span className="text-xs text-subtle"> · not joined yet</span>}</span>
+                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{m.name}{m.id === meId && <span className="text-subtle"> (you)</span>}{m.removed_at ? <span className="text-xs text-subtle"> · left the trip</span> : m.is_placeholder && <span className="text-xs text-subtle"> · not joined yet</span>}</span>
                       {(() => {
                         const d = m.id === meId ? 0 : between(plan, meId, m.id);
                         if (d > 0) return <span className="text-right tabular-nums text-positive"><span className="block text-xs">owes you</span>{fmt(d, cur)}</span>;
@@ -368,7 +374,7 @@ export default function TripPage() {
               <>
                 <input className="mb-3 w-full rounded-xl border bg-input-bg p-3" type="search" placeholder="Search activity" aria-label="Search activity" value={aq} onChange={(e) => setAq(e.target.value)} />
                 {hits.length === 0 ? <p className="text-sm text-subtle">Nothing matches &quot;{aq.trim()}&quot;.</p> : (
-                  <ul className="space-y-3 text-sm">
+                  <ul className="space-y-3 text-sm [overflow-wrap:anywhere]">
                     {hits.slice(0, q ? 200 : 60).map((h, i) => <li key={i}><span className="text-xs text-subtle">{new Date(h.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span><br />{h.text}</li>)}
                   </ul>
                 )}

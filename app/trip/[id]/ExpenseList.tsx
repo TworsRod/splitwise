@@ -4,6 +4,7 @@ import Money from "../../Money";
 import { useConfirm } from "../../Confirm";
 import Hint from "../../Hint";
 import { changes } from "@/lib/changes";
+import { rememberMine } from "@/lib/activity";
 import { Fragment, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { haptic } from "@/lib/haptics";
@@ -218,6 +219,7 @@ function ExpenseCard({ withDate, readOnly, x, cur, versions, tripId, meId, membe
     } else if (res.error) { // refused: put it back, rather than hiding an expense that still counts
       setGone(false); onProblem(`Couldn't delete: ${res.error.message}`); return onChange();
     }
+    rememberMine(localStorage, tripId, x.id);
     onDeleted(queued); onChange();
   };
   const [open, setOpen] = useState(false);
@@ -300,7 +302,7 @@ function ExpenseCard({ withDate, readOnly, x, cur, versions, tripId, meId, membe
       {open && (
         <div className="mt-2 space-y-2 border-t pt-2 text-sm">
           {comments.map((c) => (
-            <p key={c.id}>
+            <p key={c.id} className="[overflow-wrap:anywhere]">
               <b>{name(c.member_id)}</b> {c.body}
               {c.member_id === meId && (
                 <button className="ml-2 underline text-subtle" onClick={async () => { const { error } = await supabase.rpc("remove_comment", { p_id: c.id }); if (error) return setErr(error.message); setErr(""); onChange(); }}>remove</button>

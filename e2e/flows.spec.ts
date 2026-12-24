@@ -85,7 +85,7 @@ test("a visitor with only a temporary account can look but must sign in to add e
 
   // the Home Screen app can't use an emailed link, so a typed code signs it in
   await visitor.getByPlaceholder("you@example.com").fill("ana@example.com");
-  await visitor.getByRole("button", { name: "Email me a sign-in link" }).click();
+  await visitor.getByRole("button", { name: "Email me a code" }).click();
   await visitor.getByLabel("Code from your email").fill("000000");
   await visitor.getByRole("button", { name: "Sign in with code" }).click();
   await expect(visitor.getByText("That code didn't work")).toBeVisible();
@@ -209,6 +209,11 @@ test("the theme picker overrides the phone, and a Home Screen shortcut opens the
   await rod.getByRole("button", { name: "More", exact: true }).click();
   await rod.getByRole("radio", { name: "Dark" }).click();
   await expect(rod.locator("html")).toHaveAttribute("data-theme", "dark");
+  // changing page after picking a theme used to crash: the app had removed a tag Next.js looks after
+  await rod.getByRole("link", { name: "Back to my trips" }).click();
+  await expect(rod.getByRole("heading", { name: "Trips" })).toBeVisible();
+  await rod.getByRole("link", { name: /Bali/ }).click();
+  await expect(rod.getByRole("heading", { name: /Bali/ })).toBeVisible();
   await rod.reload();
   await expect(rod.locator("html")).toHaveAttribute("data-theme", "dark"); // remembered
   await rod.getByRole("button", { name: "More", exact: true }).click();

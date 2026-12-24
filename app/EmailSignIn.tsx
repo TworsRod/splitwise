@@ -70,7 +70,7 @@ export default function EmailSignIn({ reason }: { reason?: string }) {
       <p className="font-medium">{reason ?? "Sign in with your email"}</p>
       <p className="text-subtle">No password. We email you a code, and the same email works on every phone you use.</p>
       <input className="w-full rounded-xl border p-2" type="email" required autoComplete="email" placeholder="you@example.com" value={email} onChange={(x) => setEmail(x.target.value)} />
-      <button disabled={busy} className="w-full rounded-xl bg-primary p-2 text-on-primary disabled:opacity-50">Email me a sign-in link</button>
+      <button disabled={busy} className="w-full rounded-xl bg-primary p-2 text-on-primary disabled:opacity-50">Email me a code</button>
       {msg && <p role="status" className="text-positive">{msg}</p>}
       {(sent || email.includes("@")) && (
         <div className="space-y-2">

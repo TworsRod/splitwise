@@ -42,6 +42,7 @@ export default function CurrencyPicker({ value, onChange, pinned = [], label = "
       {open && (
         <Sheet title={label} onClose={() => setOpen(false)} tall>
           <input autoFocus type="search" aria-label="Search currencies" placeholder="Search by code or name, e.g. dong" value={q} onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => { if (e.key !== "Enter") return; e.preventDefault(); if (q && found[0]) pick(found[0].code); }}
             className="mb-3 w-full rounded-xl border p-3" />
           <ul>
             {allowNone && !q && <li><button type="button" onClick={() => pick("")} className="w-full rounded-xl px-3 py-2.5 text-left text-subtle">{allowNone}</button></li>}

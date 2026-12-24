@@ -33,6 +33,7 @@ export default function Stats({ expenses, members, cur, budget, startOn, endOn }
   const perDay = Math.round(s.total / days);
   return (
     <div className="space-y-3 text-sm">
+      <h2 className="sr-only">Insights</h2>
       <p className="rounded-2xl bg-surface p-4 text-base shadow-sm"><span className="text-subtle">Total spent</span><br /><Money cents={s.total} cur={cur} className="text-2xl font-bold" /></p>
       <div className="space-y-3">
         {budget && (
@@ -75,7 +76,7 @@ export default function Stats({ expenses, members, cur, budget, startOn, endOn }
                         </summary>
                         <ul className="mb-2 mt-1 divide-y divide-line border-t">
                           {items.map((x) => (
-                            <li key={x.id} className="flex justify-between gap-2 py-2"><span className="min-w-0 truncate">{x.description}<span className="text-subtle"> · {x.spent_on}</span></span><span className="shrink-0 tabular-nums">{fmt(x.amount_trip_cents, cur)}</span></li>
+                            <li key={x.id} className="flex justify-between gap-2 py-2"><span className="flex min-w-0"><span className="truncate">{x.description}</span><span className="ml-1 shrink-0 text-subtle">· {x.spent_on}</span></span><span className="shrink-0 tabular-nums">{fmt(x.amount_trip_cents, cur)}</span></li>
                           ))}
                         </ul>
                       </details>

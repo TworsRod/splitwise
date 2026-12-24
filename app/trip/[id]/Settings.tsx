@@ -110,8 +110,8 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
         }}>
           <h3 className="font-semibold">Dates and look</h3>
           <div className="flex gap-2">
-            <label className="flex-1">Start<input type="date" className={`${input} mt-1`} value={start} onChange={(e) => setStart(e.target.value)} /></label>
-            <label className="flex-1">End<input type="date" className={`${input} mt-1`} value={end} onChange={(e) => setEnd(e.target.value)} /></label>
+            <label className="min-w-0 flex-1">Start<input type="date" className={`${input} mt-1`} value={start} onChange={(e) => setStart(e.target.value)} /></label>
+            <label className="min-w-0 flex-1">End<input type="date" className={`${input} mt-1`} value={end} onChange={(e) => setEnd(e.target.value)} /></label>
           </div>
           <label className="block">Emoji<input className={`${input} mt-1`} maxLength={8} placeholder="🏝️" value={emoji} onChange={(e) => setEmoji(e.target.value)} /></label>
           <div role="group" aria-label="Colour" className="flex flex-wrap gap-2">

@@ -11,7 +11,7 @@ export default function PullToRefresh({ onRefresh }: { onRefresh: () => Promise<
 
   useEffect(() => {
     const THRESHOLD = 70;
-    const down = (e: TouchEvent) => { start.current = window.scrollY <= 0 && e.touches.length === 1 ? e.touches[0].clientY : null; };
+    const down = (e: TouchEvent) => { start.current = window.scrollY <= 0 && e.touches.length === 1 && !(e.target as Element).closest?.('[role="dialog"]') ? e.touches[0].clientY : null; };
     const move = (e: TouchEvent) => {
       if (start.current === null) return;
       const d = e.touches[0].clientY - start.current;
