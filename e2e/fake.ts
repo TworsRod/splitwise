@@ -3,7 +3,8 @@
 import type { BrowserContext } from "@playwright/test";
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-export type Fake = { tables: Record<string, Row[]>; rpcCalls: string[]; offline?: boolean; delay?: number }; // offline: every request fails, as with no signal
+// offline: every request fails, as with no signal. lose: the server does that one call's work but its reply never arrives
+export type Fake = { tables: Record<string, Row[]>; rpcCalls: string[]; offline?: boolean; delay?: number; lose?: string };
 
 let n = 0;
 const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
@@ -27,7 +28,8 @@ export async function installFake(ctx: BrowserContext, fake: Fake, user: { id: s
     if (fake.offline) return route.abort("internetdisconnected");
     if (fake.delay) await new Promise((r) => setTimeout(r, fake.delay)); // a slow connection
     const url = new URL(req.url());
-    const json = (b: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", headers: cors, body: JSON.stringify(b) });
+    let lost = false;
+    const json = (b: unknown, status = 200) => lost ? route.abort("connectionreset") : route.fulfill({ status, contentType: "application/json", headers: cors, body: JSON.stringify(b) });
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
 
     if (url.pathname.startsWith("/auth/v1/otp")) return json({});
@@ -44,6 +46,7 @@ export async function installFake(ctx: BrowserContext, fake: Fake, user: { id: s
       const fn = url.pathname.split("/").pop()!;
       const a = (req.postDataJSON() ?? {}) as Row;
       fake.rpcCalls.push(fn);
+      if (fake.lose === fn) { lost = true; fake.lose = undefined; }
       if (userRow.is_anonymous && !["trip_preview", "forget_me"].includes(fn))
         return json({ message: "Sign in with your email to do this", code: "P0001" }, 400);
       switch (fn) {

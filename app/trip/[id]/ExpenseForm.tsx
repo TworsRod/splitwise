@@ -17,7 +17,7 @@ import { addToOutbox, isNetworkError } from "@/lib/outbox";
 import { clampDay, parseTag } from "@/lib/tripLook";
 
 // the people left out last time are remembered (not the people included), so someone who joins later starts ticked
-const loadDefaults = (tripId: string): { paidBy?: string; skip?: string[]; mode?: string } => {
+const loadDefaults = (tripId: string): { paidBy?: string; skip?: string[]; who?: string[]; mode?: string } => {
   try { return JSON.parse(localStorage.getItem(`defaults:${tripId}`) ?? "{}"); } catch { return {}; }
 };
 const saveDefaults = (tripId: string, d: { paidBy: string; skip?: string[]; mode?: string }) => {
@@ -97,13 +97,17 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
   // service charge and GST as percentages: GST is charged on top of the service charge, as in Singapore
   const [sc, setSc] = useState(saved?.sc ? String(saved.sc) : "");
   const [gst, setGst] = useState(saved?.gst ? String(saved.gst) : "");
+  // older saves on this phone listed who was included (`who`) instead of who was left out
+  const skip = mem.skip ?? (mem.who && members.filter((m) => !mem.who!.includes(m.id)).map((m) => m.id));
   const [inc, setInc] = useState<Record<string, boolean>>(
-    Object.fromEntries(members.map((m) => [m.id, src ? src.expense_shares.some((s) => s.member_id === m.id) : !mem.skip?.includes(m.id)])),
+    Object.fromEntries(members.map((m) => [m.id, src ? src.expense_shares.some((s) => s.member_id === m.id) : !skip?.includes(m.id)])),
   );
   // exact amounts / percentages / shares typed per person; editing starts from what was saved
   const [w, setW] = useState<Record<string, string>>(() => {
     if (!src || src.items || src.split_mode === "equal") return {};
     const got = members.flatMap((m) => src.expense_shares.filter((s) => s.member_id === m.id));
+    // a copy without someone who has left: don't quietly spread their part over the others, leave the boxes to be typed
+    if (got.length < src.expense_shares.length && src.split_mode !== "shares") return {};
     const vals = splitToWeights(src.split_mode, got.map((s) => s.cents), src.amount_cents, digits(src.currency));
     return Object.fromEntries(got.map((s, i) => [s.member_id, String(vals[i])]));
   });
@@ -118,6 +122,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
   const [busy, setBusy] = useState(false);
   const [savedId, setSavedId] = useState<string | null>(null); // saved, but a photo or the repeat failed: trying again must change it, not add another
   const rateTyped = useRef(false); // a rate typed by hand stays until the currency changes
+  const attempt = useRef({ key: "", ref: "" });
   const pickCurrency = (c: string) => { rateTyped.current = false; setCurrency(c); };
 
   // the rate follows the date of the expense; editing an old expense keeps its saved rate until you change the date or currency
@@ -213,15 +218,18 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, tripS
     if (!dupAsk && !e && !duplicate && !savedId && recentSig(sig)) { setDupAsk(true); return setErr("You added exactly this less than 2 minutes ago. Tap Add anyway if it's a second one."); }
     saveHist([{ description, category }]);
     setBusy(true);
-    const ref = crypto.randomUUID(); // lets a retried save return the same expense instead of a duplicate
     const args = {
       p_id: savedId ?? e?.id ?? null, p_trip: tripId, p_description: description, p_paid_by: mainPayer, p_amount_cents: minor,
       p_currency: currency, p_rate: r, p_amount_trip_cents: totalTrip, p_mode: itemised ? "exact" : mode,
       p_date: spentOn, p_shares: shares,
       p_category: category, p_note: note, p_items: itemsJson, p_tags: tags, p_payers: payers,
     };
+    // saving the same thing again (say only the reply got lost) reuses the ref, so the server returns the first expense instead of adding another
+    const key = JSON.stringify(args);
+    if (attempt.current.key !== key) attempt.current = { key, ref: crypto.randomUUID() };
+    const ref = attempt.current.ref;
     // an itemised bill says nothing about who to tick next time
-    const remember = () => { noteSig(sig); saveDefaults(tripId, { paidBy, skip: itemised ? mem.skip : members.filter((m) => !inc[m.id]).map((m) => m.id), mode: itemised ? undefined : mode }); };
+    const remember = () => { noteSig(sig); saveDefaults(tripId, { paidBy, skip: itemised ? skip : members.filter((m) => !inc[m.id]).map((m) => m.id), mode: itemised ? undefined : mode }); };
     const queue = () => addToOutbox(localStorage, { ref, tripId, queuedAt: new Date().toISOString(), args });
     // instant: show it as "waiting to sync" and let the trip page send it in the background (a full phone saves it directly instead)
     if (!e && !savedId && files.length === 0 && !repeat && queue()) {

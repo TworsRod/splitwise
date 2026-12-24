@@ -146,6 +146,11 @@ update public.trips t set owner_user = coalesce((select user_id from public.memb
     and m.removed_at is null and not m.is_placeholder order by m.created_at, m.id limit 1), t.owner_user)
 where not exists (select 1 from public.members m where m.trip_id = t.id and m.user_id = t.owner_user and m.removed_at is null);
 
+-- repeats that already charge someone who was removed stop too
+update public.recurring_expenses r set stopped_at = now() from public.members x
+where x.removed_at is not null and x.trip_id = r.trip_id and r.stopped_at is null
+  and (r.paid_by = x.id or r.shares ? x.id::text or coalesce(r.payers, '{}'::jsonb) ? x.id::text);
+
 -- ============ 5. locked trips and removed people
 create or replace function public.add_comment(p_trip uuid, p_root uuid, p_body text) returns uuid
 language plpgsql security definer set search_path = public as $$
@@ -376,6 +381,10 @@ begin
   perform 1 from trips where id = e.trip_id for update; -- a double tap must not start two
   if exists (select 1 from recurring_expenses where id = e.recurring_id and stopped_at is null) then
     raise exception 'this expense already repeats'; end if;
+  if exists (select 1 from members m where m.trip_id = e.trip_id and m.removed_at is not null and (m.id = e.paid_by
+      or exists (select 1 from expense_shares s where s.expense_id = e.id and s.member_id = m.id)
+      or exists (select 1 from expense_payers p where p.expense_id = e.id and p.member_id = m.id))) then
+    raise exception 'someone on this expense has left the trip, so it can''t repeat'; end if;
   if (select count(*) from recurring_expenses where trip_id = e.trip_id and stopped_at is null) >= 20 then
     raise exception 'at most 20 repeating expenses per trip'; end if;
   nxt := public.repeat_next(e.spent_on, e.spent_on, p_frequency);
@@ -511,7 +520,8 @@ revoke all on public.backup_keys, public.client_errors from anon, authenticated;
 do $$
 declare f regprocedure;
 begin
-  for f in select oid::regprocedure from pg_proc where pronamespace = 'public'::regnamespace and prosecdef loop
+  for f in select oid::regprocedure from pg_proc where pronamespace = 'public'::regnamespace and prosecdef
+      and pg_get_userbyid(proowner) = current_user loop
     execute format('alter function %s set search_path = public, pg_temp', f);
   end loop;
 end $$;

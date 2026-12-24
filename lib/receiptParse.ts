@@ -11,7 +11,8 @@ const CASH_LINE = new RegExp(String.raw`^(bar|resto)\b[\s:.]*(${CUR}\s*)?\d`, "i
 const TOTAL = /\b(total|totale|summe|gesamt|tong cong)\b|合計|合计/i;
 const TAX = /\b(gst|vat|tax|service( charge)?|svc|s\/c)\b/i;
 const TIP = /\b(tip|gratuity)\b/i;
-const DISCOUNT = /\b(discount|voucher|promo|savings?|rabatt|sconto)\b/i;
+// "promo" and "savings" are left out: they're usually part of a set meal's name, and a real one has a minus sign
+const DISCOUNT = /\b(discount|voucher|rabatt|sconto|total savings?|savings? total)\b/i;
 
 // "1,234.50", "3,50", "65.000" or "65000" -> a number in major units; null when it doesn't look like a price.
 // `marked`: a currency sign sat next to it, so even "¥80" is a price.
@@ -40,12 +41,13 @@ export function parseReceipt(text: string, digits = 2): Scanned {
     if (amount === null || !(amount > 0)) continue;
     const name = line.slice(0, m.index).replace(new RegExp(String.raw`(\s|[.:*_%-]|${CUR})+$`, "iu"), "").replace(/^[\s.:*_-]+/, "");
     const isTotal = TOTAL.test(line) && !/sub\s?-?total/i.test(line);
-    if (g.neg || g.neg2 || (DISCOUNT.test(line) && !/after|net/i.test(line))) {
+    const minus = g.neg || (g.neg2 && !/[.,]$/.test(g.num)); // "25.000,-" means no cents, not money off
+    if (minus || (DISCOUNT.test(line) && !/after|net/i.test(line))) {
       discount = isTotal ? Math.max(discount, amount) : discount + amount; // a "total savings" line repeats the ones above it
       continue;
     }
     if (isTotal) {
-      if (!TAX.test(line) || /incl/i.test(line)) total = amount; // "Total GST 1.60" is not the bill's total
+      if (!TAX.test(line) || /incl|with/i.test(line)) total = amount; // "Total GST 1.60" is not the bill's total, "Total with GST" is
       continue;
     }
     if (SKIP.test(line) || CASH_LINE.test(line)) continue;

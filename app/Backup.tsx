@@ -21,7 +21,7 @@ export default function Backup() {
     setBusy(true); setMsg("");
     try {
       // the database sends at most 1,000 rows at a time, so every table is read in pages
-      const every = (table: string, cols = "*") => allRows((a, b) => supabase.from(table).select(cols, { count: "exact" }).order("id").range(a, b).overrideTypes<Record<string, unknown>[], { merge: false }>());
+      const every = (table: string, cols = "*") => allRows((a, b) => supabase.from(table).select(cols, { count: "exact" }).order("created_at").order("id").range(a, b).overrideTypes<Record<string, unknown>[], { merge: false }>());
       const [t, m, e, s, c, r] = await Promise.all([
         every("trips"),
         every("members", "id,trip_id,name,is_placeholder,created_at,removed_at"),

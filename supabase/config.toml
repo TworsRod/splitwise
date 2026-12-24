@@ -1,0 +1,3 @@
+# The database trigger calls notify without a sign-in token, so this check must stay off.
+[functions.notify]
+verify_jwt = false

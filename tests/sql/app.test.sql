@@ -252,6 +252,7 @@ select t.eq((select name from members where id = :'mf'), 'Former member', 'the n
 select t.eq(repeat_next('2026-01-31', '2026-01-31', 'monthly'), date '2026-02-28', 'monthly from 31 Jan is 28 Feb');
 select t.eq(repeat_next('2026-01-31', '2026-02-28', 'monthly'), date '2026-03-31', 'then the 31st again');
 select t.as_user(:erin::uuid);
+select t.throws(format($$select make_recurring(%L, 'weekly', null)$$, :'v2'), 'has left the trip');
 select save_expense_v4(null, :'bali', 'Scooter', :'me', 1000, 'SGD', 1, 1000, 'percent', (now() at time zone 'Asia/Singapore')::date - 1,
   jsonb_build_object(:'me', 500, :'mcc', 500), 'transport', null, null, gen_random_uuid(), '{daily}',
   jsonb_build_object(:'me', 600, :'mcc', 400)) as r1 \gset

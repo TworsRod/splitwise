@@ -56,6 +56,13 @@ test("discounts are taken off, not added as items", () => {
   assert.match(checkTotal(r), /discount of 5\.00.*adds up to the receipt total \(25\.00\)/);
   assert.equal(parseReceipt("Fish - 12.00").items.length, 1); // a spaced dash is a separator, not a minus
 });
+test("set meals named promo or savings stay items, and ',-' prices or 'total with GST' aren't misread", () => {
+  const r = parseReceipt("PROMO SET A 12.90\nSavings Set 9.90\nTotal with GST 22.80");
+  assert.deepEqual([r.items.length, r.total, r.discount], [2, "22.80", undefined]);
+  assert.equal(parseReceipt("Set 10.00\nTotal savings 3.00").discount, "3.00");
+  const rp = parseReceipt("Nasi goreng 25.000,-\nEs teh 8.000,-", 0);
+  assert.deepEqual([rp.items.map((i) => i.amount), rp.discount], [["25000", "8000"], undefined]);
+});
 test("tax summaries and included tax don't change the sums, and foreign totals are recognised", () => {
   const r = parseReceipt("Pasta 12,00\nTotale 12,00\nTotal GST 0.99\nGST incl. 0.99\nContanti 20,00\nBar 20,00\nResto 8,00");
   assert.deepEqual([r.items.length, r.tax, r.total], [1, "", "12.00"]);

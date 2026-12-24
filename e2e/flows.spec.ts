@@ -621,3 +621,25 @@ test("a payment marked with no signal is sent when it's back, and a trip past 1,
   await rod.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect.poll(() => fake.tables.settlements.map((x) => x.cents)).toEqual([100100]);
 });
+
+test("a repeating expense whose reply gets lost isn't added twice when it's saved again", async ({ browser }) => {
+  const fake = newFake();
+  const rod = await person(browser, fake, "u-rod");
+  await rod.goto("/");
+  await rod.getByRole("button", { name: "New trip" }).click();
+  await rod.getByLabel("Trip name").fill("Bali");
+  await rod.getByLabel("Your name").fill("Rod");
+  await rod.getByRole("button", { name: "Create trip" }).click();
+  await rod.getByRole("button", { name: "Add expense" }).click();
+  await rod.getByLabel("Amount", { exact: true }).fill("12");
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByRole("button", { name: "Next" }).click();
+  await rod.getByText("Note, tags, photos, repeat").click();
+  await rod.getByLabel("Repeat").selectOption("weekly");
+  fake.lose = "save_expense_v4";
+  await rod.getByRole("button", { name: /^Save / }).click();
+  await expect(rod.getByText("changing photos or repeating needs a connection")).toBeVisible();
+  await rod.getByRole("button", { name: /^Save / }).click();
+  await expect(rod.getByRole("dialog")).toHaveCount(0);
+  expect(fake.tables.expenses.filter((e) => !e.deleted_at)).toHaveLength(1);
+});
