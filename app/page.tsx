@@ -9,7 +9,7 @@ import PullToRefresh from "./PullToRefresh";
 import Account from "./Account";
 import { useTripBalances } from "./useTripBalances";
 import Money from "./Money";
-import { coverColour } from "@/lib/tripLook";
+import { coverColour, dateRange } from "@/lib/tripLook";
 import { plain } from "@/lib/outbox";
 import Sheet from "./Sheet";
 import Hint from "./Hint";
@@ -90,7 +90,7 @@ function QuickSplit() {
   );
 }
 
-type Trip = { id: string; name: string; currency: string; archived_at: string | null; emoji: string | null; hue: number | null };
+type Trip = { id: string; name: string; currency: string; archived_at: string | null; emoji: string | null; hue: number | null; start_on?: string | null; end_on?: string | null };
 
 export default function Home() {
   const router = useRouter();
@@ -118,7 +118,7 @@ export default function Home() {
       return !!target;
     };
     ensureSignedIn()
-      .then(() => supabase.from("trips").select("id,name,currency,archived_at,emoji,hue").order("created_at", { ascending: false }))
+      .then(() => supabase.from("trips").select("id,name,currency,archived_at,emoji,hue,start_on,end_on").order("created_at", { ascending: false }))
       .then((r) => {
         if (r.error) throw new Error(r.error.message);
         const list = r.data ?? [];
@@ -171,6 +171,7 @@ export default function Home() {
           </button>
         )}
       </div>
+      {!ready && !loadErr && user && <p className="rounded-xl bg-notice p-3 text-sm text-notice-fg">You&apos;re not signed in with your email, so your trips aren&apos;t showing. Sign in below with the email you used before to see them, or to start a trip. Joining a friend&apos;s trip works the same way.</p>}
       {!ready && <Account />}
       {accountOpen && <Sheet title="Account" onClose={() => setAccountOpen(false)} tall><Account /></Sheet>}
       {ready && <Tour />}
@@ -181,7 +182,10 @@ export default function Home() {
             <li key={t.id}>
               <Link className="flex min-h-[64px] items-center gap-3 rounded-2xl bg-surface p-4 shadow-sm" href={`/trip/${t.id}`}>
                 <span className="grid size-10 place-items-center rounded-full bg-primary text-lg font-bold text-on-primary" style={{ background: coverColour(t.hue) }} aria-hidden>{t.emoji || initial(t.name)}</span>
-                <span className="min-w-0 flex-1 truncate font-semibold">{t.name}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold">{t.name}</span>
+                  {(t.start_on || t.end_on) && <span className="block truncate text-xs text-subtle">{dateRange(t.start_on ?? null, t.end_on ?? null)}</span>}
+                </span>
                 <span className="text-right text-sm tabular-nums">
                   {bal[t.id] === undefined ? <span className="text-subtle">{t.currency}</span>
                     : bal[t.id] === 0 ? <span className="text-subtle">Settled up</span>
@@ -209,8 +213,8 @@ export default function Home() {
           </ul>
         </details>
       )}
-      <PasteInvite />
-      {ready ? <QuickSplit /> : loadErr || !user ? null : <p className="rounded-xl bg-notice p-3 text-sm text-notice-fg">You&apos;re not signed in with your email, so your trips aren&apos;t showing. Sign in above with the email you used before to see them, or to start a trip. Joining a friend&apos;s trip works the same way.</p>}
+      {/* with trips listed, these live behind "New trip"; a newcomer sees the invite box straight away */}
+      {(!ready || trips.length === 0) && <PasteInvite />}
       {loadErr && <ErrorCard title="Can't load your trips" hint={loadErr} onRetry={() => location.reload()} />}
       {ready && (
         <>
@@ -241,6 +245,10 @@ export default function Home() {
                 {error && <p role="alert" className="text-sm text-negative">{error}</p>}
                 <button disabled={busy} className="min-h-[48px] w-full rounded-xl bg-primary font-semibold text-on-primary disabled:opacity-50">Create trip</button>
               </form>
+              <div className="mt-6 space-y-3 border-t pt-4">
+                <QuickSplit />
+                {trips.length > 0 && <PasteInvite />}
+              </div>
             </Sheet>
           )}
         </>

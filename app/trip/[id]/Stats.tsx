@@ -3,19 +3,20 @@ import { categoryName } from "@/lib/categories";
 import CatIcon from "../../CatIcon";
 import Money from "../../Money";
 import { fmt } from "@/lib/format";
+import { dayLabel } from "@/lib/expenseView";
 import type { ExpenseRow, Member } from "@/lib/types";
 
 // each category gets its own colour in the bar, in a fixed order so it doesn't shuffle when numbers change
 const HUES = [190, 25, 270, 150, 320, 220, 50, 0, 100, 290, 170, 340];
 const swatch = (i: number) => `hsl(${HUES[i % HUES.length]} 55% 48%)`;
 
-function Bars({ rows, cur }: { rows: [string, number][]; cur: string }) {
+function Bars({ rows, cur, extra }: { rows: [string, number][]; cur: string; extra?: (v: number) => string }) {
   const max = Math.max(1, ...rows.map(([, v]) => v));
   return (
     <ul className="space-y-1">
       {rows.map(([k, v]) => (
         <li key={k}>
-          <div className="flex justify-between gap-2"><span className="min-w-0 [overflow-wrap:anywhere]">{k}</span><span className="shrink-0">{fmt(v, cur)}</span></div>
+          <div className="flex justify-between gap-2"><span className="min-w-0 [overflow-wrap:anywhere]">{k}</span><span className="shrink-0 text-right">{fmt(v, cur)}{extra && <span className="text-subtle"> · {extra(v)}</span>}</span></div>
           <div className="h-2 rounded-xl bg-muted-strong"><div className="h-2 rounded-xl bg-primary" style={{ width: `${(v / max) * 100}%` }} /></div>
         </li>
       ))}
@@ -50,8 +51,6 @@ export default function Stats({ expenses, members, cur, budget, startOn, endOn }
           {budget && left > 0 && budget > s.total && (
             <div className="flex justify-between"><span>Budget left over {left} day{left === 1 ? "" : "s"} to go</span><span className="tabular-nums">{fmt(Math.round((budget - s.total) / left), cur)} a day</span></div>
           )}
-          <p className="mb-1 mt-3 text-subtle">Each person&apos;s share, per day</p>
-          <Bars cur={cur} rows={members.map((m) => [m.name, Math.round((s.share[m.id] ?? 0) / days)] as [string, number]).sort((a, b) => b[1] - a[1])} />
         </div>
         {(() => {
           const cats = Object.entries(s.byCategory).sort((a, b) => b[1] - a[1]);
@@ -76,7 +75,7 @@ export default function Stats({ expenses, members, cur, budget, startOn, endOn }
                         </summary>
                         <ul className="mb-2 mt-1 divide-y divide-line border-t">
                           {items.map((x) => (
-                            <li key={x.id} className="flex justify-between gap-2 py-2"><span className="flex min-w-0"><span className="truncate">{x.description}</span><span className="ml-1 shrink-0 text-subtle">· {x.spent_on}</span></span><span className="shrink-0 tabular-nums">{fmt(x.amount_trip_cents, cur)}</span></li>
+                            <li key={x.id} className="flex justify-between gap-2 py-2"><span className="flex min-w-0"><span className="truncate">{x.description}</span><span className="ml-1 shrink-0 text-subtle">· {dayLabel(x.spent_on)}</span></span><span className="shrink-0 tabular-nums">{fmt(x.amount_trip_cents, cur)}</span></li>
                           ))}
                         </ul>
                       </details>
@@ -88,11 +87,11 @@ export default function Stats({ expenses, members, cur, budget, startOn, endOn }
           );
         })()}
         <div className="rounded-2xl bg-surface p-4 shadow-sm"><h3 className="mb-2 font-semibold">Each person&apos;s share of the costs</h3>
-          <Bars cur={cur} rows={members.map((m) => [m.name, s.share[m.id] ?? 0] as [string, number]).sort((a, b) => b[1] - a[1])} /></div>
+          <Bars cur={cur} extra={(v) => `${fmt(Math.round(v / days), cur)} a day`} rows={members.map((m) => [m.name, s.share[m.id] ?? 0] as [string, number]).sort((a, b) => b[1] - a[1])} /></div>
         <div className="rounded-2xl bg-surface p-4 shadow-sm"><h3 className="mb-2 font-semibold">Paid out of pocket</h3>
           <Bars cur={cur} rows={Object.entries(s.paid).sort((a, b) => b[1] - a[1]).map(([k, v]) => [name(k), v])} /></div>
         <div className="rounded-2xl bg-surface p-4 shadow-sm"><h3 className="mb-2 font-semibold">By day</h3>
-          <Bars cur={cur} rows={Object.entries(s.byDay).sort()} /></div>
+          <Bars cur={cur} rows={Object.entries(s.byDay).sort().map(([d, v]) => [dayLabel(d), v])} /></div>
       </div>
     </div>
   );

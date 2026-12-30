@@ -6,7 +6,7 @@ import dynamic from "next/dynamic";
 const CurrencyPicker = dynamic(() => import("../../CurrencyPicker"), { loading: () => <div className="skeleton h-12" aria-hidden /> });
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import PlayCard from "../../PlayCard";
+import Group from "../../Group";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { plain } from "@/lib/outbox";
@@ -26,9 +26,9 @@ function useServerState<T>(value: T) {
   return [state, setState] as const;
 }
 
-export default function Settings({ tripId, trip, members, allMembers, expenses, settlements, recurring, meId, onChange, onEditSeries }: {
+export default function Settings({ tripId, trip, members, allMembers, expenses, settlements, recurring, meId, onChange, onEditSeries, personal, storage }: {
   tripId: string; trip: Trip; members: Member[]; allMembers: Member[]; expenses: ExpenseRow[];
-  settlements: SettlementRow[]; recurring: RecurringRow[]; meId: string; onChange: () => void; onEditSeries: (latest: ExpenseRow) => void;
+  settlements: SettlementRow[]; recurring: RecurringRow[]; meId: string; onChange: () => void; onEditSeries: (latest: ExpenseRow) => void; personal: React.ReactNode; storage: React.ReactNode;
 }) {
   const router = useRouter();
   const [ask, askUi] = useConfirm();
@@ -53,7 +53,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
   }, [msg]);
   const input = "w-full rounded-xl border p-2";
   const btn = "rounded-xl border px-3 py-2";
-  const card = "rounded-2xl bg-surface p-4 shadow-sm";
+  const card = "border-b border-line pb-4 last:border-0 last:pb-0"; // a section inside a group
 
   async function run(p: PromiseLike<{ error: { message: string } | null }>, ok = "Saved.") {
     setMsg(""); // so a second "Saved." gets its own four seconds
@@ -104,133 +104,132 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
   return (
     <div className="space-y-3 text-sm">
       {askUi}
-      <PlayCard />
-      <div className="space-y-3">
-        <div className={`${card} space-y-2`}>
-          <h3 className="font-semibold">{trip.locked_at ? "🔒 Trip is locked" : "Lock this trip"}</h3>
-          <p className="text-subtle">{trip.locked_at ? "Nothing can be added or changed until it's unlocked." : "Once everyone is settled up, lock the trip so nobody can change it by accident."} Only the trip creator can do this.</p>
-          <button className={btn} onClick={() => run(supabase.rpc("set_locked", { p_trip: tripId, p_locked: !trip.locked_at }))}>{trip.locked_at ? "Unlock trip" : "Lock trip"}</button>
-        </div>
-
-        <form className={`${card} space-y-2`} onSubmit={(e) => {
-          e.preventDefault();
-          if (start && end && end < start) return setErr("The end date can't be before the start date.");
-          run(supabase.rpc("set_trip_look", { p_trip: tripId, p_start: start || null, p_end: end || null, p_emoji: emoji.trim() || null, p_hue: hue }));
-        }}>
-          <h3 className="font-semibold">Dates and look</h3>
-          <div className="flex gap-2">
-            <label className="min-w-0 flex-1">Start<input type="date" className={`${input} mt-1`} value={start} onChange={(e) => setStart(e.target.value)} /></label>
-            <label className="min-w-0 flex-1">End<input type="date" className={`${input} mt-1`} value={end} onChange={(e) => setEnd(e.target.value)} /></label>
-          </div>
-          <label className="block">Emoji<input className={`${input} mt-1`} maxLength={8} placeholder="🏝️" value={emoji} onChange={(e) => setEmoji(e.target.value)} /></label>
-          <div role="group" aria-label="Colour" className="flex flex-wrap gap-2">
-            {[null, 0, 25, 150, 190, 220, 270, 320].map((h) => (
-              <button type="button" key={String(h)} aria-pressed={hue === h} aria-label={h === null ? "No colour" : `Colour ${h}`} onClick={() => setHue(h)}
-                className={`grid size-10 place-items-center rounded-full border-2 text-white ${hue === h ? "border-foreground" : "border-transparent"}`} style={{ background: coverColour(h) ?? "var(--muted-strong)" }}>{h === null ? "–" : ""}</button>
-            ))}
-          </div>
-          <p className="text-subtle">Dates label each expense with its day of the trip, and new expenses start inside them.</p>
-          <button className={btn}>Save</button>
-        </form>
-
-        {trip.custom_categories && <CustomCategories tripId={tripId} list={trip.custom_categories} card={card} btn={btn} run={run} />}
-
-        <form className={`${card} space-y-2`} onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("set_local_currency", { p_trip: tripId, p_currency: local })); }}>
-          <h3 className="font-semibold">Destination currency</h3>
-          <CurrencyPicker label="Destination currency" value={local} onChange={setLocal} pinned={[trip.currency]} allowNone="No destination currency" />
-          <p className="text-subtle">New expenses start in this currency. Balances and settling up stay in {trip.currency}.</p>
-          <button className={btn}>Save</button>
-        </form>
-
-        {trip.local_rate !== undefined && trip.local_currency && trip.local_currency !== trip.currency && !trip.locked_at && <TripRate tripId={tripId} home={trip.currency} local={trip.local_currency} rate={trip.local_rate ?? null} card={card} btn={btn} run={run} />}
-
-        <form className={`${card} space-y-2`} onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("update_trip", { p_trip: tripId, p_name: name, p_currency: currency })); }}>
-          <h3 className="font-semibold">Trip</h3>
-          <input className={input} required maxLength={80} aria-label="Trip name" value={name} onChange={(e) => setName(e.target.value)} />
-          <CurrencyPicker label="Home currency" value={currency} onChange={setCurrency} pinned={local ? [local] : []} />
-          <p className="text-subtle">The home currency can only change before the first expense is added. Changing it also clears the budget and stops repeating expenses.</p>
-          <button className={btn}>Save trip</button>
-        </form>
-
-        <form className={`${card} space-y-2`} onSubmit={(e) => {
-          e.preventDefault();
-          // empty or 0 removes the budget; anything unreadable must not remove it by accident
-          const cents = budget.trim() === "" || parseAmount(budget) === 0 ? 0 : toMinor(budget, trip.currency);
-          if (cents === null) return setErr("Enter the budget as a number, like 2000.");
-          run(supabase.rpc("set_budget", { p_trip: tripId, p_cents: cents }));
-        }}>
-          <h3 className="font-semibold">Budget (optional)</h3>
-          <input className={input} inputMode="decimal" aria-label={`Trip budget in ${trip.currency}`} placeholder={`Total for the trip in ${trip.currency}`} value={budget} onChange={(e) => setBudget(e.target.value)} />
-          <button className={btn}>Save budget</button>
-        </form>
-
-        {trip.currency === "SGD" && (
-          <form className={`${card} space-y-2`} onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("set_my_paynow", { p_trip: tripId, p_value: paynow })); }}>
-            <h3 className="font-semibold">My PayNow number (optional)</h3>
-            <input className={input} inputMode="tel" aria-label="My PayNow mobile number" placeholder="9123 4567" value={paynow} onChange={(e) => setPaynow(e.target.value)} />
-            <p className="text-subtle">Friends in this trip will see it so they can pay you with a PayNow QR. Leave empty to remove it.</p>
-            <button className={btn}>Save number</button>
-          </form>
-        )}
-
-        <ReceiptSpace tripId={tripId} locked={!!trip.locked_at} card={card} btn={btn} />
-
-        <details className={card}>
-          <summary className="cursor-pointer font-semibold">People ({members.length})</summary>
-          <ul className="mt-2 space-y-2">
-            {members.map((m) => <PersonRow key={m.id} m={m} isMe={m.id === meId} run={run} ask={ask} />)}
-          </ul>
-          <p className="mt-2 text-subtle">Removing someone hides them and, if they had joined, ends their access and changes the invite link. They need a zero balance first.</p>
-        </details>
-
-        {recurring.filter((r) => !r.stopped_at).length > 0 && (
-          <div className="space-y-2">
-            <h3 className="font-semibold">Repeating expenses</h3>
-            <ul className="space-y-1">
-              {recurring.filter((r) => !r.stopped_at).map((r) => {
-                // editing the latest one (with "future repeats" ticked) is how the whole series changes
-                const latest = expenses.filter((x) => x.recurring_id === r.id).sort((a, b) => b.spent_on.localeCompare(a.spent_on) || b.created_at.localeCompare(a.created_at))[0];
-                return (
-                  <li key={r.id} className="flex items-center justify-between gap-2">
-                    <span className="min-w-0 [overflow-wrap:anywhere]">{r.description} · {fmt(r.amount_cents, r.currency)} {r.frequency} · next {r.next_on}</span>
-                    <span className="flex shrink-0 gap-2">
-                      {latest && !trip.locked_at && <button className="min-h-[44px] underline" aria-label={`Edit the repeating ${r.description}`} onClick={() => onEditSeries(latest)}>Edit</button>}
-                      <button className="min-h-[44px] underline" onClick={async () => { if (await ask(`Stop repeating "${r.description}"? The ones already added stay.`, "Stop repeating")) run(supabase.rpc("stop_recurring", { p_id: r.id }), "Stopped."); }}>Stop</button>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
-
-        <div className={`${card} space-y-2`}>
-          <button className={btn} onClick={async () => {
-            if (!(await ask("Make a new invite link? The old link will stop working for new people (everyone already in stays in).", "Make new link", false))) return;
-            const { data, error } = await supabase.rpc("regenerate_invite", { p_trip: tripId });
-            if (error) { setErr(plain(error.message)); return; }
-            setLink(`${location.origin}/join#${data}`); setErr(""); onChange();
-          }}>New invite link</button>
-          {link && <p className="break-all">New link: {link}</p>}
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <Link className={`${btn} inline-flex items-center`} href={`/trip/${tripId}/summary`}>Trip summary (print or save as PDF)</Link>
-          <button className={btn} onClick={exportXlsx}>Download as Excel (.xlsx)</button>
-          <button className={btn} onClick={exportCsv}>Download as CSV</button>
-          <button className={btn} onClick={async () => {
-            const { error } = await supabase.rpc("set_archived", { p_trip: tripId, p_archived: !trip.archived_at });
-            if (error) setErr(plain(error.message)); else if (!trip.archived_at) router.push("/"); else onChange();
-          }}>{trip.archived_at ? "Restore trip" : "Archive trip"}</button>
-        </div>
-        {/* the same pop-up as a failed delete, so the result of a Save higher up the page is seen */}
-        {(msg || err) && (
-          <div role={err ? "alert" : "status"} className="fixed inset-x-4 bottom-28 z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl bg-foreground px-4 py-3 text-background shadow-lg">
-            <span className="min-w-0 [overflow-wrap:anywhere]">{err || msg}</span>
-            <button className="shrink-0 font-semibold underline" onClick={() => { setMsg(""); setErr(""); }}>Dismiss</button>
-          </div>
-        )}
+      <Group title={`People (${members.length})`}>
+      <div className={card}>
+        <ul className="mt-2 space-y-2">
+          {members.map((m) => <PersonRow key={m.id} m={m} isMe={m.id === meId} run={run} ask={ask} />)}
+        </ul>
+        <p className="mt-2 text-subtle">Removing someone hides them and, if they had joined, ends their access and changes the invite link. They need a zero balance first.</p>
       </div>
+      <div className={`${card} space-y-2`}>
+        <button className={btn} onClick={async () => {
+          if (!(await ask("Make a new invite link? The old link will stop working for new people (everyone already in stays in).", "Make new link", false))) return;
+          const { data, error } = await supabase.rpc("regenerate_invite", { p_trip: tripId });
+          if (error) { setErr(plain(error.message)); return; }
+          setLink(`${location.origin}/join#${data}`); setErr(""); onChange();
+        }}>New invite link</button>
+        {link && <p className="break-all">New link: {link}</p>}
+      </div>
+      </Group>
+      <Group title="Trip settings">
+      <form className={`${card} space-y-2`} onSubmit={(e) => {
+        e.preventDefault();
+        if (start && end && end < start) return setErr("The end date can't be before the start date.");
+        run(supabase.rpc("set_trip_look", { p_trip: tripId, p_start: start || null, p_end: end || null, p_emoji: emoji.trim() || null, p_hue: hue }));
+      }}>
+        <h3 className="font-semibold">Dates and look</h3>
+        <div className="flex gap-2">
+          <label className="min-w-0 flex-1">Start<input type="date" className={`${input} mt-1`} value={start} onChange={(e) => setStart(e.target.value)} /></label>
+          <label className="min-w-0 flex-1">End<input type="date" className={`${input} mt-1`} value={end} onChange={(e) => setEnd(e.target.value)} /></label>
+        </div>
+        <label className="block">Emoji<input className={`${input} mt-1`} maxLength={8} placeholder="🏝️" value={emoji} onChange={(e) => setEmoji(e.target.value)} /></label>
+        <div role="group" aria-label="Colour" className="flex flex-wrap gap-2">
+          {[null, 0, 25, 150, 190, 220, 270, 320].map((h) => (
+            <button type="button" key={String(h)} aria-pressed={hue === h} aria-label={h === null ? "No colour" : `Colour ${h}`} onClick={() => setHue(h)}
+              className={`grid size-10 place-items-center rounded-full border-2 text-white ${hue === h ? "border-foreground" : "border-transparent"}`} style={{ background: coverColour(h) ?? "var(--muted-strong)" }}>{h === null ? "–" : ""}</button>
+          ))}
+        </div>
+        <p className="text-subtle">Dates label each expense with its day of the trip, and new expenses start inside them.</p>
+        <button className={btn}>Save</button>
+      </form>
+
+      {trip.custom_categories && <CustomCategories tripId={tripId} list={trip.custom_categories} card={card} btn={btn} run={run} />}
+
+      <form className={`${card} space-y-2`} onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("set_local_currency", { p_trip: tripId, p_currency: local })); }}>
+        <h3 className="font-semibold">Destination currency</h3>
+        <CurrencyPicker label="Destination currency" value={local} onChange={setLocal} pinned={[trip.currency]} allowNone="No destination currency" />
+        <p className="text-subtle">New expenses start in this currency. Balances and settling up stay in {trip.currency}.</p>
+        <button className={btn}>Save</button>
+      </form>
+
+      {trip.local_rate !== undefined && trip.local_currency && trip.local_currency !== trip.currency && !trip.locked_at && <TripRate tripId={tripId} home={trip.currency} local={trip.local_currency} rate={trip.local_rate ?? null} card={card} btn={btn} run={run} />}
+
+      <form className={`${card} space-y-2`} onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("update_trip", { p_trip: tripId, p_name: name, p_currency: currency })); }}>
+        <h3 className="font-semibold">Trip</h3>
+        <input className={input} required maxLength={80} aria-label="Trip name" value={name} onChange={(e) => setName(e.target.value)} />
+        <CurrencyPicker label="Home currency" value={currency} onChange={setCurrency} pinned={local ? [local] : []} />
+        <p className="text-subtle">The home currency can only change before the first expense is added. Changing it also clears the budget and stops repeating expenses.</p>
+        <button className={btn}>Save trip</button>
+      </form>
+
+      <form className={`${card} space-y-2`} onSubmit={(e) => {
+        e.preventDefault();
+        // empty or 0 removes the budget; anything unreadable must not remove it by accident
+        const cents = budget.trim() === "" || parseAmount(budget) === 0 ? 0 : toMinor(budget, trip.currency);
+        if (cents === null) return setErr("Enter the budget as a number, like 2000.");
+        run(supabase.rpc("set_budget", { p_trip: tripId, p_cents: cents }));
+      }}>
+        <h3 className="font-semibold">Budget (optional)</h3>
+        <input className={input} inputMode="decimal" aria-label={`Trip budget in ${trip.currency}`} placeholder={`Total for the trip in ${trip.currency}`} value={budget} onChange={(e) => setBudget(e.target.value)} />
+        <button className={btn}>Save budget</button>
+      </form>
+      {recurring.filter((r) => !r.stopped_at).length > 0 && (
+        <div className="space-y-2">
+          <h3 className="font-semibold">Repeating expenses</h3>
+          <ul className="space-y-1">
+            {recurring.filter((r) => !r.stopped_at).map((r) => {
+              // editing the latest one (with "future repeats" ticked) is how the whole series changes
+              const latest = expenses.filter((x) => x.recurring_id === r.id).sort((a, b) => b.spent_on.localeCompare(a.spent_on) || b.created_at.localeCompare(a.created_at))[0];
+              return (
+                <li key={r.id} className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{r.description} · {fmt(r.amount_cents, r.currency)} {r.frequency} · next {r.next_on}</span>
+                  <span className="flex shrink-0 gap-2">
+                    {latest && !trip.locked_at && <button className="min-h-[44px] underline" aria-label={`Edit the repeating ${r.description}`} onClick={() => onEditSeries(latest)}>Edit</button>}
+                    <button className="min-h-[44px] underline" onClick={async () => { if (await ask(`Stop repeating "${r.description}"? The ones already added stay.`, "Stop repeating")) run(supabase.rpc("stop_recurring", { p_id: r.id }), "Stopped."); }}>Stop</button>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      <div className={`${card} space-y-2`}>
+        <h3 className="font-semibold">{trip.locked_at ? "🔒 Trip is locked" : "Lock this trip"}</h3>
+        <p className="text-subtle">{trip.locked_at ? "Nothing can be added or changed until it's unlocked." : "Once everyone is settled up, lock the trip so nobody can change it by accident."} Only the trip creator can do this.</p>
+        <button className={btn} onClick={() => run(supabase.rpc("set_locked", { p_trip: tripId, p_locked: !trip.locked_at }))}>{trip.locked_at ? "Unlock trip" : "Lock trip"}</button>
+      </div>
+      </Group>
+      <Group title="Notifications and PayNow">
+      {trip.currency === "SGD" && (
+        <form className={`${card} space-y-2`} onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("set_my_paynow", { p_trip: tripId, p_value: paynow })); }}>
+          <h3 className="font-semibold">My PayNow number (optional)</h3>
+          <input className={input} inputMode="tel" aria-label="My PayNow mobile number" placeholder="9123 4567" value={paynow} onChange={(e) => setPaynow(e.target.value)} />
+          <p className="text-subtle">Friends in this trip will see it so they can pay you with a PayNow QR. Leave empty to remove it.</p>
+          <button className={btn}>Save number</button>
+        </form>
+      )}
+        {personal}
+      </Group>
+      <Group title="Export, photos and archive">
+      <div className="flex flex-wrap gap-2">
+        <Link className={`${btn} inline-flex items-center`} href={`/trip/${tripId}/summary`}>Trip summary (print or save as PDF)</Link>
+        <button className={btn} onClick={exportXlsx}>Download as Excel (.xlsx)</button>
+        <button className={btn} onClick={exportCsv}>Download as CSV</button>
+        <button className={btn} onClick={async () => {
+          const { error } = await supabase.rpc("set_archived", { p_trip: tripId, p_archived: !trip.archived_at });
+          if (error) setErr(plain(error.message)); else if (!trip.archived_at) router.push("/"); else onChange();
+        }}>{trip.archived_at ? "Restore trip" : "Archive trip"}</button>
+      </div>
+      <ReceiptSpace tripId={tripId} locked={!!trip.locked_at} card={card} btn={btn} />
+        {storage}
+      </Group>
+      {/* the same pop-up as a failed delete, so the result of a Save higher up the page is seen */}
+      {(msg || err) && (
+        <div role={err ? "alert" : "status"} className="fixed inset-x-4 bottom-28 z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl bg-foreground px-4 py-3 text-background shadow-lg">
+          <span className="min-w-0 [overflow-wrap:anywhere]">{err || msg}</span>
+          <button className="shrink-0 font-semibold underline" onClick={() => { setMsg(""); setErr(""); }}>Dismiss</button>
+        </div>
+      )}
     </div>
   );
 }

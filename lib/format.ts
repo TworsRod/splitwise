@@ -110,3 +110,9 @@ export function roundPlan<P extends { from: string; cents: number }>(plan: P[], 
     return { ...p, cents: roundTo(sum[p.from], unit) - before };
   }).filter((p) => p.cents > 0);
 }
+
+/** An exchange rate the way a money changer says it: "1 SGD = 20,000 VND" rather than "1 VND = 0.00005 SGD". */
+export function rateText(from: string, to: string, rate: number): string {
+  const n = (v: number) => v.toLocaleString("en", { maximumSignificantDigits: 6 });
+  return rate > 0 && rate < 1 ? `1 ${to} = ${n(1 / rate)} ${from}` : `1 ${from} = ${n(rate)} ${to}`;
+}

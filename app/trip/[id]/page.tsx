@@ -11,8 +11,10 @@ import ErrorCard from "../../ErrorCard";
 import { flushOutbox, hiddenByQueue, isNetworkError, loadOutbox, pendingToExpense, plain, removeFromOutbox, setOutboxError, type Pending } from "@/lib/outbox";
 import type { CommentRow, ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
 import Account from "../../Account";
+import Group from "../../Group";
+import PlayCard from "../../PlayCard";
 import { isLaunch, setLast } from "@/lib/lastTrip";
-import { between, nextToPay, settledBefore, toMoney } from "@/lib/expenseView";
+import { between, dayLabel, nextToPay, settledBefore, toMoney } from "@/lib/expenseView";
 import { missingMigrations } from "@/lib/schema";
 import { coverColour, dateRange } from "@/lib/tripLook";
 import PullToRefresh from "../../PullToRefresh";
@@ -90,6 +92,7 @@ function AddPerson({ tripId, members, onAdded }: { tripId: string; members: Memb
 export default function TripPage() {
   const { id } = useParams<{ id: string }>();
   const [aq, setAq] = useState(""); // activity search
+  const [focus, setFocus] = useState<string | undefined>(); // an expense tapped in Activity
   const [trip, setTrip] = useState<Trip | null>(null);
   const [allMembers, setAllMembers] = useState<Member[]>([]);
   const [allExpenses, setAllExpenses] = useState<ExpenseRow[]>([]);
@@ -322,7 +325,7 @@ export default function TripPage() {
         {(trip.emoji || trip.hue !== null) && <span className="grid size-10 shrink-0 place-items-center rounded-full text-xl text-white" style={{ background: coverColour(trip.hue) }} aria-hidden>{trip.emoji || initial(trip.name)}</span>}
         <div className="min-w-0">
           <h1 className="truncate text-xl font-bold leading-tight">{trip.name}</h1>
-          <p className="text-sm text-subtle">{dateRange(trip.start_on, trip.end_on) && <>{dateRange(trip.start_on, trip.end_on)}<br /></>}{people} {people === 1 ? "person" : "people"} · {cur}</p>
+          <p className="text-sm text-subtle">{dateRange(trip.start_on, trip.end_on) && <>{dateRange(trip.start_on, trip.end_on)}<br /></>}{members.length} {members.length === 1 ? "person" : "people"} · {cur}</p>
         </div>
       </header>
 
@@ -399,7 +402,7 @@ export default function TripPage() {
   </div>}
           {(tab === "expenses" || wide) && <div>
 
-        <ExpenseList expenses={expenses} allRows={allExpenses} readOnly={!!trip.locked_at} canAdd={canAdd} members={allMembers} comments={comments} meId={meId} cur={cur} tripId={id} settledBefore={cutoff} startOn={trip.start_on}
+        <ExpenseList expenses={expenses} allRows={allExpenses} readOnly={!!trip.locked_at} canAdd={canAdd} members={allMembers} comments={comments} meId={meId} cur={cur} tripId={id} settledBefore={cutoff} startOn={trip.start_on} focus={focus}
           onEdit={(x) => setForm({ editing: x })} onDuplicate={(x) => setForm({ editing: x, duplicate: true })} onChange={load} />
           </div>}
         </div>
@@ -422,8 +425,19 @@ export default function TripPage() {
               <>
                 <input className="mb-3 w-full rounded-xl border bg-input-bg p-3" type="search" placeholder="Search activity" aria-label="Search activity" value={aq} onChange={(e) => setAq(e.target.value)} />
                 {hits.length === 0 ? <p className="text-sm text-subtle">Nothing matches &quot;{aq.trim()}&quot;.</p> : (
-                  <ul className="space-y-3 text-sm [overflow-wrap:anywhere]">
-                    {hits.slice(0, q ? 200 : 60).map((h, i) => <li key={i}><span className="text-xs text-subtle">{new Date(h.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span><br />{h.text}</li>)}
+                  <ul className="text-sm [overflow-wrap:anywhere]">
+                    {hits.slice(0, q ? 200 : 60).map((h, i, all) => {
+                      const day = new Date(h.at).toLocaleDateString("en-CA"), prev = i ? new Date(all[i - 1].at).toLocaleDateString("en-CA") : "";
+                      const body = <><span className="block">{h.text}</span><span className="text-xs text-subtle">{new Date(h.at).toLocaleTimeString([], { timeStyle: "short" })}</span></>;
+                      return (
+                        <Fragment key={i}>
+                          {day !== prev && <li className="pb-1 pt-3 text-xs font-semibold text-subtle">{dayLabel(day)}</li>}
+                          <li className="border-b border-line">{h.open
+                            ? <button type="button" className="flex min-h-[44px] w-full items-center gap-2 py-2 text-left" onClick={() => { setFocus(h.open); setTab("expenses"); }}><span className="min-w-0 flex-1">{body}</span><span className="opacity-40" aria-hidden>›</span></button>
+                            : <div className="py-2">{body}</div>}</li>
+                        </Fragment>
+                      );
+                    })}
                   </ul>
                 )}
               </>
@@ -450,11 +464,10 @@ export default function TripPage() {
             )}
           </section>
           {!anon && !trip.locked_at && <AddPerson tripId={id} onAdded={load} members={members} />}
-          {!anon && <Notifications />}
-          {!anon && <StorageMeter />}
-          {!anon && <Settings tripId={id} trip={trip} members={members} allMembers={allMembers} expenses={expenses} settlements={liveSettlements}
+          {!anon && <Settings personal={<Notifications />} storage={<StorageMeter />} tripId={id} trip={trip} members={members} allMembers={allMembers} expenses={expenses} settlements={liveSettlements}
             recurring={recurring} meId={meId} onChange={load} onEditSeries={(x) => setForm({ editing: x, seriesOn: true })} />}
-          {!anon && <Account />}
+          {!anon && <Group title="Account"><Account /></Group>}
+          <PlayCard />
         </>
       )}
 
@@ -470,7 +483,7 @@ export default function TripPage() {
                 </li>
               )}
               <li>
-                <button onClick={() => { setTab(t.id); window.scrollTo({ top: 0 }); }} aria-current={tab === t.id ? "page" : undefined}
+                <button onClick={() => { setTab(t.id); setFocus(undefined); window.scrollTo({ top: 0 }); }} aria-current={tab === t.id ? "page" : undefined}
                   className={`flex w-full flex-col items-center gap-0.5 py-2 text-[11px] font-medium min-[360px]:text-xs ${tab === t.id ? "text-primary" : "text-subtle"}`}>
                   <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={t.icon} /></svg>
                   {t.label}

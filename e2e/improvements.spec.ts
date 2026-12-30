@@ -29,8 +29,10 @@ test("a pasted invite link joins, one tap saves, and a balance explains itself",
 
   const ana = await person(browser, fake, "u-ana");
   await ana.goto("/");
+  await ana.getByRole("button", { name: "New trip" }).click();
   await ana.getByLabel("Have an invite link? Paste it here").fill(`Join us! https://x.app/join#${trip.invite_code} see you`);
   await ana.getByRole("button", { name: "Open" }).click();
+  await ana.waitForURL(/\/join/); // the New trip sheet has a "Your name" box too
   await ana.getByLabel("Your name").fill("Ana");
   await ana.getByRole("button", { name: "Join trip" }).click();
   await expect(ana.getByRole("region", { name: "Add to Home Screen" })).toBeVisible();
@@ -118,6 +120,7 @@ test("one rate for the trip, and editing a repeat changes the whole series", asy
   const rod = await newTrip(browser, fake, "VND");
 
   await rod.getByRole("button", { name: "More", exact: true }).click();
+  await rod.locator("summary", { hasText: "Trip settings" }).click();
   await rod.getByLabel("I changed (SGD)").fill("100");
   await rod.getByLabel("and got (VND)").fill("0");
   await rod.getByRole("button", { name: "Use this rate" }).click();
@@ -139,6 +142,7 @@ test("one rate for the trip, and editing a repeat changes the whole series", asy
   fake.tables.recurring_expenses.push({ id: "r1", trip_id: e.trip_id, description: e.description, frequency: "weekly", next_on: "2099-01-01", ends_on: null, stopped_at: null, amount_cents: e.amount_cents, currency: e.currency });
   await rod.reload();
   await rod.getByRole("button", { name: "More", exact: true }).click();
+  await rod.locator("summary", { hasText: "Trip settings" }).click();
   await rod.getByRole("button", { name: "Edit the repeating Food" }).click();
   await rod.getByRole("button", { name: "Next" }).click();
   await rod.getByRole("button", { name: "Next" }).click();

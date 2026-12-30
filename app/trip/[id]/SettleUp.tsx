@@ -129,11 +129,15 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
         </details>
       )}
       {full.length > 0 && (
+      <details className="group text-sm">
+        <summary className="flex min-h-[44px] cursor-pointer list-none items-center gap-2">
+          Options<span className="opacity-40 transition-transform group-open:rotate-90" aria-hidden>›</span>
+        </summary>
+        <div className="space-y-3">
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={round} onChange={(e) => { setRound(e.target.checked); try { localStorage.setItem("roundPay", e.target.checked ? "1" : "0"); } catch { /* optional */ } }} />
           Round payments to the nearest {fmt(unit, cur)}
         </label>
-      )}
       {round && full.length > plan.length && <p className="text-xs text-subtle">Leftovers smaller than that are ignored.</p>}
 
       {plan.length > 0 && (
@@ -150,6 +154,9 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
           <span className="mt-1 block"><CurrencyPicker label="Other currency" value={alt} onChange={setAlt} allowNone="None" pinned={[cur]} /></span>
           {alt.length === 3 && alt !== cur && !altRate && <span className="ml-2 text-subtle">looking up the rate…</span>}
         </label>
+      )}
+        </div>
+      </details>
       )}
       {err && <p role="alert" className="text-sm text-negative">{err}</p>}
 
@@ -192,7 +199,7 @@ function MarkPaid({ p, cur, onPay, big }: { p: Settlement; cur: string; onPay: (
       setSaving(false);
     }}>
       <input className="w-20 rounded-xl border p-1" inputMode="decimal" aria-label="Amount paid" value={amt} onChange={(e) => setAmt(e.target.value)} />
-      <button data-haptic="strong" className="rounded-xl bg-primary px-2 py-1 text-on-primary">OK</button>
+      <button data-haptic="strong" className="rounded-xl bg-primary px-2 py-1 text-on-primary">Confirm</button>
       <button type="button" className="px-1" aria-label="Cancel" onClick={() => setOpen(false)}>✕</button>
     </form>
   );
