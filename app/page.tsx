@@ -16,6 +16,7 @@ import { makeTrip } from "./makeTrip";
 import { planRestore } from "@/lib/restore";
 import Hint from "./Hint";
 import Tour from "./Tour";
+import { usePhoneBrowser } from "./InstallSteps";
 import ErrorCard from "./ErrorCard";
 import { getLast, isLaunch, resumeTarget, setLast } from "@/lib/lastTrip";
 import { inviteCode, keepInvite } from "@/lib/invite";
@@ -134,6 +135,7 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const { user, ready } = useAuth();
   const bal = useTripBalances();
+  const phone = usePhoneBrowser();
 
   // the trip list from last time shows at once; the fresh one replaces it
   // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
@@ -201,7 +203,7 @@ export default function Home() {
           </button>
         )}
       </div>
-      {!ready && !loadErr && user && <p className="rounded-xl bg-notice p-3 text-sm text-notice-fg">You&apos;re not signed in with your email, so your trips aren&apos;t showing. Sign in below with the email you used before to see them, or to start a trip. Joining a friend&apos;s trip works the same way.</p>}
+      {!ready && !loadErr && user && phone === "" && <p className="rounded-xl bg-notice p-3 text-sm text-notice-fg">You&apos;re not signed in with your email, so your trips aren&apos;t showing. Sign in below with the email you used before to see them, or to start a trip. Joining a friend&apos;s trip works the same way.</p>}
       {!ready && <Account />}
       {accountOpen && <Sheet title="Account" onClose={() => setAccountOpen(false)} tall><Account /></Sheet>}
       {ready && <Tour />}
@@ -245,7 +247,7 @@ export default function Home() {
         </details>
       )}
       {/* with trips listed, these live behind "New trip"; a newcomer sees the invite box straight away */}
-      {(!ready || trips.length === 0) && <PasteInvite />}
+      {(ready ? trips.length === 0 : phone === "") && <PasteInvite />}
       {loadErr && <ErrorCard title="Can't load your trips" hint={loadErr} onRetry={() => location.reload()} />}
       {ready && (
         <>

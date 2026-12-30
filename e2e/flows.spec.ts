@@ -77,7 +77,18 @@ test("a visitor with only a temporary account can look but must sign in to add e
   await rod.getByRole("button", { name: "Create trip" }).click();
   await expect(rod.getByRole("heading", { name: /Bali/ })).toBeVisible();
 
+  // in a phone browser there's no sign-in form, only how to add the app, and the link to paste there
+  const browsing = await person(browser, fake, "u-browsing", true);
+  await browsing.goto(`/join/${fake.tables.trips[0].invite_code}`);
+  await expect(browsing.getByRole("region", { name: "Add the app to your Home Screen to sign in" })).toBeVisible();
+  await expect(browsing.getByRole("button", { name: "Copy the invite link" })).toBeVisible();
+  await expect(browsing.getByPlaceholder("you@example.com")).toHaveCount(0);
+  await browsing.goto("/");
+  await expect(browsing.getByRole("region", { name: "Add the app to your Home Screen to sign in" })).toBeVisible();
+  await expect(browsing.getByPlaceholder("you@example.com")).toHaveCount(0);
+
   const visitor = await person(browser, fake, "u-visitor", true);
+  await visitor.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true })); // opened from the Home Screen
   await visitor.goto(`/join/${fake.tables.trips[0].invite_code}`);
   await expect(visitor.getByText("First, sign in with your email")).toBeVisible();
   await expect(visitor.getByRole("button", { name: "Join trip" })).toHaveCount(0);
