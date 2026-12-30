@@ -38,7 +38,7 @@ const dayIso = (back = 0) => new Date(Date.now() - back * 864e5).toLocaleDateStr
 
 const MODES = [
   ["equal", "Equally"], ["exact", "Exact amounts"], ["percent", "Percentages"], ["shares", "Shares"],
-  ["itemised", "By item (extras shared in proportion)"],
+  ["itemised", "By item"],
 ] as const;
 
 type ItemRow = { name: string; amount: string; people: Record<string, boolean> };
@@ -129,7 +129,17 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, local
   const [savedId, setSavedId] = useState<string | null>(null); // saved, but a photo or the repeat failed: trying again must change it, not add another
   const rateTyped = useRef(false); // a rate typed by hand stays until the currency changes
   const attempt = useRef({ key: "", ref: "" });
-  const pickCurrency = (c: string) => { rateTyped.current = false; setCurrency(c); };
+  // shown as "1 home = N foreign" when the foreign unit is worth less; `rate` itself is always foreign -> home
+  const [flip, setFlip] = useState(Number(rate) > 0 && Number(rate) < 1);
+  const [typedRate, setTypedRate] = useState<string | null>(null);
+  const autoRate = (r: string) => { setRate(r); setTypedRate(null); if (Number(r) > 0) setFlip(Number(r) < 1); };
+  const pickCurrency = (c: string) => { rateTyped.current = false; setTypedRate(null); setCurrency(c); };
+  const rateBox = typedRate ?? (flip && Number(rate) > 0 ? String(Number((1 / Number(rate)).toPrecision(6))) : rate);
+  function typeRate(v: string) {
+    rateTyped.current = true; setTypedRate(v);
+    const n = parseAmount(v);
+    setRate(!flip ? v : n > 0 ? String(Number((1 / n).toPrecision(8))) : "");
+  }
 
   // the trip's own rate (what the money changer gave), used instead of looking one up
   const tripRate = localRate && currency === localCurrency && currency !== tripCurrency ? String(Number(localRate)) : "";
@@ -139,14 +149,14 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, local
     if (rateTyped.current || currency.length !== 3) return;
     // back on the saved currency and date: back to the saved rate, not whatever the other currency left behind
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the rate follows the currency and date
-    if (editing && currency === editing.currency && spentOn === editing.spent_on) { setRate(String(editing.rate)); setRateNote(""); return; }
-    if (tripRate) { setRate(tripRate); setRateNote(""); return; }
+    if (editing && currency === editing.currency && spentOn === editing.spent_on) { autoRate(String(editing.rate)); setRateNote(""); return; }
+    if (tripRate) { autoRate(tripRate); setRateNote(""); return; }
     let live = true;
-    setRate(currency === tripCurrency ? "1" : "");
+    autoRate(currency === tripCurrency ? "1" : "");
     setRateNote("Looking up today's rate…");
     fetchRateCached(currency, tripCurrency, spentOn).then((r) => {
       if (!live || rateTyped.current) return;
-      if (r) { setRate(String(r.rate)); setRateNote(r.cachedOn ? `No connection. Using the last rate this phone saw for ${currency} (from ${r.cachedOn}). Change it if you know a better one.` : ""); } else setRateNote(`Couldn't look up ${currency} to ${tripCurrency} (no connection, or an unknown currency). Type the rate you got.`);
+      if (r) { autoRate(String(r.rate)); setRateNote(r.cachedOn ? `No connection. Using the last rate this phone saw for ${currency} (from ${r.cachedOn}). Change it if you know a better one.` : ""); } else setRateNote(`Couldn't look up ${currency} to ${tripCurrency} (no connection, or an unknown currency). Type the rate you got.`);
     });
     return () => { live = false; };
   }, [currency, tripCurrency, editing, spentOn, tripRate]);
@@ -395,7 +405,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, local
                 const mag = 10 ** Math.floor(Math.log10(raw));
                 const n = Math.max(digits(currency) === 0 ? 1 : 0.01, Math.round(raw / mag) * mag); // one significant figure, e.g. 100000 dong
                 const txt = String(Number(n.toFixed(digits(currency))));
-                return <button type="button" key={v} onClick={() => setAmount(txt)} className="min-h-[40px] shrink-0 rounded-full border bg-input-bg px-4 text-sm font-medium tabular-nums">{txt}</button>;
+                return <button type="button" key={v} onClick={() => setAmount(txt)} className="min-h-[40px] shrink-0 rounded-full border bg-input-bg px-4 text-sm font-medium tabular-nums">{groupDigits(txt)}</button>;
               })}
             </div>
           )}
@@ -405,14 +415,16 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, local
               : <span key={i} />)}
           </div>
           {currency !== tripCurrency && (
-            <div className="space-y-1 rounded-xl bg-muted p-3 text-sm">
-              <label className="flex flex-wrap items-center gap-2">1 {currency} =
-                <input className="w-28 rounded-xl border bg-input-bg p-2" inputMode="decimal" aria-label="Exchange rate" value={rate} onChange={(x) => { rateTyped.current = true; setRate(x.target.value); }} /> {tripCurrency}
-              </label>
-              {Number(rate) > 0 && (itemised ? itemisedTotal : toMinor(amount, currency)) ? <p className="font-semibold tabular-nums">≈ {fmt(convertMinor((itemised ? itemisedTotal : toMinor(amount, currency))!, currency, tripCurrency, Number(rate)), tripCurrency)}</p> : null}
+            <div className="space-y-1 rounded-xl bg-muted px-3 py-2 text-sm">
+              <div className="flex flex-wrap items-center gap-x-3">
+                <label className="flex items-center gap-2">1 {flip ? tripCurrency : currency} =
+                  <input className="w-24 rounded-xl border bg-input-bg p-2" inputMode="decimal" aria-label="Exchange rate" value={rateBox} onChange={(x) => typeRate(x.target.value)} /> {flip ? currency : tripCurrency}
+                </label>
+                {Number(rate) > 0 && (itemised ? itemisedTotal : toMinor(amount, currency)) ? <p className="ml-auto font-semibold tabular-nums">≈ {fmt(convertMinor((itemised ? itemisedTotal : toMinor(amount, currency))!, currency, tripCurrency, Number(rate)), tripCurrency)}</p> : null}
+              </div>
               {rateNote
                 ? <p role="status" className="rounded-xl bg-notice p-2 text-notice-fg">{rateNote}</p>
-                : <p className="text-subtle">{rate === tripRate ? "The trip's own rate. Change it if you paid by card." : "Rate filled in for you. Change it if your card used a different one."}</p>}
+                : <p className="text-xs text-subtle">{rate === tripRate ? "The trip's own rate. Change it if you paid by card." : "Filled in for you. Change it if your card differed."}</p>}
             </div>
           )}
           <label className={lbl}>What for?
@@ -428,9 +440,9 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, local
                 className="min-h-[40px] shrink-0 rounded-full border bg-input-bg px-4 text-sm">{h.d}</button>
             ))}
           </div>
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Category">
+          <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Category">
             {allCategories().map(([k, l]) => (
-              <button type="button" key={k} aria-pressed={category === k} onClick={() => pickCategory(k)} className={`${pill(category === k)} inline-flex items-center gap-1.5`}><CatIcon k={k} className="size-4" />{l.split(" ").slice(1).join(" ")}</button>
+              <button type="button" key={k} aria-pressed={category === k} onClick={() => pickCategory(k)} className={`${pill(category === k)} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap`}><CatIcon k={k} className="size-4" />{l.split(" ").slice(1).join(" ")}</button>
             ))}
           </div>
         </div>
@@ -512,8 +524,8 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, local
                 Items {fmt(itemMinor, currency)} · SC/GST/extras {fmt(extrasMinor, currency)} · Total {fmt(itemisedTotal, currency)}
               </p>
               <div className="flex gap-2">
-                <input className={input} inputMode="decimal" aria-label="Service charge percent" placeholder="Check: service charge %" value={sc} onChange={(x) => setSc(x.target.value)} />
-                <input className={input} inputMode="decimal" aria-label="GST percent" placeholder="Check: GST %" value={gst} onChange={(x) => setGst(x.target.value)} />
+                <input className={input} inputMode="decimal" aria-label="Service charge percent" placeholder="Service %" value={sc} onChange={(x) => setSc(x.target.value)} />
+                <input className={input} inputMode="decimal" aria-label="GST percent" placeholder="GST %" value={gst} onChange={(x) => setGst(x.target.value)} />
               </div>
               {pctOn && Math.abs(extrasMinor - (scM + gstM)) > 2 && <p role="status" className="text-xs text-negative tabular-nums">At those rates the extras would be {fmt(scM + gstM, currency)}, not {fmt(extrasMinor, currency)}. Check the prices or the rates (you can still save).</p>}
               <p className="text-xs text-subtle">Type the total after tax in step 1 and each item at its price before tax. The extra (service charge, GST) is shared in proportion to what each person ordered. The % boxes are just a check.</p>
@@ -523,15 +535,6 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, local
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <button type="button" className={pill(members.every((m) => inc[m.id]))} onClick={() => setInc(Object.fromEntries(members.map((m) => [m.id, !m.removed_at || inc[m.id]])))}>Select all</button>
               <button type="button" className={pill(members.every((m) => !inc[m.id]))} onClick={() => setInc(Object.fromEntries(members.map((m) => [m.id, false])))}>Select none</button>
-              {members.length > 2 && (
-                <>
-                  <span className="text-subtle">Everyone except</span>
-                  {members.map((m) => {
-                    const on = members.length > 1 && !inc[m.id] && members.every((o) => o.id === m.id || inc[o.id]);
-                    return <button type="button" key={m.id} aria-pressed={on} className={pill(on)} onClick={() => setInc(Object.fromEntries(members.map((o) => [o.id, on ? true : o.id !== m.id])))}>{m.name}</button>;
-                  })}
-                </>
-              )}
             </div>
           )}
           {(mode === "exact" || mode === "percent") && (
@@ -620,6 +623,8 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, local
         </div>
       )}
 
+      {/* pinned to the bottom of the sheet, so Next and any problem are always in view */}
+      <div className="sticky -bottom-6 z-10 -mx-5 -mb-6 space-y-2 border-t bg-surface px-5 pb-6 pt-3">
       {(err || (dupAsk && (step === 2 || (step === 0 && quick)) && !busy && !saved2)) && <p role="alert" className="text-sm text-negative">{err || asked!.msg}</p>}
       {step === 0 && quick && (
         <button type="button" disabled={busy || saved2} onClick={quickSave} className={`min-h-[44px] w-full rounded-xl border px-4 py-2 text-sm font-semibold [overflow-wrap:anywhere] ${saved2 ? "border-positive bg-positive text-on-primary" : "border-primary text-primary disabled:opacity-50"}`}>
@@ -631,6 +636,7 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, local
         {step < 2
           ? <button key="next" type="button" className="min-h-[48px] flex-1 rounded-xl bg-primary font-semibold text-on-primary" onClick={next}>Next</button>
           : <button key="save" data-haptic="strong" disabled={busy || saved2} className={`min-h-[48px] flex-1 rounded-xl ${saved2 ? "bg-positive" : "bg-primary"} font-semibold text-on-primary ${saved2 ? "" : "disabled:opacity-50"}`}>{saved2 ? "Saved ✓" : busy ? "Saving…" : dupAsk ? "Add anyway" : e ? "Save changes" : `Save ${fmt(itemised ? itemisedTotal : toMinor(amount, currency) ?? 0, currency)}`}</button>}
+      </div>
       </div>
     </form>
   );

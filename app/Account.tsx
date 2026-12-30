@@ -73,8 +73,8 @@ export default function Account() {
 
   return (
     <div className="space-y-2">
-      <ThemePicker />
       <EmailSignIn reason="Sign in with your email" />
+      <ThemePicker />
       <HelpCard />
       {forget}
       {askUi}

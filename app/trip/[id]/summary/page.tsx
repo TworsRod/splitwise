@@ -5,11 +5,13 @@ import { useParams } from "next/navigation";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
 import { balances, settleUp } from "@/lib/money";
 import { stats } from "@/lib/stats";
-import { categoryLabel, setCustomCategories } from "@/lib/categories";
+import { categoryName, setCustomCategories } from "@/lib/categories";
+import CatIcon from "../../../CatIcon";
+import { dateRange } from "@/lib/tripLook";
 import { allRows } from "@/lib/rows";
 import { plain } from "@/lib/outbox";
 import { fmt } from "@/lib/format";
-import { paidLabel, toMoney } from "@/lib/expenseView";
+import { dayLabel, paidLabel, toMoney } from "@/lib/expenseView";
 import type { ExpenseRow, Member, SettlementRow, Trip } from "@/lib/types";
 
 // A clean one-page recap. Use the browser's Print, then "Save as PDF", to keep or share it.
@@ -63,7 +65,7 @@ export default function Summary() {
       </div>
       <header>
         <h1 className="text-3xl font-bold [overflow-wrap:anywhere]">{trip.name}</h1>
-        <p className="text-subtle">{days.length ? `${days[0]} to ${days[days.length - 1]} · ` : ""}{people.length} {people.length === 1 ? "person" : "people"} · all amounts in {cur}</p>
+        <p className="text-subtle">{days.length ? `${dateRange(days[0], days[days.length - 1])} · ` : ""}{people.length} {people.length === 1 ? "person" : "people"} · all amounts in {cur}</p>
       </header>
 
       <section>
@@ -73,7 +75,7 @@ export default function Summary() {
       </section>
 
       <section><h2 className="mb-1 text-lg font-semibold">By category</h2>
-        {Object.entries(s.byCategory).sort((a, b) => b[1] - a[1]).map(([k, v]) => <div key={k} className={row}><span>{categoryLabel(k)}</span><span>{fmt(v, cur)}</span></div>)}</section>
+        {Object.entries(s.byCategory).sort((a, b) => b[1] - a[1]).map(([k, v]) => <div key={k} className={row}><span className="flex items-center gap-1.5"><CatIcon k={k} className="size-4" />{categoryName(k)}</span><span>{fmt(v, cur)}</span></div>)}</section>
 
       <section><h2 className="mb-1 text-lg font-semibold">By person</h2>
         <div className={`${row} font-medium`}><span>Person</span><span>Paid · Their share</span></div>
@@ -84,10 +86,10 @@ export default function Summary() {
         {plan.map((p, i) => <div key={i} className={row}><span>{name(p.from)} pays {name(p.to)}</span><span>{fmt(p.cents, cur)}</span></div>)}</section>
 
       {settlements.length > 0 && <section><h2 className="mb-1 text-lg font-semibold">Payments made</h2>
-        {settlements.map((x) => <div key={x.id} className={row}><span>{new Date(x.created_at).toLocaleDateString("en-CA")} · {name(x.from_member)} paid {name(x.to_member)}</span><span>{fmt(x.cents, cur)}</span></div>)}</section>}
+        {settlements.map((x) => <div key={x.id} className={row}><span>{dayLabel(new Date(x.created_at).toLocaleDateString("en-CA"))} · {name(x.from_member)} paid {name(x.to_member)}</span><span>{fmt(x.cents, cur)}</span></div>)}</section>}
 
       <section><h2 className="mb-1 text-lg font-semibold">All expenses</h2>
-        {expenses.map((e) => <div key={e.id} className={row}><span>{e.spent_on} · {e.description} ({paidLabel(e, name)})</span><span>{fmt(e.amount_trip_cents, cur)}</span></div>)}</section>
+        {expenses.map((e) => <div key={e.id} className={row}><span>{dayLabel(e.spent_on)} · {e.description} ({paidLabel(e, name)})</span><span>{fmt(e.amount_trip_cents, cur)}</span></div>)}</section>
     </main>
   );
 }

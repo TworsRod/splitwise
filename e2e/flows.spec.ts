@@ -28,7 +28,7 @@ test("create a trip, add a foreign-currency expense, a friend joins and everythi
   await expect(rod.getByRole("button", { name: /^Currency: VND/ })).toBeVisible();
   await rod.getByLabel("What for?").fill("Pho dinner");
   await rod.getByLabel("Amount", { exact: true }).fill("500000");
-  await expect(rod.getByLabel("Exchange rate")).toHaveValue("0.00005");
+  await expect(rod.getByLabel("Exchange rate")).toHaveValue("20000");
   await rod.getByRole("button", { name: "Next" }).click();
   await rod.getByRole("button", { name: "Next" }).click();
   await rod.getByRole("button", { name: /^Save /  }).click();
@@ -63,7 +63,7 @@ test("create a trip, add a foreign-currency expense, a friend joins and everythi
   await expect(rod.getByText("Taxi").first()).toBeVisible();
   await rod.getByRole("button", { name: "Balances", exact: true }).click();
   await rod.getByRole("button", { name: "Mark paid" }).click(); // on his own payment card, nothing to open first
-  await rod.getByRole("button", { name: "OK" }).click();
+  await rod.getByRole("button", { name: "Confirm" }).click();
   await expect.poll(() => fake.tables.settlements.map((s) => s.cents)).toEqual([500]);
 });
 
@@ -222,6 +222,7 @@ test("the theme picker overrides the phone, and a Home Screen shortcut opens the
     await expect(rod.getByRole("heading", { name: /Bali/ })).toBeVisible();
   };
   await rod.getByRole("button", { name: "More", exact: true }).click();
+  await rod.locator("summary", { hasText: "Account" }).click();
   await rod.getByRole("radio", { name: "Dark" }).click();
   await expect(rod.locator("html")).toHaveAttribute("data-theme", "dark");
   // changing page after picking a theme used to crash: the app had removed a tag Next.js looks after
@@ -233,9 +234,11 @@ test("the theme picker overrides the phone, and a Home Screen shortcut opens the
   await expect(rod.locator("meta#theme-colour")).toHaveAttribute("content", "#060a08");
   await rod.reload();
   await rod.getByRole("button", { name: "More", exact: true }).click();
+  await rod.locator("summary", { hasText: "Account" }).click();
   await rod.getByRole("radio", { name: "Light" }).click();
   await thereAndBack();
   await rod.getByRole("button", { name: "More", exact: true }).click();
+  await rod.locator("summary", { hasText: "Account" }).click();
   await rod.getByRole("radio", { name: "Auto" }).click();
   await expect(rod.locator("html")).not.toHaveAttribute("data-theme", /.+/);
   expect(errors).toEqual([]);
@@ -318,16 +321,19 @@ test("who owes whom can be switched on, and everything can be downloaded as a ba
   fake.tables.expenses[0].expense_shares.push({ member_id: "m-ana", cents: 1500 });
   fake.tables.expenses[0].expense_shares[0].cents = 1500;
   await rod.reload();
+  await rod.locator("summary", { hasText: "Options" }).click();
   await rod.getByRole("radio", { name: "Who owes whom" }).click();
   await expect(rod.getByText(/each between people who shared costs/)).toBeVisible();
   await rod.getByRole("radio", { name: "Fewest payments" }).click();
   await expect(rod.getByText(/clears? everyone.s balance/)).toBeVisible();
 
   await rod.getByRole("button", { name: "More", exact: true }).click();
+  await rod.locator("summary", { hasText: "Account" }).click();
   const [json] = await Promise.all([rod.waitForEvent("download"), rod.getByRole("button", { name: "Download everything (backup)" }).click()]);
   expect(json.suggestedFilename()).toMatch(/^trip-expenses-backup-.*\.json$/);
   await expect(rod.getByText(/Saved 1 trip and 1 expenses/)).toBeVisible();
   // Excel export downloads a real zip (xlsx) named after the trip
+  await rod.locator("summary", { hasText: "Export, photos" }).click();
   const [xl] = await Promise.all([rod.waitForEvent("download"), rod.getByRole("button", { name: "Download as Excel (.xlsx)" }).click()]);
   expect(xl.suggestedFilename()).toMatch(/\.xlsx$/);
 });
@@ -430,6 +436,7 @@ test("a backup file restores as a new trip with its expenses and payments", asyn
       expense_shares: [{ member_id: "m-rod", cents: 1500 }, { member_id: "m-ana", cents: 1500 }] }],
     settlements: [{ trip_id: "t-old", from_member: "m-rod", to_member: "m-ana", cents: 500, undone_at: null }],
   };
+  await rod.locator("summary", { hasText: "Account" }).click();
   await rod.getByText("Restore a trip from a backup file").click();
   await rod.getByLabel("Backup file").setInputFiles({ name: "backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)) });
   await rod.getByLabel("Which of these is you?").selectOption({ label: "Rod" });
@@ -454,6 +461,7 @@ test("your own category shows up in the add form, a confirm sheet replaces the b
   await expect(rod.getByRole("heading", { name: /Kyoto/ })).toBeVisible();
 
   await rod.getByRole("button", { name: "More", exact: true }).click();
+  await rod.locator("summary", { hasText: "Trip settings" }).click();
   await rod.getByLabel("Emoji", { exact: true }).last().fill("🎁");
   await rod.getByLabel("Category name").fill("Gifts");
   await rod.getByRole("button", { name: "Add", exact: true }).click();
@@ -463,6 +471,7 @@ test("your own category shows up in the add form, a confirm sheet replaces the b
   // our in-app sheet, not window.confirm: cancel leaves the invite link alone
   let browserDialog = false;
   rod.on("dialog", (d) => { browserDialog = true; d.dismiss(); });
+  await rod.locator("summary", { hasText: "People (" }).click();
   await rod.getByRole("button", { name: "New invite link" }).click();
   await expect(rod.getByRole("dialog", { name: "Are you sure?" })).toBeVisible();
   await rod.getByRole("button", { name: "Cancel" }).click();
@@ -485,7 +494,8 @@ test("your own category shows up in the add form, a confirm sheet replaces the b
   await rod.getByLabel("Search activity").fill("zzz");
   await expect(rod.getByText(/Nothing matches/)).toBeVisible();
   await rod.getByLabel("Search activity").fill("omiyage");
-  await expect(rod.getByText(/added "Omiyage"/)).toBeVisible();
+  await rod.getByRole("button", { name: /added "Omiyage"/ }).click(); // opens that expense
+  await expect(rod.getByText("Split between 1")).toBeVisible();
 });
 
 test("exact split shows what is left and Rest fills it in", async ({ browser }) => {
@@ -578,6 +588,7 @@ test("a quick tour shows once, payments can be rounded, and Insights shows per-d
   await expect.poll(() => fake.tables.expenses.length).toBe(1);
 
   await expect(rod.getByText(/13\.38|13\.39/).first()).toBeVisible();
+  await rod.locator("summary", { hasText: "Options" }).click();
   await rod.getByLabel(/Round payments to the nearest/).check();
   await expect(rod.getByRole("listitem").filter({ hasText: "13.40" }).first()).toBeVisible(); // the payment card is now 13.40
   await rod.reload();
@@ -635,7 +646,7 @@ test("a payment marked with no signal is sent when it's back, and a trip past 1,
 
   fake.offline = true;
   await rod.getByRole("button", { name: "Mark paid" }).click();
-  await rod.getByRole("button", { name: "OK" }).click();
+  await rod.getByRole("button", { name: "Confirm" }).click();
   await expect(rod.getByText("You're all settled up")).toBeVisible(); // counted straight away
   expect(fake.tables.settlements).toHaveLength(0);
   fake.offline = false;

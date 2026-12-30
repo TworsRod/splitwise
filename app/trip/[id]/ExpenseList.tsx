@@ -5,11 +5,11 @@ import { useConfirm } from "../../Confirm";
 import Hint from "../../Hint";
 import { changes } from "@/lib/changes";
 import { rememberMine } from "@/lib/activity";
-import { Fragment, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { haptic } from "@/lib/haptics";
 import { allCategories } from "@/lib/categories";
-import { fmt } from "@/lib/format";
+import { fmt, rateText } from "@/lib/format";
 import { activeCount, filterExpenses, noFilters, type Filters } from "@/lib/filter";
 import { addToOutbox, isNetworkError, plain, removeFromOutbox } from "@/lib/outbox";
 import { dayBlock, dayLabel, groupByDay, myPosition, paidLabel } from "@/lib/expenseView";
@@ -17,15 +17,15 @@ import { tripDay } from "@/lib/tripLook";
 import type { CommentRow, ExpenseRow, Member } from "@/lib/types";
 import { part } from "./tripQueries";
 
-export default function ExpenseList({ expenses, allRows, readOnly, canAdd, members, comments, meId, cur, tripId, settledBefore, startOn, onEdit, onDuplicate, onChange }: {
-  expenses: ExpenseRow[]; allRows: ExpenseRow[]; readOnly: boolean; canAdd: boolean; members: Member[]; comments: CommentRow[]; meId: string; cur: string; tripId: string; settledBefore: string | null; startOn: string | null;
+export default function ExpenseList({ expenses, allRows, readOnly, canAdd, members, comments, meId, cur, tripId, settledBefore, startOn, focus, onEdit, onDuplicate, onChange }: {
+  expenses: ExpenseRow[]; allRows: ExpenseRow[]; readOnly: boolean; canAdd: boolean; members: Member[]; comments: CommentRow[]; meId: string; cur: string; tripId: string; settledBefore: string | null; startOn: string | null; focus?: string; // the expense to open, by its family id
   onEdit: (e: ExpenseRow) => void; onDuplicate: (e: ExpenseRow) => void; onChange: () => void;
 }) {
-  const [showSettled, setShowSettled] = useState(false);
+  const [showSettled, setShowSettled] = useState(!!focus);
   const [showFilters, setShowFilters] = useState(false);
   const [f, setF] = useState<Filters>(noFilters);
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setF((x) => ({ ...x, [k]: v }));
-  const [limit, setLimit] = useState(30);
+  const [limit, setLimit] = useState(focus ? Infinity : 30);
   const [undo, setUndo] = useState<{ row: ExpenseRow; queued?: string } | null>(null);
   const [problem, setProblem] = useState(""); // a delete or undo that didn't happen
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -107,7 +107,7 @@ export default function ExpenseList({ expenses, allRows, readOnly, canAdd, membe
               <span className="flex items-center gap-2 font-medium"><span className="text-subtle"><CatIcon k={x.category} className="size-4" /></span>{x.description}</span>
               <Money cents={x.amount_cents} cur={x.currency} className="shrink-0 font-semibold" />
             </div>
-            <p className="text-sm text-subtle">{paidLabel(x, name)} paid · {x.spent_on} · waiting to sync</p>
+            <p className="text-sm text-subtle">{paidLabel(x, name)} paid · {dayLabel(x.spent_on)} · waiting to sync</p>
             <button className="mt-2 rounded-xl border px-3 py-1.5 text-sm" onClick={async () => {
               if (!(await ask(`Discard "${x.description}"? It hasn't been saved yet.`, "Discard"))) return;
               removeFromOutbox(localStorage, tripId, x.id.slice("pending:".length));
@@ -115,7 +115,7 @@ export default function ExpenseList({ expenses, allRows, readOnly, canAdd, membe
             }}>Discard</button>
           </li>
         ) : (
-          <ExpenseCard key={x.id} withDate={withDate} readOnly={readOnly} x={x} cur={cur} versions={allRows.filter((r) => (r.root_id ?? r.id) === (x.root_id ?? x.id))} tripId={tripId} meId={meId} members={members}
+          <ExpenseCard key={x.id} focused={(x.root_id ?? x.id) === focus} withDate={withDate} readOnly={readOnly} x={x} cur={cur} versions={allRows.filter((r) => (r.root_id ?? r.id) === (x.root_id ?? x.id))} tripId={tripId} meId={meId} members={members}
             comments={comments.filter((c) => c.root_id === (x.root_id ?? x.id) && !c.removed_at)}
             paidBy={paidLabel(x, name)} startOn={startOn} onEdit={() => onEdit(x)} onDuplicate={() => onDuplicate(x)} onChange={onChange} onProblem={setProblem}
             onDeleted={(queued) => { setProblem(""); setUndo({ row: x, queued }); clearTimeout(timer.current); timer.current = setTimeout(() => setUndo(null), 6000); }} />
@@ -198,13 +198,15 @@ function Trash({ rows, members, cur, onChange }: { rows: ExpenseRow[]; members: 
   );
 }
 
-function ExpenseCard({ withDate, readOnly, x, cur, versions, tripId, meId, members, comments, paidBy, startOn, onEdit, onDuplicate, onChange, onDeleted, onProblem }: {
-  withDate: boolean; readOnly: boolean; x: ExpenseRow; versions: ExpenseRow[]; cur: string; tripId: string; meId: string; members: Member[]; comments: CommentRow[];
+function ExpenseCard({ focused, withDate, readOnly, x, cur, versions, tripId, meId, members, comments, paidBy, startOn, onEdit, onDuplicate, onChange, onDeleted, onProblem }: {
+  focused: boolean; withDate: boolean; readOnly: boolean; x: ExpenseRow; versions: ExpenseRow[]; cur: string; tripId: string; meId: string; members: Member[]; comments: CommentRow[];
   paidBy: string; startOn: string | null; onEdit: () => void; onDuplicate: () => void; onChange: () => void; onDeleted: (queued?: string) => void; onProblem: (m: string) => void;
 }) {
   const pos = myPosition(x, meId);
   const day = dayBlock(x.spent_on);
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(focused);
+  const item = useRef<HTMLLIElement>(null);
+  useEffect(() => { if (focused) item.current?.scrollIntoView({ block: "center" }); }, [focused]);
   const [gone, setGone] = useState(false);
   const [dx, setDx] = useState(0);
   const [drag, setDrag] = useState<{ x: number; y: number; base: number } | null>(null);
@@ -245,7 +247,7 @@ function ExpenseCard({ withDate, readOnly, x, cur, versions, tripId, meId, membe
   if (gone) return null;
   const REVEAL = -150;
   return (
-    <li className="relative overflow-hidden">
+    <li ref={item} className="relative overflow-hidden">
       {!readOnly && (
         <div className="absolute inset-y-0 right-0 flex w-[150px]" aria-hidden={dx === 0}>
           <button tabIndex={dx === 0 ? -1 : 0} className="flex-1 bg-primary font-semibold text-on-primary" onClick={() => { setDx(0); onEdit(); }}>Edit</button>
@@ -268,7 +270,7 @@ function ExpenseCard({ withDate, readOnly, x, cur, versions, tripId, meId, membe
         <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted text-subtle" aria-hidden><CatIcon k={x.category} /></span>
         <div className="min-w-0 flex-1">
           <p className="line-clamp-2 font-semibold [overflow-wrap:anywhere]">{x.description}</p>
-          <p className="truncate text-sm text-subtle">{paidBy} paid {fmt(x.amount_cents, x.currency)}{x.currency !== cur && ` (${fmt(x.amount_trip_cents, cur)})`}{x.recurring_id && " · repeats"}</p>
+          <p className="text-sm text-subtle [overflow-wrap:anywhere]">{paidBy} paid {fmt(x.amount_cents, x.currency)}{x.currency !== cur && ` (${fmt(x.amount_trip_cents, cur)})`}{x.recurring_id && " · repeats"}</p>
           {((x.tags?.length ?? 0) > 0 || tripDay(x.spent_on, startOn) !== null) && (
             <p className="mt-0.5 truncate text-xs text-subtle">{[tripDay(x.spent_on, startOn) !== null ? `Day ${tripDay(x.spent_on, startOn)}` : "", ...(x.tags ?? [])].filter(Boolean).join(" · ")}</p>
           )}
@@ -280,8 +282,16 @@ function ExpenseCard({ withDate, readOnly, x, cur, versions, tripId, meId, membe
         </div>
       </div>
       {moreOpen && <>
-      {x.note && <p className="mt-1 text-sm [overflow-wrap:anywhere]">{x.note}</p>}
-      {x.currency !== cur && <p className="mt-1 text-sm text-subtle">Rate used: 1 {x.currency} = {Number(x.rate)} {cur}, looked up for {x.spent_on} unless it was typed in. Edit the expense to change it.</p>}
+      <div className="mt-2 rounded-xl bg-muted px-3 py-2 text-sm">
+        {(x.expense_payers?.length ?? 0) > 1 && <>
+          <p className="font-semibold">Paid by</p>
+          <ul className="mb-2">{x.expense_payers!.map((p) => <li key={p.member_id} className="flex justify-between gap-2"><span className="min-w-0 [overflow-wrap:anywhere]">{name(p.member_id)}</span><span className="shrink-0 tabular-nums">{fmt(p.cents, cur)}</span></li>)}</ul>
+        </>}
+        <p className="font-semibold">Split between {x.expense_shares.length}</p>
+        <ul>{x.expense_shares.map((s) => <li key={s.member_id} className="flex justify-between gap-2"><span className="min-w-0 [overflow-wrap:anywhere]">{name(s.member_id)}{s.member_id === meId && " (you)"}</span><span className="shrink-0 tabular-nums">{fmt(s.cents, cur)}</span></li>)}</ul>
+      </div>
+      {x.note && <p className="mt-2 text-sm [overflow-wrap:anywhere]">{x.note}</p>}
+      {x.currency !== cur && <p className="mt-1 text-sm text-subtle">Rate used: {rateText(x.currency, cur, Number(x.rate))}, looked up for {dayLabel(x.spent_on)} unless it was typed in. Edit the expense to change it.</p>}
       <div className="mt-2 flex flex-wrap gap-2 text-sm">
         {(x.receipt_paths?.length ? x.receipt_paths : x.receipt_path ? [x.receipt_path] : []).map((path, i, all) => (
           <button key={path} className={btn} onClick={async () => {
