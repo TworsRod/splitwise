@@ -16,6 +16,7 @@ import { xlsx } from "@/lib/xlsx";
 import { digits, fmt, parseAmount, parseMoney, toMinor } from "@/lib/format";
 import { paidByText } from "@/lib/expenseView";
 import { coverColour } from "@/lib/tripLook";
+import { normaliseMobile } from "@/lib/paynow";
 import type { ExpenseRow, Member, RecurringRow, SettlementRow, Trip } from "@/lib/types";
 
 // A form field that follows the saved value when someone else changes it, so saving doesn't put back an old one.
@@ -41,6 +42,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
   const [emoji, setEmoji] = useServerState(trip.emoji ?? "");
   const [hue, setHue] = useServerState<number | null>(trip.hue);
   const me = allMembers.find((m) => m.id === meId);
+  const isOwner = !!me && me.user_id === trip.owner_user; // the database refuses these for everyone else
   const [paynow, setPaynow] = useServerState(me?.paynow ?? "");
   const [link, setLink] = useState("");
   const [msg, setMsg] = useState("");
@@ -86,7 +88,7 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${trip.name.replace(/[^\w-]+/g, "_")}.${ext}`;
+    a.download = `${trip.name.replace(/[^\p{L}\p{M}\p{N}_-]+/gu, "_")}.${ext}`; // keeps accents and non-English letters
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -107,19 +109,21 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
       <Group title={`People (${members.length})`}>
       <div className={card}>
         <ul className="mt-2 space-y-2">
-          {members.map((m) => <PersonRow key={m.id} m={m} isMe={m.id === meId} run={run} ask={ask} />)}
+          {members.map((m) => <PersonRow key={m.id} m={m} isMe={m.id === meId} isOwner={isOwner} run={run} ask={ask} />)}
         </ul>
         <p className="mt-2 text-subtle">Removing someone hides them and, if they had joined, ends their access and changes the invite link. They need a zero balance first.</p>
       </div>
-      <div className={`${card} space-y-2`}>
-        <button className={btn} onClick={async () => {
-          if (!(await ask("Make a new invite link? The old link will stop working for new people (everyone already in stays in).", "Make new link", false))) return;
-          const { data, error } = await supabase.rpc("regenerate_invite", { p_trip: tripId });
-          if (error) { setErr(plain(error.message)); return; }
-          setLink(`${location.origin}/join#${data}`); setErr(""); onChange();
-        }}>New invite link</button>
-        {link && <p className="break-all">New link: {link}</p>}
-      </div>
+      {isOwner && (
+        <div className={`${card} space-y-2`}>
+          <button className={btn} onClick={async () => {
+            if (!(await ask("Make a new invite link? The old link will stop working for new people (everyone already in stays in).", "Make new link", false))) return;
+            const { data, error } = await supabase.rpc("regenerate_invite", { p_trip: tripId });
+            if (error) { setErr(plain(error.message)); return; }
+            setLink(`${location.origin}/join#${data}`); setErr(""); onChange();
+          }}>New invite link</button>
+          {link && <p className="break-all">New link: {link}</p>}
+        </div>
+      )}
       </Group>
       <Group title="Trip settings">
       <form className={`${card} space-y-2`} onSubmit={(e) => {
@@ -154,13 +158,15 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
 
       {trip.local_rate !== undefined && trip.local_currency && trip.local_currency !== trip.currency && !trip.locked_at && <TripRate tripId={tripId} home={trip.currency} local={trip.local_currency} rate={trip.local_rate ?? null} card={card} btn={btn} run={run} />}
 
-      <form className={`${card} space-y-2`} onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("update_trip", { p_trip: tripId, p_name: name, p_currency: currency })); }}>
-        <h3 className="font-semibold">Trip</h3>
-        <input className={input} required maxLength={80} aria-label="Trip name" value={name} onChange={(e) => setName(e.target.value)} />
-        <CurrencyPicker label="Home currency" value={currency} onChange={setCurrency} pinned={local ? [local] : []} />
-        <p className="text-subtle">The home currency can only change before the first expense is added. Changing it also clears the budget and stops repeating expenses.</p>
-        <button className={btn}>Save trip</button>
-      </form>
+      {isOwner && (
+        <form className={`${card} space-y-2`} onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("update_trip", { p_trip: tripId, p_name: name, p_currency: currency })); }}>
+          <h3 className="font-semibold">Trip</h3>
+          <input className={input} required maxLength={80} aria-label="Trip name" value={name} onChange={(e) => setName(e.target.value)} />
+          <CurrencyPicker label="Home currency" value={currency} onChange={setCurrency} pinned={local ? [local] : []} />
+          <p className="text-subtle">The home currency can only change before the first expense is added. Changing it also clears the budget and stops repeating expenses.</p>
+          <button className={btn}>Save trip</button>
+        </form>
+      )}
 
       <form className={`${card} space-y-2`} onSubmit={(e) => {
         e.preventDefault();
@@ -196,12 +202,12 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
       <div className={`${card} space-y-2`}>
         <h3 className="font-semibold">{trip.locked_at ? "🔒 Trip is locked" : "Lock this trip"}</h3>
         <p className="text-subtle">{trip.locked_at ? "Nothing can be added or changed until it's unlocked." : "Once everyone is settled up, lock the trip so nobody can change it by accident."} Only the trip creator can do this.</p>
-        <button className={btn} onClick={() => run(supabase.rpc("set_locked", { p_trip: tripId, p_locked: !trip.locked_at }))}>{trip.locked_at ? "Unlock trip" : "Lock trip"}</button>
+        {isOwner && <button className={btn} onClick={() => run(supabase.rpc("set_locked", { p_trip: tripId, p_locked: !trip.locked_at }))}>{trip.locked_at ? "Unlock trip" : "Lock trip"}</button>}
       </div>
       </Group>
       <Group title="Notifications and PayNow">
       {trip.currency === "SGD" && (
-        <form className={`${card} space-y-2`} onSubmit={(e) => { e.preventDefault(); run(supabase.rpc("set_my_paynow", { p_trip: tripId, p_value: paynow })); }}>
+        <form className={`${card} space-y-2`} onSubmit={(e) => { e.preventDefault(); const n = paynow.trim() ? normaliseMobile(paynow)?.slice(3) : ""; if (n === undefined) return setErr("Enter a Singapore mobile number, like 9123 4567."); setPaynow(n); run(supabase.rpc("set_my_paynow", { p_trip: tripId, p_value: n })); }}>
           <h3 className="font-semibold">My PayNow number (optional)</h3>
           <input className={input} inputMode="tel" aria-label="My PayNow mobile number" placeholder="9123 4567" value={paynow} onChange={(e) => setPaynow(e.target.value)} />
           <p className="text-subtle">Friends in this trip will see it so they can pay you with a PayNow QR. Leave empty to remove it.</p>
@@ -215,10 +221,10 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
         <Link className={`${btn} inline-flex items-center`} href={`/trip/${tripId}/summary`}>Trip summary (print or save as PDF)</Link>
         <button className={btn} onClick={exportXlsx}>Download as Excel (.xlsx)</button>
         <button className={btn} onClick={exportCsv}>Download as CSV</button>
-        <button className={btn} onClick={async () => {
+        {isOwner && <button className={btn} onClick={async () => {
           const { error } = await supabase.rpc("set_archived", { p_trip: tripId, p_archived: !trip.archived_at });
           if (error) setErr(plain(error.message)); else if (!trip.archived_at) router.push("/"); else onChange();
-        }}>{trip.archived_at ? "Restore trip" : "Archive trip"}</button>
+        }}>{trip.archived_at ? "Restore trip" : "Archive trip"}</button>}
       </div>
       <ReceiptSpace tripId={tripId} locked={!!trip.locked_at} card={card} btn={btn} />
         {storage}
@@ -234,19 +240,20 @@ export default function Settings({ tripId, trip, members, allMembers, expenses, 
   );
 }
 
-function PersonRow({ m, isMe, run, ask }: { ask: (m: string, yes?: string, danger?: boolean) => Promise<boolean>; m: Member; isMe: boolean; run: (p: PromiseLike<{ error: { message: string } | null }>, ok?: string) => void }) {
+function PersonRow({ m, isMe, isOwner, run, ask }: { isOwner: boolean; ask: (m: string, yes?: string, danger?: boolean) => Promise<boolean>; m: Member; isMe: boolean; run: (p: PromiseLike<{ error: { message: string } | null }>, ok?: string) => void }) {
   const [name, setName] = useServerState(m.name);
+  const canRename = isOwner || isMe || m.is_placeholder;
   return (
     <li className="flex items-center gap-2">
       <Avatar id={m.id} name={m.name} />
-      <input className="min-w-0 flex-1 rounded-xl border p-2" maxLength={40} aria-label={`Name for ${m.name}`} value={name} onChange={(e) => setName(e.target.value)} />
+      <input className="min-w-0 flex-1 rounded-xl border p-2 read-only:bg-muted read-only:text-subtle" maxLength={40} readOnly={!canRename} aria-label={`Name for ${m.name}`} value={name} onChange={(e) => setName(e.target.value)} />
       {name.trim() !== m.name && name.trim() && (
         <button className="rounded-xl border px-3 py-1.5" onClick={() => run(supabase.rpc("rename_member", { p_member: m.id, p_name: name }))}>Rename</button>
       )}
-      <button className="rounded-xl border px-3 py-1.5" onClick={async () => {
+      {(isOwner || isMe) && <button className="rounded-xl border px-3 py-1.5" onClick={async () => {
         const warn = isMe ? "Leave this trip? You can rejoin from the invite link." : `Remove ${m.name} from the trip?${m.is_placeholder ? "" : " The invite link changes too, so send the new one to anyone who hasn't joined yet."}`;
         if (await ask(warn, isMe ? "Leave" : "Remove")) run(supabase.rpc("remove_member", { p_member: m.id }), "Removed.");
-      }}>{isMe ? "Leave" : "Remove"}</button>
+      }}>{isMe ? "Leave" : "Remove"}</button>}
     </li>
   );
 }

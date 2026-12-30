@@ -300,7 +300,7 @@ function ExpenseCard({ focused, withDate, readOnly, x, cur, versions, tripId, me
           }}>{all.length > 1 ? `Receipt ${i + 1}` : "Receipt"}</button>
         ))}
         <button className={btn} disabled={readOnly} onClick={onEdit}>Edit</button>
-        <button className={btn} onClick={onDuplicate}>Duplicate</button>
+        <button className={btn} disabled={readOnly} onClick={onDuplicate}>Duplicate</button>
         <button className={btn} disabled={readOnly} onClick={del}>Delete</button>
         <button className={btn} onClick={() => setOpen(!open)}>Comments{comments.length ? ` (${comments.length})` : ""}</button>
         {(x.root_id || versions.length > 1) && <button className={btn} onClick={toggleHistory}>History{history.length > 1 ? ` (${history.length})` : ""}</button>}
