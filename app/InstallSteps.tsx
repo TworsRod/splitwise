@@ -39,40 +39,20 @@ const ShareIcon = () => (
 );
 const Icon = () => <img src="/apple-icon.png" alt="" className="size-8 rounded-lg" />; // eslint-disable-line @next/next/no-img-element
 
+const Num = ({ n, text }: { n: number; text: ReactNode }) => (
+  <p className="flex gap-2"><span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary text-xs font-bold text-on-primary">{n}</span><span>{text}</span></p>
+);
+
 function Step({ n, text, children }: { n: number; text: ReactNode; children: ReactNode }) {
   return (
     <li className="space-y-2">
-      <p className="flex gap-2"><span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary text-xs font-bold text-on-primary">{n}</span><span>{text}</span></p>
+      <Num n={n} text={text} />
       <div aria-hidden className="ml-8 flex flex-wrap items-center gap-3 rounded-xl border bg-muted p-3 pr-4 text-xs">{children}</div>
     </li>
   );
 }
 
 const Other = ({ children }: { children: ReactNode }) => <span className="text-subtle">{children}</span>;
-
-export function Steps({ phone, invite }: { phone: Phone; invite?: string }) {
-  const last = invite
-    ? <>Open <b>Splitwise</b> from your Home Screen, sign in with your email, then paste the invite link where it says <b>Have an invite link?</b></>
-    : <>Open <b>Splitwise</b> from your Home Screen and sign in with your email.</>;
-  return (
-    <ol className="space-y-4">
-      {phone === "android" ? (
-        <>
-          <Step n={1} text={<>In Chrome, tap the <b>⋮</b> menu at the top right.</>}><Other>splitwise…</Other><Tap>⋮</Tap></Step>
-          <Step n={2} text={<>Tap <b>Add to Home screen</b> (or <b>Install app</b>).</>}><Other>Bookmarks</Other><Tap>Add to Home screen</Tap></Step>
-          <Step n={3} text={<>Tap <b>Install</b>.</>}><Other>Cancel</Other><Tap>Install</Tap></Step>
-        </>
-      ) : (
-        <>
-          <Step n={1} text={<>Tap the <b>Share</b> button (square with an arrow). Can&apos;t see it? Tap <b>•••</b> next to the web address first, then <b>Share</b>.</>}><Other>splitwise…</Other><Tap>•••</Tap><Other>then</Other><Tap><ShareIcon /> Share</Tap></Step>
-          <Step n={2} text={<>Scroll down (or tap <b>View More</b>) and tap <b>Add to Home Screen</b>.</>}><Other>Copy</Other><Tap>＋ Add to Home Screen</Tap></Step>
-          <Step n={3} text={<>Tap <b>Add</b> at the top right.</>}><Other>Cancel</Other><Tap>Add</Tap></Step>
-        </>
-      )}
-      <Step n={4} text={last}><Tap><Icon /> Splitwise</Tap></Step>
-    </ol>
-  );
-}
 
 function CopyLink({ invite }: { invite?: string }) {
   const [msg, setMsg] = useState("");
@@ -84,6 +64,32 @@ function CopyLink({ invite }: { invite?: string }) {
       }}>{invite ? "Copy the invite link" : "Copy the app's link"}</button>
       <p role="status" className="text-subtle [overflow-wrap:anywhere]">{msg}</p>
     </>
+  );
+}
+
+export function Steps({ phone, invite }: { phone: Phone; invite?: string }) {
+  const last = invite
+    ? <>Open <b>Splitwise</b> from your Home Screen, paste the invite link where it says <b>Have an invite link?</b>, then sign in with your email.</>
+    : <>Open <b>Splitwise</b> from your Home Screen and sign in with your email.</>;
+  const k = invite ? 1 : 0; // with an invite, copying it comes first: the Home Screen app can't see it otherwise
+  return (
+    <ol className="space-y-4">
+      {invite && <li className="space-y-2"><Num n={1} text={<>Copy your invite link. You&apos;ll paste it in step 5.</>} /><div className="ml-8"><CopyLink invite={invite} /></div></li>}
+      {phone === "android" ? (
+        <>
+          <Step n={1 + k} text={<>In Chrome, tap the <b>⋮</b> menu at the top right.</>}><Other>splitwise…</Other><Tap>⋮</Tap></Step>
+          <Step n={2 + k} text={<>Tap <b>Add to Home screen</b> (or <b>Install app</b>).</>}><Other>Bookmarks</Other><Tap>Add to Home screen</Tap></Step>
+          <Step n={3 + k} text={<>Tap <b>Install</b>.</>}><Other>Cancel</Other><Tap>Install</Tap></Step>
+        </>
+      ) : (
+        <>
+          <Step n={1 + k} text={<>Tap the <b>Share</b> button (square with an arrow). Can&apos;t see it? Tap <b>•••</b> next to the web address first, then <b>Share</b>.</>}><Other>splitwise…</Other><Tap>•••</Tap><Other>then</Other><Tap><ShareIcon /> Share</Tap></Step>
+          <Step n={2 + k} text={<>Scroll down (or tap <b>View More</b>) and tap <b>Add to Home Screen</b>. Not there? Open this page in <b>Safari</b> first.</>}><Other>Copy</Other><Tap>＋ Add to Home Screen</Tap></Step>
+          <Step n={3 + k} text={<>Tap <b>Add</b> at the top right.</>}><Other>Cancel</Other><Tap>Add</Tap></Step>
+        </>
+      )}
+      <Step n={4 + k} text={last}><Tap><Icon /> Splitwise</Tap></Step>
+    </ol>
   );
 }
 
@@ -101,9 +107,9 @@ export function InstallGate({ phone, invite, folded }: { phone: Phone; invite?: 
   const body = (
     <div className="mt-3 space-y-3">
       <p className="text-subtle">Signing in only works in the app on your Home Screen, so you only have to do it once. It takes about 30 seconds.</p>
-      {inApp && <p role="alert" className="rounded-xl bg-notice p-3 text-notice-fg">You&apos;re inside another app&apos;s browser. Copy the link below and open it in <b>{phone === "ios" ? "Safari" : "Chrome"}</b> first.</p>}
+      {inApp && <p role="alert" className="rounded-xl bg-notice p-3 text-notice-fg">You&apos;re inside another app&apos;s browser. Copy the link and open it in <b>{phone === "ios" ? "Safari" : "Chrome"}</b> first.</p>}
       {canInstall && <button type="button" className="min-h-[48px] w-full rounded-xl bg-primary font-semibold text-on-primary" onClick={() => { offer?.prompt(); offer = null; setCanInstall(false); }}>Install the app</button>}
-      {(invite || inApp) && <CopyLink invite={invite} />}
+      {inApp && !invite && <CopyLink />}
       <Steps phone={phone} invite={invite} />
     </div>
   );
