@@ -695,3 +695,14 @@ test("the admin sees a trip they are not in, and nobody else gets the link", asy
   await expect(ana.getByRole("button", { name: "Sign out" })).toBeVisible();
   await expect(ana.getByRole("link", { name: "All trips (admin)" })).toHaveCount(0);
 });
+
+test("a new user can try a sample trip in their own copy", async ({ browser }) => {
+  const fake = newFake();
+  const page = await person(browser, fake, "u-new");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Try a sample trip" }).click();
+  await expect(page.getByRole("heading", { name: /Sample trip/ })).toBeVisible();
+  expect(fake.tables.expenses).toHaveLength(24);
+  expect(fake.tables.members).toHaveLength(5);
+  expect(fake.tables.settlements).toHaveLength(3);
+});
