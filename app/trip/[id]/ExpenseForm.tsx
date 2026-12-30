@@ -44,9 +44,9 @@ const MODES = [
 type ItemRow = { name: string; amount: string; people: Record<string, boolean> };
 type Saved = { items: { name: string; cents: number; people: string[] }[]; tax: number; tip: number; sc?: number; gst?: number };
 
-export default function ExpenseForm({ tripId, tripCurrency, localCurrency, localRate, tripStart, tripEnd, members, meId, myUid, editing, duplicate, keepDate, series, seriesOn, history, onStored, onDone }: {
+export default function ExpenseForm({ tripId, tripCurrency, localCurrency, localRate, tripStart, tripEnd, members, meId, myUid, editing, duplicate, keepDate, series, seriesOn, history, onStored, onDone, onDirty }: {
   tripId: string; tripCurrency: string; localCurrency: string | null; localRate?: number | null; tripStart: string | null; tripEnd: string | null; members: Member[]; meId: string; myUid: string;
-  editing: ExpenseRow | null; duplicate?: boolean; keepDate?: boolean; history: ExpenseRow[]; onStored: () => void; onDone: () => void;
+  editing: ExpenseRow | null; duplicate?: boolean; keepDate?: boolean; history: ExpenseRow[]; onStored: () => void; onDone: () => void; onDirty: (dirty: boolean) => void;
   series?: RecurringRow | null; // the repeat this expense belongs to, while it is still running
   seriesOn?: boolean; // opened from the Repeating list, so "future repeats too" starts ticked
 }) {
@@ -176,6 +176,11 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, local
   const [saved2, setSaved2] = useState(false);
   // a green "Saved" moment on the button before the sheet closes
   const finish = () => { setSaved2(true); setTimeout(onDone, 450); };
+
+  // has anything been typed or picked? (the looked-up rate doesn't count, only one typed by hand)
+  const snap = JSON.stringify([desc, amount, currency, typedRate, spentOn, paidBy, several, pay, tags, tagText, mode, rows, inc, w, category, note, repeat, sc, gst, files.length, keep.length, future, freq]);
+  const [first] = useState(snap);
+  useEffect(() => { onDirty(snap !== first && !savedId); });
 
   async function save() {
     setErr("");

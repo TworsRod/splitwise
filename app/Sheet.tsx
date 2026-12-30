@@ -37,7 +37,7 @@ export default function Sheet({ title, onClose, children, tall }: { title: strin
         <div className="touch-none px-5 pb-2 pt-2"
           onTouchStart={(t) => { setFrom(t.touches[0].clientY); }}
           onTouchMove={(t) => { if (from !== null) setDy(Math.max(0, t.touches[0].clientY - from)); }}
-          onTouchEnd={() => { const far = dy > 100; setFrom(null); if (far) onClose(); else setDy(0); }}>
+          onTouchEnd={() => { const far = dy > 100; setFrom(null); setDy(0); if (far) onClose(); }}>
         <div className="mx-auto mb-2 h-1.5 w-10 rounded-full bg-muted-strong" aria-hidden />
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{title}</h2>

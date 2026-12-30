@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 const Qr = dynamic(() => import("../../Qr"), { loading: () => <div className="skeleton size-48" aria-hidden /> });
 const CurrencyPicker = dynamic(() => import("../../CurrencyPicker"), { loading: () => <div className="skeleton h-12" aria-hidden /> });
 import Money from "../../Money";
+import { useConfirm } from "../../Confirm";
 import { supabase } from "@/lib/supabase";
 import { rememberMine } from "@/lib/activity";
 import { addToOutbox, isNetworkError, plain, removeFromOutbox } from "@/lib/outbox";
@@ -20,6 +21,7 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
 }) {
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? "?";
   const [err, setErr] = useState("");
+  const [ask, askUi] = useConfirm();
   const [alt, setAlt] = useState("");          // optional second currency, for paying in local money
   const [altRate, setAltRate] = useState<number | null>(null);
   const [qrFor, setQrFor] = useState<number | null>(null);
@@ -150,10 +152,10 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
       )}
 
       {plan.length > 0 && (
-        <label className="block text-sm">Show amounts in another currency too (optional)
+        <div className="text-sm">Show amounts in another currency too (optional)
           <span className="mt-1 block"><CurrencyPicker label="Other currency" value={alt} onChange={setAlt} allowNone="None" pinned={[cur]} /></span>
           {alt.length === 3 && alt !== cur && !altRate && <span className="ml-2 text-subtle">looking up the rate…</span>}
-        </label>
+        </div>
       )}
         </div>
       </details>
@@ -172,11 +174,12 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
             ) : (
               <PaymentRow key={s.id} s={s} cur={cur} canEdit={canAct(s.from_member, s.to_member)} text={`${name(s.from_member)} paid ${name(s.to_member)}`}
                 onSave={(cents) => run(supabase.rpc("edit_settlement", { p_id: s.id, p_cents: cents }))}
-                onUndo={() => run(supabase.rpc("undo_settlement", { p_id: s.id }))} />
+                onUndo={async () => { if (await ask(`Undo "${name(s.from_member)} paid ${name(s.to_member)} ${fmt(s.cents, cur)}"? It goes back to being owed.`, "Undo payment")) run(supabase.rpc("undo_settlement", { p_id: s.id })); }} />
             ))}
           </ul>
         </div>
       )}
+      {askUi}
     </section>
   );
 }
@@ -186,41 +189,53 @@ function MarkPaid({ p, cur, onPay, big }: { p: Settlement; cur: string; onPay: (
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [amt, setAmt] = useState(String(p.cents / 10 ** digits(cur)));
+  const [bad, setBad] = useState(false);
   // fill the amount in when the box opens, not when the row first appears, so it is always this payment's current amount
   if (saving) return <span role="status" className={`shrink-0 px-3 py-1.5 text-subtle ${big ? "mt-2 block text-center" : ""}`}>Saving…</span>;
-  if (!open) return <button className={big ? "mt-2 min-h-[44px] w-full rounded-xl bg-primary px-3 text-on-primary" : "shrink-0 rounded-xl border px-3 py-1.5"} onClick={() => { setAmt(String(p.cents / 10 ** digits(cur))); setOpen(true); }}>Mark paid</button>;
+  if (!open) return <button className={big ? "mt-2 min-h-[44px] w-full rounded-xl bg-primary px-3 text-on-primary" : "shrink-0 rounded-xl border px-3 py-1.5"} onClick={() => { setAmt(String(p.cents / 10 ** digits(cur))); setBad(false); setOpen(true); }}>Mark paid</button>;
   return (
-    <form className={`flex shrink-0 items-center gap-1 ${big ? "mt-2 justify-end" : ""}`} onSubmit={async (e) => {
+    <form className={`flex shrink-0 flex-col items-end ${big ? "mt-2" : ""}`} onSubmit={async (e) => {
       e.preventDefault();
       const c = toMinor(amt, cur);
-      if (!c) return;
+      if (!c) return setBad(true);
       setOpen(false); setSaving(true);
       await onPay(c);
       setSaving(false);
     }}>
-      <input className="w-20 rounded-xl border p-1" inputMode="decimal" aria-label="Amount paid" value={amt} onChange={(e) => setAmt(e.target.value)} />
-      <button data-haptic="strong" className="rounded-xl bg-primary px-2 py-1 text-on-primary">Confirm</button>
-      <button type="button" className="px-1" aria-label="Cancel" onClick={() => setOpen(false)}>✕</button>
+      <span className="flex items-center gap-1">
+        <input className="w-20 rounded-xl border p-1" inputMode="decimal" aria-label="Amount paid" value={amt} onChange={(e) => { setAmt(e.target.value); setBad(false); }} />
+        <button data-haptic="strong" className="rounded-xl bg-primary px-2 py-1 text-on-primary">Confirm</button>
+        <button type="button" className="px-1" aria-label="Cancel" onClick={() => setOpen(false)}>✕</button>
+      </span>
+      {bad && <Bad />}
     </form>
   );
 }
+
+const Bad = () => <span role="alert" className="text-sm font-normal text-negative">Enter an amount above zero.</span>;
 
 function PaymentRow({ s, cur, text, canEdit, onSave, onUndo }: {
   s: SettlementRow; cur: string; text: string; canEdit: boolean; onSave: (cents: number) => void; onUndo: () => void;
 }) {
   const [edit, setEdit] = useState(false);
   const [amt, setAmt] = useState(String(s.cents / 10 ** digits(cur)));
+  const [bad, setBad] = useState(false);
   if (edit) {
     return (
       <li className="flex items-center justify-between gap-2">
         <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
-        <form className="flex shrink-0 items-center gap-1" onSubmit={(e) => {
+        <form className="flex shrink-0 flex-col items-end" onSubmit={(e) => {
           e.preventDefault();
           const c = toMinor(amt, cur);
-          if (c) { onSave(c); setEdit(false); }
+          if (!c) return setBad(true);
+          onSave(c); setEdit(false);
         }}>
-          <input className="w-20 rounded-xl border p-1" inputMode="decimal" aria-label="Amount" value={amt} onChange={(e) => setAmt(e.target.value)} />
-          <button className="rounded-xl bg-primary px-2 py-1 text-on-primary">Save</button>
+          <span className="flex items-center gap-1">
+            <input className="w-20 rounded-xl border p-1" inputMode="decimal" aria-label="Amount" value={amt} onChange={(e) => { setAmt(e.target.value); setBad(false); }} />
+            <button className="rounded-xl bg-primary px-2 py-1 text-on-primary">Save</button>
+            <button type="button" className="px-1" aria-label="Cancel" onClick={() => setEdit(false)}>✕</button>
+          </span>
+          {bad && <Bad />}
         </form>
       </li>
     );
@@ -230,7 +245,7 @@ function PaymentRow({ s, cur, text, canEdit, onSave, onUndo }: {
       <span className="min-w-0 [overflow-wrap:anywhere]">{text} {fmt(s.cents, cur)}</span>
       {canEdit && (
         <span className="flex gap-2">
-          <button className="underline" onClick={() => { setAmt(String(s.cents / 10 ** digits(cur))); setEdit(true); }}>Edit</button>
+          <button className="underline" onClick={() => { setAmt(String(s.cents / 10 ** digits(cur))); setBad(false); setEdit(true); }}>Edit</button>
           <button className="underline" onClick={onUndo}>Undo</button>
         </span>
       )}

@@ -87,7 +87,7 @@ export default function Stats({ expenses, members, cur, budget, startOn, endOn }
           );
         })()}
         <div className="rounded-2xl bg-surface p-4 shadow-sm"><h3 className="mb-2 font-semibold">Each person&apos;s share of the costs</h3>
-          <Bars cur={cur} extra={(v) => `${fmt(Math.round(v / days), cur)} a day`} rows={members.map((m) => [m.name, s.share[m.id] ?? 0] as [string, number]).sort((a, b) => b[1] - a[1])} /></div>
+          <Bars cur={cur} extra={(v) => `${fmt(Math.round(v / days), cur)} a day`} rows={members.filter((m) => !m.removed_at || s.share[m.id]).map((m) => [m.name, s.share[m.id] ?? 0] as [string, number]).sort((a, b) => b[1] - a[1])} /></div>
         <div className="rounded-2xl bg-surface p-4 shadow-sm"><h3 className="mb-2 font-semibold">Paid out of pocket</h3>
           <Bars cur={cur} rows={Object.entries(s.paid).sort((a, b) => b[1] - a[1]).map(([k, v]) => [name(k), v])} /></div>
         <div className="rounded-2xl bg-surface p-4 shadow-sm"><h3 className="mb-2 font-semibold">By day</h3>

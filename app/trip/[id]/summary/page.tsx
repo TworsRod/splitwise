@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
 import { balances, settleUp } from "@/lib/money";
-import { stats } from "@/lib/stats";
+import { daysSoFar, stats } from "@/lib/stats";
 import { categoryName, setCustomCategories } from "@/lib/categories";
 import CatIcon from "../../../CatIcon";
 import { dateRange } from "@/lib/tripLook";
@@ -54,6 +54,9 @@ export default function Summary() {
     settlements.map((x) => ({ from: x.from_member, to: x.to_member, cents: x.cents })));
   const plan = settleUp(bal);
   const days = Object.keys(s.byDay).sort();
+  // the same dates and day count as the trip header and Insights
+  const run = days.length ? daysSoFar(days, trip.start_on, trip.end_on, new Date().toLocaleDateString("en-CA")) : 0;
+  const when = dateRange(trip.start_on, trip.end_on) || (days.length ? dateRange(days[0], days[days.length - 1]) : "");
   const people = members.filter((m) => !m.removed_at || s.paid[m.id] || s.share[m.id]); // someone who left still shows if they spent
   const row = "flex justify-between gap-2 border-b py-1 [&>span:first-child]:min-w-[7rem] [&>span:first-child]:[overflow-wrap:anywhere]";
 
@@ -65,13 +68,13 @@ export default function Summary() {
       </div>
       <header>
         <h1 className="text-3xl font-bold [overflow-wrap:anywhere]">{trip.name}</h1>
-        <p className="text-subtle">{days.length ? `${dateRange(days[0], days[days.length - 1])} · ` : ""}{people.length} {people.length === 1 ? "person" : "people"} · all amounts in {cur}</p>
+        <p className="text-subtle">{when ? `${when} · ` : ""}{people.length} {people.length === 1 ? "person" : "people"} · all amounts in {cur}</p>
       </header>
 
       <section>
         <h2 className="text-xl font-semibold">Total spent: {fmt(s.total, cur)}</h2>
         {trip.budget_cents && <p>{s.total > trip.budget_cents ? `${fmt(s.total - trip.budget_cents, cur)} over` : `${fmt(trip.budget_cents - s.total, cur)} under`} the {fmt(trip.budget_cents, cur)} budget</p>}
-        {days.length > 0 && <p>About {fmt(Math.round(s.total / days.length), cur)} per day over {days.length} day{days.length > 1 ? "s" : ""} with spending</p>}
+        {run > 0 && <p>About {fmt(Math.round(s.total / run), cur)} a day, averaged over {run} day{run > 1 ? "s" : ""}</p>}
       </section>
 
       <section><h2 className="mb-1 text-lg font-semibold">By category</h2>

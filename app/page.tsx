@@ -59,6 +59,7 @@ function QuickSplit() {
   const [me, setMe] = useState("");
   const [currency, setCurrency] = useState("SGD");
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
   useEffect(() => { setMe(localStorage.getItem("myName") ?? ""); }, []);
   return (
@@ -68,6 +69,7 @@ function QuickSplit() {
         <Sheet title="Quick split" onClose={() => setOpen(false)}>
           <form className="space-y-4" onSubmit={async (e) => {
             e.preventDefault();
+            setBusy(true); setErr("");
             try {
               await ensureSignedIn();
               const id = await newTrip(`${me} & ${friend}`, currency, me);
@@ -75,14 +77,14 @@ function QuickSplit() {
               if (p.error) throw p.error;
               localStorage.setItem("myName", me);
               router.push(`/trip/${id}`);
-            } catch (x) { setErr(plain((x as Error).message)); }
+            } catch (x) { setErr(plain((x as Error).message)); setBusy(false); }
           }}>
             <p className="text-sm text-subtle">A two-person tab you can keep adding to over time, outside any trip.</p>
             <label className="block text-sm font-medium">Your name<input className="mt-1 w-full rounded-xl border bg-input-bg p-3" required value={me} onChange={(e) => setMe(e.target.value)} /></label>
             <label className="block text-sm font-medium">Friend&apos;s name<input className="mt-1 w-full rounded-xl border bg-input-bg p-3" required value={friend} onChange={(e) => setFriend(e.target.value)} /></label>
             <div className="space-y-1 text-sm font-medium"><span>Currency</span><div><CurrencyPicker label="Currency" value={currency} onChange={setCurrency} /></div></div>
             {err && <p role="alert" className="text-sm text-negative">{err}</p>}
-            <button className="min-h-[48px] w-full rounded-xl bg-primary font-semibold text-on-primary">Start tab</button>
+            <button disabled={busy} className="min-h-[48px] w-full rounded-xl bg-primary font-semibold text-on-primary disabled:opacity-50">Start tab</button>
           </form>
         </Sheet>
       )}

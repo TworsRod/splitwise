@@ -35,6 +35,7 @@ import SettleUp from "./SettleUp";
 const Settings = dynamic(() => import("./Settings"), { loading: () => <div className="skeleton h-40" aria-hidden /> });
 const Stats = dynamic(() => import("./Stats"), { loading: () => <div className="skeleton h-40" aria-hidden /> });
 import Sheet from "../../Sheet";
+import { useConfirm } from "../../Confirm";
 import Refused from "./Refused";
 import InstallSteps from "../../InstallSteps";
 const Why = dynamic(() => import("./Why"), { loading: () => <div className="skeleton h-40" aria-hidden /> });
@@ -92,6 +93,7 @@ function AddPerson({ tripId, members, onAdded }: { tripId: string; members: Memb
 export default function TripPage() {
   const { id } = useParams<{ id: string }>();
   const [aq, setAq] = useState(""); // activity search
+  const [shown, setShown] = useState(60); // activity entries on screen
   const [focus, setFocus] = useState<string | undefined>(); // an expense tapped in Activity
   const [trip, setTrip] = useState<Trip | null>(null);
   const [allMembers, setAllMembers] = useState<Member[]>([]);
@@ -103,6 +105,9 @@ export default function TripPage() {
   const [myUid, setMyUid] = useState("");
   // ref: the form is fixing something the server refused (and `gone` when the expense it was changing has moved on)
   const [form, setForm] = useState<{ editing: ExpenseRow | null; duplicate?: boolean; keepDate?: boolean; seriesOn?: boolean; ref?: string; gone?: boolean } | null>(null);
+  const dirty = useRef(false); // the open expense form has something typed in it
+  const [ask, askUi] = useConfirm();
+  const closeForm = async () => { if (!dirty.current || await ask("Discard what you've typed?", "Discard")) setForm(null); };
   const [why, setWhy] = useState(""); // whose balance is being explained
   const [joined, setJoined] = useState(false); // just came from the invite page
   const [missing, setMissing] = useState<string[]>([]);
@@ -426,7 +431,7 @@ export default function TripPage() {
                 <input className="mb-3 w-full rounded-xl border bg-input-bg p-3" type="search" placeholder="Search activity" aria-label="Search activity" value={aq} onChange={(e) => setAq(e.target.value)} />
                 {hits.length === 0 ? <p className="text-sm text-subtle">Nothing matches &quot;{aq.trim()}&quot;.</p> : (
                   <ul className="text-sm [overflow-wrap:anywhere]">
-                    {hits.slice(0, q ? 200 : 60).map((h, i, all) => {
+                    {hits.slice(0, q ? 200 : shown).map((h, i, all) => {
                       const day = new Date(h.at).toLocaleDateString("en-CA"), prev = i ? new Date(all[i - 1].at).toLocaleDateString("en-CA") : "";
                       const body = <><span className="block">{h.text}</span><span className="text-xs text-subtle">{new Date(h.at).toLocaleTimeString([], { timeStyle: "short" })}</span></>;
                       return (
@@ -440,6 +445,7 @@ export default function TripPage() {
                     })}
                   </ul>
                 )}
+                {!q && hits.length > shown && <button type="button" className="mt-3 min-h-[44px] w-full rounded-xl border p-2 text-sm" onClick={() => setShown(shown + 60)}>Show more</button>}
               </>
             );
           })()}
@@ -501,12 +507,13 @@ export default function TripPage() {
       )}
 
       {form && (
-        <Sheet title={form.ref ? "Fix expense" : form.duplicate ? "Duplicate expense" : form.editing ? "Edit expense" : "Add expense"} onClose={() => setForm(null)} tall>
+        <Sheet title={form.ref ? "Fix expense" : form.duplicate ? "Duplicate expense" : form.editing ? "Edit expense" : "Add expense"} onClose={closeForm} tall>
           {form.gone && <p role="status" className="mb-3 rounded-xl bg-notice p-2 text-sm text-notice-fg">The expense this was changing has since been changed or removed, so this saves as a new one. Check the list first.</p>}
           <ExpenseForm key={`${form.duplicate ? "dup:" : ""}${form.editing?.id ?? "new"}`} tripId={id} tripCurrency={cur} localCurrency={trip.local_currency} localRate={trip.local_rate} tripStart={trip.start_on} tripEnd={trip.end_on} members={formMembers(form.duplicate ? null : form.editing)} meId={meId} myUid={myUid}
             editing={form.editing} duplicate={form.duplicate} keepDate={form.keepDate} series={series} seriesOn={form.seriesOn} history={allExpenses}
             onStored={() => { if (form.ref) { removeFromOutbox(localStorage, id, form.ref); requeued(); } }}
-            onDone={() => { setForm(null); requeued(); load(); }} />
+            onDone={() => { setForm(null); requeued(); load(); }} onDirty={(d) => { dirty.current = d; }} />
+          {askUi}
         </Sheet>
       )}
     </main>
