@@ -12,6 +12,8 @@ import Money from "./Money";
 import { coverColour, dateRange } from "@/lib/tripLook";
 import { plain } from "@/lib/outbox";
 import Sheet from "./Sheet";
+import { makeTrip } from "./makeTrip";
+import { planRestore } from "@/lib/restore";
 import Hint from "./Hint";
 import Tour from "./Tour";
 import ErrorCard from "./ErrorCard";
@@ -92,6 +94,31 @@ function QuickSplit() {
   );
 }
 
+// Each person gets their own copy, so experimenting never changes anyone else's. Made once; after that the button opens it.
+function SampleTrip({ existing }: { existing?: string }) {
+  const router = useRouter();
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function open() {
+    if (existing) return router.push(`/trip/${existing}`);
+    setBusy(true); setMsg("Setting up the sample trip…");
+    try {
+      await ensureSignedIn();
+      const { sampleBackup } = await import("@/lib/sample");
+      const plan = planRestore(sampleBackup(localStorage.getItem("myName") ?? ""), "sample")!;
+      const { newTrip, failed, firstErr } = await makeTrip(plan, "m0", plan.name, setMsg, "Adding");
+      if (failed) { setMsg(`The sample trip is missing some items: ${plain(firstErr)}`); setBusy(false); return; }
+      router.push(`/trip/${newTrip}`);
+    } catch (x) { setMsg(`Couldn't make the sample trip: ${plain((x as Error).message)}`); setBusy(false); }
+  }
+  return (
+    <div className="space-y-1">
+      <button disabled={busy} onClick={open} className="min-h-[48px] w-full rounded-xl border bg-surface p-3 font-medium disabled:opacity-50">{existing ? "Open the sample trip" : "Try a sample trip"}</button>
+      <p role="status" className="text-center text-xs text-subtle">{msg || "Made-up data, in your own copy. Change anything you like."}</p>
+    </div>
+  );
+}
+
 type Trip = { id: string; name: string; currency: string; archived_at: string | null; emoji: string | null; hue: number | null; start_on?: string | null; end_on?: string | null };
 
 export default function Home() {
@@ -159,6 +186,7 @@ export default function Home() {
   }
 
   const active = trips.filter((t) => !t.archived_at);
+  const sample = active.find((t) => t.name === "Sample trip")?.id;
   const [creating, setCreating] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const field = "mt-1 w-full rounded-xl border bg-input-bg p-3";
@@ -205,6 +233,7 @@ export default function Home() {
           <p className="mt-1 text-sm text-subtle">Start one, then share the invite link with your friends. Or open a link a friend sent you.</p>
         </div>
       )}
+      {ready && trips.length === 0 && !loadErr && <SampleTrip />}
       {trips.some((t) => t.archived_at) && (
         <details className="text-sm">
           <summary className="cursor-pointer text-subtle">Archived trips</summary>
@@ -249,6 +278,7 @@ export default function Home() {
               </form>
               <div className="mt-6 space-y-3 border-t pt-4">
                 <QuickSplit />
+                {trips.length > 0 && <SampleTrip existing={sample} />}
                 {trips.length > 0 && <PasteInvite />}
               </div>
             </Sheet>
