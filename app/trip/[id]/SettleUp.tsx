@@ -66,6 +66,7 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
   }
   if (full.length === 0 && settlements.length === 0) return null;
   const mine = plan.filter((p) => p.from === meId || p.to === meId);
+  const others = plan.filter((p) => !mine.includes(p));
 
   return (
     <section className="space-y-3 rounded-2xl bg-surface p-4 shadow-sm">
@@ -82,27 +83,10 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
         )}
       </div>
 
-      {full.length > 0 && (
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={round} onChange={(e) => { setRound(e.target.checked); try { localStorage.setItem("roundPay", e.target.checked ? "1" : "0"); } catch { /* optional */ } }} />
-          Round payments to the nearest {fmt(unit, cur)}
-        </label>
-      )}
-      {round && full.length > plan.length && <p className="text-xs text-subtle">Leftovers smaller than that are ignored.</p>}
-
-      {plan.length > 0 && (
-        <div role="radiogroup" aria-label="How to settle" className="flex rounded-xl bg-muted p-1 text-sm">
-          {([[false, "Fewest payments"], [true, "Who owes whom"]] as const).map(([v, label]) => (
-            <button key={label} role="radio" aria-checked={direct === v} onClick={() => onDirect(v)}
-              className={`min-h-[44px] flex-1 rounded-lg px-2 ${direct === v ? "bg-surface font-semibold shadow-sm" : "text-subtle"}`}>{label}</button>
-          ))}
-        </div>
-      )}
-
       {mine.length > 0 && (
         <ul className="space-y-1">
           {mine.map((p, i) => (
-            <li key={i} className="rounded-xl bg-muted p-3 text-base font-semibold">
+            <li key={`${p.from}>${p.to}`} className="rounded-xl bg-muted p-3 text-base font-semibold">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <span className="min-w-0 [overflow-wrap:anywhere]">{p.from === meId ? `You pay ${name(p.to)}` : `${name(p.from)} pays you`}</span>
                 <span className="ml-auto"><Money cents={p.cents} cur={cur} />{approx(p.cents)}</span>
@@ -125,16 +109,17 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
                   )}
                 </div>
               )}
+              <MarkPaid big p={p} cur={cur} onPay={(cents) => pay(p.from, p.to, cents)} />
             </li>
           ))}
         </ul>
       )}
 
-      {plan.length > 0 && (
+      {others.length > 0 && (
         <details open={mine.length === 0} className="text-sm">
-          <summary className="cursor-pointer">All payments ({plan.length})</summary>
+          <summary className="cursor-pointer">{mine.length ? "Other payments" : "All payments"} ({others.length})</summary>
           <ul className="mt-2 space-y-1">
-            {plan.map((p) => (
+            {others.map((p) => (
               <li key={`${p.from}>${p.to}`} className="flex items-center justify-between gap-2">
                 <span className="min-w-0 [overflow-wrap:anywhere]">{name(p.from)} → {name(p.to)} <b>{fmt(p.cents, cur)}</b>{approx(p.cents)}</span>
                 {canAct(p.from, p.to) && <MarkPaid p={p} cur={cur} onPay={(cents) => pay(p.from, p.to, cents)} />}
@@ -143,6 +128,23 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
           </ul>
         </details>
       )}
+      {full.length > 0 && (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={round} onChange={(e) => { setRound(e.target.checked); try { localStorage.setItem("roundPay", e.target.checked ? "1" : "0"); } catch { /* optional */ } }} />
+          Round payments to the nearest {fmt(unit, cur)}
+        </label>
+      )}
+      {round && full.length > plan.length && <p className="text-xs text-subtle">Leftovers smaller than that are ignored.</p>}
+
+      {plan.length > 0 && (
+        <div role="radiogroup" aria-label="How to settle" className="flex rounded-xl bg-muted p-1 text-sm">
+          {([[false, "Fewest payments"], [true, "Who owes whom"]] as const).map(([v, label]) => (
+            <button key={label} role="radio" aria-checked={direct === v} onClick={() => onDirect(v)}
+              className={`min-h-[44px] flex-1 rounded-lg px-2 ${direct === v ? "bg-surface font-semibold shadow-sm" : "text-subtle"}`}>{label}</button>
+          ))}
+        </div>
+      )}
+
       {plan.length > 0 && (
         <label className="block text-sm">Show amounts in another currency too (optional)
           <span className="mt-1 block"><CurrencyPicker label="Other currency" value={alt} onChange={setAlt} allowNone="None" pinned={[cur]} /></span>
@@ -172,15 +174,16 @@ export default function SettleUp({ direct, onDirect, plan: planIn, settlements, 
   );
 }
 
-function MarkPaid({ p, cur, onPay }: { p: Settlement; cur: string; onPay: (cents: number) => Promise<void> }) {
+// big: the full-width button on your own payment cards
+function MarkPaid({ p, cur, onPay, big }: { p: Settlement; cur: string; onPay: (cents: number) => Promise<void>; big?: boolean }) {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [amt, setAmt] = useState(String(p.cents / 10 ** digits(cur)));
   // fill the amount in when the box opens, not when the row first appears, so it is always this payment's current amount
-  if (saving) return <span role="status" className="shrink-0 px-3 py-1.5 text-subtle">Saving…</span>;
-  if (!open) return <button className="shrink-0 rounded-xl border px-3 py-1.5" onClick={() => { setAmt(String(p.cents / 10 ** digits(cur))); setOpen(true); }}>Mark paid</button>;
+  if (saving) return <span role="status" className={`shrink-0 px-3 py-1.5 text-subtle ${big ? "mt-2 block text-center" : ""}`}>Saving…</span>;
+  if (!open) return <button className={big ? "mt-2 min-h-[44px] w-full rounded-xl bg-primary px-3 text-on-primary" : "shrink-0 rounded-xl border px-3 py-1.5"} onClick={() => { setAmt(String(p.cents / 10 ** digits(cur))); setOpen(true); }}>Mark paid</button>;
   return (
-    <form className="flex shrink-0 items-center gap-1" onSubmit={async (e) => {
+    <form className={`flex shrink-0 items-center gap-1 ${big ? "mt-2 justify-end" : ""}`} onSubmit={async (e) => {
       e.preventDefault();
       const c = toMinor(amt, cur);
       if (!c) return;

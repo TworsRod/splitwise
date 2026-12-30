@@ -62,8 +62,7 @@ test("create a trip, add a foreign-currency expense, a friend joins and everythi
   await rod.getByRole("button", { name: "Expenses", exact: true }).click();
   await expect(rod.getByText("Taxi").first()).toBeVisible();
   await rod.getByRole("button", { name: "Balances", exact: true }).click();
-  await rod.getByText(/All payments/).click();
-  await rod.getByRole("button", { name: "Mark paid" }).click();
+  await rod.getByRole("button", { name: "Mark paid" }).click(); // on his own payment card, nothing to open first
   await rod.getByRole("button", { name: "OK" }).click();
   await expect.poll(() => fake.tables.settlements.map((s) => s.cents)).toEqual([500]);
 });
@@ -580,7 +579,7 @@ test("a quick tour shows once, payments can be rounded, and Insights shows per-d
 
   await expect(rod.getByText(/13\.38|13\.39/).first()).toBeVisible();
   await rod.getByLabel(/Round payments to the nearest/).check();
-  await expect(rod.getByText("SGD 13.40").first()).toBeAttached(); // the payment in the list is now 13.40
+  await expect(rod.getByRole("listitem").filter({ hasText: "13.40" }).first()).toBeVisible(); // the payment card is now 13.40
   await rod.reload();
   await expect(rod.getByLabel(/Round payments to the nearest/)).toBeChecked(); // remembered on this phone
 
@@ -634,7 +633,6 @@ test("a payment marked with no signal is sent when it's back, and a trip past 1,
   await rod.goto("/trip/t1");
   await expect(rod.getByText(/1,001\.00/).first()).toBeVisible();
 
-  await rod.getByText(/All payments/).click();
   fake.offline = true;
   await rod.getByRole("button", { name: "Mark paid" }).click();
   await rod.getByRole("button", { name: "OK" }).click();
