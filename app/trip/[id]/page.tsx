@@ -343,7 +343,7 @@ export default function TripPage() {
       {offline && <p role="status" className="rounded-2xl bg-notice p-3 text-sm text-notice-fg">You&apos;re offline. New expenses, expense edits, deletes and Mark paid wait on this phone and send when you&apos;re back. Changing or undoing a payment, restoring, comments, photos and settings need a connection.</p>}
       {notice && <p role="alert" className="rounded-2xl bg-notice p-3 text-sm text-notice-fg">{notice} <button className="underline" onClick={() => setNotice("")}>Dismiss</button></p>}
       {trip.locked_at && <p role="status" className="rounded-2xl bg-muted-strong p-3 text-sm">🔒 Locked: everyone is settled up. The trip creator can unlock it under More.</p>}
-      {anon && <EmailSignIn reason="Sign in with your email to add or change anything" />}
+      {anon && <EmailSignIn reason="Sign in with your email to add or change anything" invite={trip.invite_code} folded />}
       {stale && <p role="alert" className="rounded-2xl bg-notice p-3 text-sm text-notice-fg [overflow-wrap:anywhere]">The database is behind the app, so some things won&apos;t work yet. In Supabase, open the SQL editor and run <b>{stale}</b> from supabase/migrations.</p>}
       {joined && <InstallSteps onClose={() => setJoined(false)} />}
       <Refused items={pending.filter((p) => p.error)} onRetry={retry} onEdit={fix} onDiscard={(p) => { removeFromOutbox(localStorage, id, p.ref); requeued(); }} />

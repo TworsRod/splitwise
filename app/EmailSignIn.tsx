@@ -5,6 +5,7 @@ import type { User } from "@supabase/supabase-js";
 import { supabase, ensureSignedIn } from "@/lib/supabase";
 import { isNetworkError, plain } from "@/lib/outbox";
 import { forgetLaunch } from "@/lib/lastTrip";
+import { InstallGate, usePhoneBrowser } from "./InstallSteps";
 
 // null while loading. `ready` means signed in with an email, which is what writing needs.
 export function useAuth() {
@@ -18,7 +19,14 @@ export function useAuth() {
 }
 
 // One form for everything: new here, new phone, or upgrading a temporary account.
-export default function EmailSignIn({ reason, back }: { reason?: string; back?: string }) {
+// In a phone's browser there's no form: signing in happens in the Home Screen app, so we show how to add it.
+export default function EmailSignIn({ invite, folded, ...form }: { reason?: string; back?: string; invite?: string; folded?: boolean }) {
+  const phone = usePhoneBrowser();
+  if (phone === null) return null;
+  return phone ? <InstallGate phone={phone} invite={invite} folded={folded} /> : <SignInForm {...form} />;
+}
+
+function SignInForm({ reason, back }: { reason?: string; back?: string }) {
   const [email, setEmail] = useState("");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");

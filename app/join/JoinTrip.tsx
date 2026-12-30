@@ -6,7 +6,7 @@ import { supabase, ensureSignedIn } from "@/lib/supabase";
 import { plain } from "@/lib/outbox";
 import { dropInvite } from "@/lib/invite";
 import EmailSignIn, { useAuth } from "../EmailSignIn";
-import InstallSteps from "../InstallSteps";
+import InstallSteps, { usePhoneBrowser } from "../InstallSteps";
 
 type Preview = { name: string; unclaimed: { id: string; name: string }[] };
 
@@ -18,6 +18,7 @@ export default function JoinTrip({ code }: { code: string }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const { user, ready } = useAuth();
+  const phone = usePhoneBrowser();
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
@@ -50,8 +51,8 @@ export default function JoinTrip({ code }: { code: string }) {
   return (
     <main className="mx-auto w-full max-w-md space-y-4 p-4">
       <h1 className="text-2xl font-bold [overflow-wrap:anywhere]">You&apos;re invited{preview ? ` to ${preview.name}` : ""}</h1>
-      {user && !ready && <EmailSignIn reason="First, sign in with your email" back={`/join/${code}`} />}
-      {user && !ready && <p className="text-sm text-subtle">You&apos;ll come straight back to this invite, then pick who you are.</p>}
+      {user && !ready && <EmailSignIn reason="First, sign in with your email" back={`/join/${code}`} invite={code} />}
+      {user && !ready && phone === "" && <p className="text-sm text-subtle">You&apos;ll come straight back to this invite, then pick who you are.</p>}
       {ready && <form onSubmit={join} className="space-y-3">
         {preview && preview.unclaimed.length > 0 && (
           <fieldset className="space-y-1">
@@ -73,7 +74,7 @@ export default function JoinTrip({ code }: { code: string }) {
       </form>}
       {error && <p role="alert" className="text-sm text-negative">{error}</p>}
       {error && <Link href="/" className="inline-flex min-h-[44px] items-center rounded-xl border px-5">Back to my trips</Link>}
-      <InstallSteps />
+      {ready && <InstallSteps />}
     </main>
   );
 }
