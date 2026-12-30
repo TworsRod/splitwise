@@ -283,7 +283,8 @@ export default function ExpenseForm({ tripId, tripCurrency, localCurrency, local
       setBusy(false);
       return finish();
     }
-    if (error) { setBusy(false); return setErr(error.message); }
+    // saving again can't work once someone else has changed it, so say what will
+    if (error) { setBusy(false); return setErr(/changed or deleted this expense/.test(error.message) ? "Someone else changed or deleted this one while you had it open. Close this and open it again to see theirs." : error.message); }
     setSavedId(newId);
     onStored(); // it's on the server now, even if a photo or the repeat below fails
     noteSig(sig);

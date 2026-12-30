@@ -3,7 +3,7 @@ export type ExpenseRow = {
   id: string; description: string; paid_by: string; amount_cents: number; currency: string;
   rate: number; amount_trip_cents: number; split_mode: "equal" | "exact" | "percent" | "shares";
   spent_on: string; created_at: string; category: string; note: string | null; items: unknown;
-  root_id: string | null; recurring_id: string | null; created_by: string; deleted_at: string | null; deleted_by?: string | null;
+  root_id: string | null; recurring_id: string | null; created_by: string; deleted_at: string | null; deleted_by?: string | null; client_ref?: string | null;
   receipt_path: string | null; receipt_paths: string[] | null; tags: string[] | null;
   expense_shares: { member_id: string; cents: number }[];
   expense_payers?: { member_id: string; cents: number }[]; // only when several people paid

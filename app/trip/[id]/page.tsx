@@ -65,6 +65,7 @@ function AddPerson({ tripId, members, onAdded }: { tripId: string; members: Memb
   const [name, setName] = useState("");
   const [open, setOpen] = useState(false);
   const [err, setErr] = useState("");
+  const adding = useRef(false);
   const waiting = members.filter((m) => m.is_placeholder);
   if (!open) return (
     <button className="w-full rounded-2xl bg-surface p-4 text-left text-sm shadow-sm" onClick={() => setOpen(true)}>
@@ -74,7 +75,10 @@ function AddPerson({ tripId, members, onAdded }: { tripId: string; members: Memb
   return (
     <form className="space-y-2 rounded-2xl bg-surface p-4 text-sm shadow-sm" onSubmit={async (e) => {
       e.preventDefault();
+      if (adding.current) return; // a slow connection mustn't add them twice
+      adding.current = true;
       const { error } = await supabase.rpc("add_placeholder", { p_trip: tripId, p_name: name });
+      adding.current = false;
       if (error) return setErr(plain(error.message));
       setName(""); setErr(""); onAdded();
     }}>
@@ -158,7 +162,6 @@ export default function TripPage() {
           : supabase.rpc("save_expense_v4", { ...p.args, p_ref: p.ref }));
       if (flushed.needsSignIn) setNotice("Some expenses are waiting on this phone. Sign in with your email below and they'll be sent.");
       if (flushed.rejected.length) setNotice(`Couldn't delete: ${flushed.rejected.join("; ")}`);
-      setPending(loadOutbox(localStorage, id));
       const q = part(id);
       // one round trip, not two: the trip and everything in it are asked for together
       const [t, m, e, st, c, r, b] = await Promise.all([q.trip(), q.members(), q.expenses(), q.settlements(), q.comments(), q.recurring(), q.balances()]);
@@ -176,6 +179,7 @@ export default function TripPage() {
       const snap: Snap = { trip: { ...t.data, custom_categories: parseCustom(t.data.custom_categories) }, members: m.data ?? [], expenses: (e.data as ExpenseRow[]) ?? [], settlements: st.data ?? [],
         comments: c.data ?? [], recurring: r.data ?? [], uid: user.id };
       apply(snap);
+      setPending(loadOutbox(localStorage, id)); // only now: what was just sent stays on screen until the fresh list has it
       setDbBal(b.data ? { e: snap.expenses, s: snap.settlements, bal: b.data as Record<string, number> } : null); // none on a database before 0030
       setOffline(false); setError("");
       try { localStorage.setItem(`snap:${id}`, JSON.stringify(snap)); } catch { /* storage full or blocked: offline copy just won't update */ }
@@ -271,7 +275,8 @@ export default function TripPage() {
   );
 
   const members = allMembers.filter((m) => !m.removed_at);
-  const queued = pending.filter((p) => !p.error); // refused ones don't count until they are fixed
+  const arrived = new Set([...allExpenses, ...settlements].map((x) => x.client_ref)); // saved already, even if this phone hasn't heard back
+  const queued = pending.filter((p) => !p.error && !arrived.has(p.ref)); // refused ones don't count until they are fixed
   const waiting = queued.filter((p) => !p.op).map(pendingToExpense);
   const replaced = hiddenByQueue(queued); // old versions of expenses with an edit or delete waiting
   const expenses = [...waiting, ...allExpenses.filter((x) => !x.deleted_at && !replaced.has(x.id))];
