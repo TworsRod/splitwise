@@ -132,14 +132,15 @@ export default function Home() {
   const [from, setFrom] = useState(""); // a past trip to bring the people from
   const [error, setError] = useState("");
   const [loadErr, setLoadErr] = useState("");
+  const [loaded, setLoaded] = useState(false); // until the list has answered, an empty one says nothing
   const [busy, setBusy] = useState(false);
   const { user, ready } = useAuth();
   const bal = useTripBalances();
   const phone = usePhoneBrowser();
 
-  // the trip list from last time shows at once; the fresh one replaces it
+  // the trip list from last time shows at once (except on a launch that may jump straight to a trip); the fresh one replaces it
   // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
-  useEffect(() => { try { const c = JSON.parse(localStorage.getItem("homeTrips") ?? "null"); if (Array.isArray(c) && (getLast() ?? "home") === "home") setTrips(c); } catch { /* optional */ } }, []);
+  useEffect(() => { try { const c = JSON.parse(localStorage.getItem("homeTrips") ?? "null"); if (Array.isArray(c) && ((getLast() ?? "home") === "home" || sessionStorage.getItem("launched"))) setTrips(c); } catch { /* optional */ } }, []);
   useEffect(() => {
     // on a fresh launch (or from a Home Screen shortcut) go straight back to the last trip
     const resume = (list: Trip[]) => {
@@ -154,13 +155,13 @@ export default function Home() {
         if (r.error) throw new Error(r.error.message);
         const list = r.data ?? [];
         if (resume(list)) return;
-        setLast("home"); setTrips(list); try { localStorage.setItem("homeTrips", JSON.stringify(list)); } catch { /* optional */ }
+        setLast("home"); setTrips(list); setLoaded(true); try { localStorage.setItem("homeTrips", JSON.stringify(list)); } catch { /* optional */ }
       })
       .catch((e) => { // no signal or a server hiccup: keep last time's list, don't replace it with nothing
         let list: Trip[] = [];
         try { list = JSON.parse(localStorage.getItem("homeTrips") ?? "[]"); } catch { /* unreadable copy */ }
         if (resume(list)) return;
-        setTrips(list); setLoadErr(plain(e.message));
+        setTrips(list); setLoaded(true); setLoadErr(plain(e.message));
       });
     // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists in the browser
     setMe(localStorage.getItem("myName") ?? "");
@@ -229,13 +230,14 @@ export default function Home() {
           ))}
         </ul>
       )}
-      {ready && active.length === 0 && trips.length === 0 && !loadErr && (
+      {ready && !loaded && trips.length === 0 && <div className="skeleton h-16" aria-hidden />}
+      {ready && loaded && trips.length === 0 && !loadErr && (
         <div className="rounded-2xl bg-surface p-6 text-center shadow-sm">
           <p className="text-lg font-semibold">No trips yet</p>
           <p className="mt-1 text-sm text-subtle">Start one, then share the invite link with your friends. Or open a link a friend sent you.</p>
         </div>
       )}
-      {ready && trips.length === 0 && !loadErr && <SampleTrip />}
+      {ready && loaded && trips.length === 0 && !loadErr && <SampleTrip />}
       {trips.some((t) => t.archived_at) && (
         <details className="text-sm">
           <summary className="cursor-pointer text-subtle">Archived trips</summary>
@@ -247,7 +249,7 @@ export default function Home() {
         </details>
       )}
       {/* with trips listed, these live behind "New trip"; a newcomer sees the invite box straight away */}
-      {(ready ? trips.length === 0 : phone === "") && <PasteInvite />}
+      {(ready ? loaded && trips.length === 0 : phone === "") && <PasteInvite />}
       {loadErr && <ErrorCard title="Can't load your trips" hint={loadErr} onRetry={() => location.reload()} />}
       {ready && (
         <>

@@ -27,7 +27,8 @@ export default function Summary() {
     (async () => {
       await ensureSignedIn();
       const t = await supabase.from("trips").select("name,currency,invite_code,archived_at,budget_cents,local_currency,locked_at,start_on,end_on,emoji,hue").eq("id", id).single();
-      if (t.error) throw new Error("Trip not found, or you're not part of it.");
+      // "no such row" is the only answer that means it isn't yours: no signal mustn't say the trip is gone
+      if (t.error) throw new Error(t.error.code === "PGRST116" ? "Trip not found, or you're not part of it." : `Couldn't load the summary: ${plain(t.error.message)}`);
       const cc = await supabase.from("trips").select("custom_categories").eq("id", id).single(); // missing column just means no custom categories
       setCustomCategories(cc.data?.custom_categories);
       setTrip(t.data);
@@ -43,8 +44,14 @@ export default function Summary() {
     })().catch((x) => setError(plain(x.message)));
   }, [id]);
 
-  if (error) return <main className="p-4 text-negative">{error}</main>;
-  if (!trip) return <main className="p-4">Loading…</main>;
+  // the Home Screen app has no browser back button, so every state needs its own
+  const back = <Link className="rounded-xl border px-3 py-2" href={`/trip/${id}`}>← Back</Link>;
+  if (error || !trip) return (
+    <main className="mx-auto w-full max-w-2xl space-y-3 p-4">
+      <div className="flex">{back}</div>
+      {error ? <p role="alert" className="text-negative">{error}</p> : <p>Loading…</p>}
+    </main>
+  );
 
   const cur = trip.currency;
   const name = (mid: string) => members.find((m) => m.id === mid)?.name ?? "?";
@@ -63,7 +70,7 @@ export default function Summary() {
   return (
     <main className="mx-auto w-full max-w-2xl space-y-6 p-4">
       <div className="no-print flex gap-2">
-        <Link className="rounded-xl border px-3 py-2" href={`/trip/${id}`}>← Back</Link>
+        {back}
         <button className="rounded-xl bg-primary px-3 py-2 text-on-primary" onClick={() => window.print()}>Print or save as PDF</button>
       </div>
       <header>
