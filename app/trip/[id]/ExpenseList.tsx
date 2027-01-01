@@ -296,7 +296,7 @@ function ExpenseCard({ focused, withDate, readOnly, x, cur, versions, tripId, me
         {(x.receipt_paths?.length ? x.receipt_paths : x.receipt_path ? [x.receipt_path] : []).map((path, i, all) => (
           <button key={path} className={btn} onClick={async () => {
             const r = await supabase.storage.from("receipts").createSignedUrl(path, 120);
-            if (r.data) window.open(r.data.signedUrl, "_blank");
+            if (r.data) window.open(r.data.signedUrl, "_blank"); else onProblem(`Couldn't open the receipt: ${plain(r.error.message)}`);
           }}>{all.length > 1 ? `Receipt ${i + 1}` : "Receipt"}</button>
         ))}
         <button className={btn} disabled={readOnly} onClick={onEdit}>Edit</button>

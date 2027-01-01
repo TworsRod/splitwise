@@ -57,3 +57,46 @@ test("an expense the server saved but never answered for is counted once", async
   await p.reload();
   await expect(p.getByText("across 3 expenses")).toBeVisible();
 });
+
+test("going back to the trip list on a slow connection never says there are no trips", async ({ browser }) => {
+  const f = seed(); const p = await open(browser, f);
+  f.delay = 1500;
+  await p.getByRole("link", { name: "Back to my trips" }).click();
+  await expect(p.getByRole("heading", { name: "Trips", exact: true })).toBeVisible();
+  await p.waitForTimeout(600); // before the list has answered
+  // counted once, not retried: it must be right at this moment
+  expect(await p.getByText("No trips yet").count()).toBe(0);
+  expect(await p.getByRole("button", { name: "Try a sample trip" }).count()).toBe(0);
+  await expect(p.getByRole("link", { name: /Hanoi/ })).toBeVisible();
+});
+
+test("with a saved list, going back shows it at once", async ({ browser }) => {
+  const f = seed(); const p = await open(browser, f);
+  await p.getByRole("link", { name: "Back to my trips" }).click();
+  await p.getByRole("link", { name: /Hanoi/ }).click();
+  await expect(p.getByRole("heading", { name: "Hanoi" })).toBeVisible();
+  f.delay = 3000;
+  await p.getByRole("link", { name: "Back to my trips" }).click();
+  await expect(p.getByRole("link", { name: /Hanoi/ })).toBeVisible({ timeout: 2000 });
+});
+
+test("the trip summary with no signal says so and offers a way back", async ({ browser }) => {
+  const f = seed(); const p = await open(browser, f);
+  await p.getByRole("button", { name: "More", exact: true }).click();
+  await p.getByText("Export, photos and archive").click();
+  f.offline = true;
+  await p.getByRole("link", { name: /^Trip summary/ }).click();
+  await expect(p.getByText("No connection")).toBeVisible({ timeout: 15_000 }); // the database library retries first
+  await p.getByRole("link", { name: "← Back" }).click();
+  await expect(p.getByRole("heading", { name: "Hanoi" })).toBeVisible();
+});
+
+test("a receipt that can't be opened says why", async ({ browser }) => {
+  const f = seed(); f.tables.expenses[1].receipt_paths = ["t1/a.jpg"];
+  const p = await open(browser, f);
+  await p.getByRole("button", { name: "Expenses", exact: true }).click();
+  await p.getByText("Meal 1").click();
+  f.offline = true;
+  await p.getByRole("button", { name: "Receipt", exact: true }).click();
+  await expect(p.getByText("Couldn't open the receipt")).toBeVisible();
+});
