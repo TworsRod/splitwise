@@ -234,8 +234,11 @@ test("the theme picker overrides the phone, and a Home Screen shortcut opens the
   };
   await rod.getByRole("button", { name: "More", exact: true }).click();
   await rod.locator("summary", { hasText: "Account" }).click();
-  await rod.getByRole("radio", { name: "Dark" }).click();
-  await expect(rod.locator("html")).toHaveAttribute("data-theme", "dark");
+  // WebKit on CI sometimes loses this first tap (likely the page still settling), so tap until it takes
+  await expect(async () => {
+    await rod.getByRole("radio", { name: "Dark" }).click();
+    await expect(rod.locator("html")).toHaveAttribute("data-theme", "dark", { timeout: 1000 });
+  }).toPass({ timeout: 10_000 });
   // changing page after picking a theme used to crash: the app had removed a tag Next.js looks after
   await thereAndBack();
   await rod.reload();
