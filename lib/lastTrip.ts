@@ -1,13 +1,15 @@
 // Remembers where this phone was last: inside a trip (its id) or on the home list ("home").
-const KEY = "lastTrip", LAUNCHED = "launched";
-export const setLast = (v: string) => { try { localStorage.setItem(KEY, v); } catch { /* optional */ } };
+const KEY = "lastTrip", OPENED = "openedTrip", LAUNCHED = "launched";
+export const setLast = (v: string) => { try { localStorage.setItem(KEY, v); if (v !== "home") localStorage.setItem(OPENED, v); } catch { /* optional */ } };
 export const getLast = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
+// the trip last opened, even after going back to the list: shortcuts and shared receipts aim here
+export const getOpened = () => { try { return localStorage.getItem(OPENED) ?? getLast(); } catch { return null; } };
 // true only the first time the home page opens in this app session (a fresh launch), so pressing Back to home stays on home
 export function isLaunch(): boolean {
   try { if (sessionStorage.getItem(LAUNCHED)) return false; sessionStorage.setItem(LAUNCHED, "1"); return true; } catch { return false; }
 }
 // signing out leaves nothing about your trips behind for whoever uses this phone next
-const YOURS = /^(snap|outbox|defaults|mine|seen|plan):|^(homeTrips|lastTrip|myName|descHist|recentAdds)$/;
+const YOURS = /^(snap|outbox|defaults|mine|seen|plan):|^(homeTrips|lastTrip|openedTrip|myName|descHist|recentAdds)$/;
 type Keys = Pick<Storage, "length" | "key" | "removeItem">;
 export function forgetPhoneData(store: Keys) {
   for (const k of Array.from({ length: store.length }, (_, i) => store.key(i)!)) if (YOURS.test(k)) store.removeItem(k);

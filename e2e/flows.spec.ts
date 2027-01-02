@@ -259,6 +259,12 @@ test("the theme picker overrides the phone, and a Home Screen shortcut opens the
   await shortcut.goto("/?go=add");
   await expect(shortcut.getByLabel("What for?")).toBeVisible();
   await expect(shortcut).not.toHaveURL(/go=/);
+  // ...also when the app was last left on the trip list
+  await shortcut.goto("/");
+  await expect(shortcut.getByRole("heading", { name: "Trips", exact: true })).toBeVisible();
+  await expect.poll(() => shortcut.evaluate(() => localStorage.getItem("lastTrip"))).toBe("home");
+  await shortcut.goto("/?go=add");
+  await expect(shortcut.getByLabel("What for?")).toBeVisible();
 });
 
 test("duplicate an expense, filter the list, and see what an edit changed", async ({ browser }) => {

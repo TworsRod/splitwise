@@ -12,7 +12,7 @@ test("skips archived, left or deleted trips", () => {
 });
 
 test("signing out forgets saved trips but keeps the theme", () => {
-  const m = new Map(["snap:1", "outbox:1", "homeTrips", "myName", "theme", "tour:done"].map((k) => [k, "x"]));
+  const m = new Map(["snap:1", "outbox:1", "homeTrips", "openedTrip", "myName", "theme", "tour:done"].map((k) => [k, "x"]));
   forgetPhoneData({ get length() { return m.size; }, key: (i: number) => [...m.keys()][i], removeItem: (k: string) => void m.delete(k) });
   assert.deepEqual([...m.keys()], ["theme", "tour:done"]);
 });

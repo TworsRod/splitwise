@@ -18,7 +18,7 @@ import Hint from "./Hint";
 import Tour from "./Tour";
 import { usePhoneBrowser } from "./InstallSteps";
 import ErrorCard from "./ErrorCard";
-import { getLast, isLaunch, resumeTarget, setLast } from "@/lib/lastTrip";
+import { getLast, getOpened, isLaunch, resumeTarget, setLast } from "@/lib/lastTrip";
 import { inviteCode, keepInvite } from "@/lib/invite";
 import dynamic from "next/dynamic";
 const CurrencyPicker = dynamic(() => import("./CurrencyPicker"), { loading: () => <div className="skeleton h-12" aria-hidden /> });
@@ -145,7 +145,8 @@ export default function Home() {
     // on a fresh launch (or from a Home Screen shortcut) go straight back to the last trip
     const resume = (list: Trip[]) => {
       const go = new URLSearchParams(location.search).get("go"); // from a Home Screen shortcut: "add" or "settle"
-      const target = isLaunch() || go ? resumeTarget(getLast(), list) : null;
+      const launch = isLaunch(); // always asked, so the launch is marked as used
+      const target = go ? resumeTarget(getOpened(), list) : launch ? resumeTarget(getLast(), list) : null;
       if (target) router.replace(go ? `${target}?go=${go}` : target);
       return !!target;
     };
